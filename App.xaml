@@ -155,6 +155,22 @@
                 <Setter Property="FontFamily" Value="Segoe UI Variable Text, Yu Gothic UI" />
             </Style>
 
+            <!-- Windows 11 / PowerToys 準拠 視認性最適化スタイル (TrackPadPlus_NewUI 逆輸入) -->
+            <Style x:Key="PowerToysSectionHeaderStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="Margin" Value="2,8,0,2" />
+            </Style>
+            <Style x:Key="PowerToysSubtleDangerButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{ThemeResource SubtleFillColorTransparentBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Padding" Value="12,6" />
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+            </Style>
+
         </ResourceDictionary>
     </Application.Resources>
 </Application>

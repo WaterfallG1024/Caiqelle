@@ -58,11 +58,12 @@ namespace Caiqelle
                 presenter.IsResizable = false;
                 presenter.SetBorderAndTitleBar(false, false);
             }
-            double dpiScale = Views.NativeMethods.GetDpiForWindow(hwnd) / 96.0;
+            Views.NativeMethods.GetCursorPos(out var cursorPos);
+            double dpiScale = Views.NativeMethods.GetDpiScaleForPoint(cursorPos.X, cursorPos.Y, hwnd);
             var displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(
                 windowId, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
-            int targetW = (int)Math.Round(560 * dpiScale);
-            int targetH = (int)Math.Round(580 * dpiScale);
+            int targetW = (int)Math.Round(720 * dpiScale);
+            int targetH = (int)Math.Round(640 * dpiScale);
             if (displayArea != null)
             {
                 targetW = Math.Min(targetW, (int)(displayArea.WorkArea.Width * 0.90));

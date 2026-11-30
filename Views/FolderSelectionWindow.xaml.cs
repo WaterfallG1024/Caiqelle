@@ -226,6 +226,34 @@ namespace Caiqelle.Views
         public static extern uint GetDpiForWindow(IntPtr hwnd);
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+        [System.Runtime.InteropServices.DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        private const uint MONITOR_DEFAULTTONEAREST = 2;
+        private const int MDT_EFFECTIVE_DPI = 0;
+
+        /// <summary>
+        /// 指定した物理座標が属するモニターの実効DPI倍率を取得する（異DPIマルチモニター対応）
+        /// </summary>
+        public static double GetDpiScaleForPoint(int physicalX, int physicalY, IntPtr fallbackHwnd)
+        {
+            try
+            {
+                IntPtr hMon = MonitorFromPoint(new POINT { X = physicalX, Y = physicalY }, MONITOR_DEFAULTTONEAREST);
+                if (hMon != IntPtr.Zero && GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, out uint dpiX, out _) == 0 && dpiX > 0)
+                {
+                    return dpiX / 96.0;
+                }
+            }
+            catch { }
+
+            uint fallbackDpi = fallbackHwnd != IntPtr.Zero ? GetDpiForWindow(fallbackHwnd) : 96;
+            return (fallbackDpi > 0 ? fallbackDpi : 96) / 96.0;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
         [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
 

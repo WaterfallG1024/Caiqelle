@@ -145,7 +145,8 @@ namespace Caiqelle.Views
 
         private void UpdatePositionAndSize()
         {
-            double dpiScale = GetDpiForWindow(_hwnd) / 96.0;
+            GetCursorPos(out POINT cursorPos);
+            double dpiScale = NativeMethods.GetDpiScaleForPoint(cursorPos.X, cursorPos.Y, _hwnd);
             int targetWidth = (int)(592 * dpiScale);
             int targetHeight = (int)(320 * dpiScale);
             if (targetWidth != _lastTargetWidth || targetHeight != _lastTargetHeight)
@@ -155,7 +156,6 @@ namespace Caiqelle.Views
                 _lastTargetHeight = targetHeight;
             }
 
-            GetCursorPos(out POINT cursorPos);
             var displayArea = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(cursorPos.X, cursorPos.Y), DisplayAreaFallback.Primary);
             if (displayArea != null)
             {
