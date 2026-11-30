@@ -494,13 +494,12 @@
                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
                                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                             <TextBlock Text="省メモリ差分録画 (16分割)" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                            <Border Background="{StaticResource FluentPrimaryContainerGlassBrush}"
-                                                    BorderBrush="{StaticResource FluentPrimaryBrush}"
-                                                    BorderThickness="1"
+                                            <Border Background="{StaticResource FluentPrimaryBrush}"
+                                                    BorderThickness="0"
                                                     CornerRadius="4"
-                                                    Padding="6,1"
+                                                    Padding="7,2"
                                                     VerticalAlignment="Center">
-                                                <TextBlock Text="Beta" FontSize="11" FontWeight="Bold" Foreground="{StaticResource FluentPrimaryBrush}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Preview" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource FluentOnPrimaryBrush}" VerticalAlignment="Center"/>
                                             </Border>
                                         </StackPanel>
                                         <TextBlock Text="画面を16分割し、変化した部分のみ記録します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
@@ -556,13 +555,12 @@
                             <StackPanel Spacing="6">
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="フォーム自動認識 (Action)" Style="{StaticResource FluentSectionHeaderStyle}" VerticalAlignment="Center"/>
-                                    <Border Background="{StaticResource FluentPrimaryContainerGlassBrush}"
-                                            BorderBrush="{StaticResource FluentPrimaryBrush}"
-                                            BorderThickness="1"
+                                    <Border Background="{StaticResource FluentPrimaryBrush}"
+                                            BorderThickness="0"
                                             CornerRadius="4"
-                                            Padding="6,1"
+                                            Padding="7,2"
                                             VerticalAlignment="Center">
-                                        <TextBlock Text="Beta" FontSize="11" FontWeight="Bold" Foreground="{StaticResource FluentPrimaryBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Preview" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource FluentOnPrimaryBrush}" VerticalAlignment="Center"/>
                                     </Border>
                                 </StackPanel>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">

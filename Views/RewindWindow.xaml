@@ -26,11 +26,11 @@
             <TextBlock Grid.Column="0" Text="リワインド" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" FontFamily="Segoe UI Variable Display, Yu Gothic UI" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Left"/>
             <TextBlock Grid.Column="1" x:Name="TimestampLabel" Text="{x:Bind ViewModel.TimestampText, Mode=OneWay}" Foreground="{StaticResource AfterGlowTextSecondaryBrush}" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <ComboBox Visibility="{x:Bind ViewModel.HasMultipleMonitors, Mode=OneWay}"
+                <ComboBox x:Name="MonitorComboBox"
+                          Visibility="{x:Bind ViewModel.HasMultipleMonitors, Mode=OneWay}"
                           ItemsSource="{x:Bind ViewModel.MonitorOptions}"
                           DisplayMemberPath="Label"
-                          SelectedValuePath="Value"
-                          SelectedValue="{x:Bind ViewModel.SelectedMonitorOptionValue, Mode=TwoWay}"
+                          SelectedIndex="{x:Bind ViewModel.SelectedMonitorListIndex, Mode=TwoWay}"
                           MinWidth="180" />
                 <Button x:Name="ZoomResetBtn"
                         Content="100%"

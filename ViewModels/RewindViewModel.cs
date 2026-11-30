@@ -49,17 +49,17 @@ namespace Caiqelle.ViewModels
         public partial bool HasMultipleMonitors { get; set; }
 
         [ObservableProperty]
-        public partial string SelectedMonitorOptionValue { get; set; } = "-1";
+        public partial int SelectedMonitorListIndex { get; set; } = -1;
 
-        partial void OnSelectedMonitorOptionValueChanged(string value)
+        partial void OnSelectedMonitorListIndexChanged(int value)
         {
-            if (_frames.Length > 0)
+            if (_frames.Length > 0 && value >= 0)
             {
                 _ = UpdatePreviewAsync();
             }
         }
 
-        private int SelectedMonitorIndex => int.TryParse(SelectedMonitorOptionValue, out int idx) ? idx : -1;
+        private int SelectedMonitorIndex => SelectedMonitorListIndex > 0 ? SelectedMonitorListIndex - 1 : -1;
 
         [ObservableProperty]
         public partial string IndexText { get; set; } = "0/0";
@@ -97,7 +97,7 @@ namespace Caiqelle.ViewModels
         {
             _frames = _rewindService.GetBufferedFrames();
             MonitorOptions.Clear();
-            MonitorOptions.Add(new SelectableOption("全画面 (結合)", "-1"));
+            MonitorOptions.Add(new SelectableOption("全画面", "-1"));
             if (_frames.Length > 0)
             {
                 _frames = _frames.OrderByDescending(f => f.Timestamp).ToArray();
@@ -114,14 +114,16 @@ namespace Caiqelle.ViewModels
                 {
                     HasMultipleMonitors = false;
                 }
-                SelectedMonitorOptionValue = "-1";
+                // ComboBox の初回バインディング時（空リスト時）に未選択になるのを防ぐため確実に 0（全画面）へ通知する
+                SelectedMonitorListIndex = -1;
                 _currentIndex = 0;
                 HasFrames = true;
-                _ = UpdatePreviewAsync();
+                SelectedMonitorListIndex = 0;
             }
             else
             {
                 HasMultipleMonitors = false;
+                SelectedMonitorListIndex = 0;
                 HasFrames = false;
                 IndexText = "0/0";
                 TimestampText = "録画されたフレームがありません";

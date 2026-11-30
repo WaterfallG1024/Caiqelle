@@ -95,6 +95,8 @@ namespace Caiqelle.Services
                     var settings = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SettingsManager>(((App)Microsoft.UI.Xaml.Application.Current).Services);
                     if (settings.IsAutoCopyToClipboard)
                     {
+                        // フローティングUI閉鎖・フォーカス復帰直後の OS クリップボード監視競合を避けるためわずかに待機
+                        await Task.Delay(40);
                         // 自動クリップボードコピーON時はフォルダ選択画面を出さず直接コピー（設定時は統合通知付きで自動保存）
                         await ExecuteAutoCopyAndOptionalSaveAsync(imageBytes, CapturedKey.F, settings, allowAutoSave: true);
                         return;
@@ -179,6 +181,13 @@ namespace Caiqelle.Services
                     }
 
                     byte[]? finalBytes = overlayCapturedBytes;
+
+                    if (finalBytes == null || finalBytes.Length == 0)
+                    {
+                        // オーバーレイ表示に使用したフリーズ済み全画面バッファから直接切り抜くことで、
+                        // 動画フレームのズレ・オーバーレイ残像・再 BitBlt 時の描画欠落を防ぐ
+                        finalBytes = await _screenshotService.CropReusableFullScreenToBytesAsync(selectedRegion.Value);
+                    }
 
                     if (finalBytes == null || finalBytes.Length == 0)
                     {
@@ -324,7 +333,10 @@ namespace Caiqelle.Services
         {
             var app = (App)Microsoft.UI.Xaml.Application.Current;
             var clipboardService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<ClipboardService>(app.Services);
-            var dispatcher = app.MainWindow?.DispatcherQueue ?? _editorWindow?.DispatcherQueue ?? Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            var dispatcher = app.ClipboardOwnerWindow?.DispatcherQueue
+                ?? app.MainWindow?.DispatcherQueue
+                ?? _editorWindow?.DispatcherQueue
+                ?? Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             return clipboardService.CopyImageAsync(imageBytes, showNotification, dispatcher);
         }
 

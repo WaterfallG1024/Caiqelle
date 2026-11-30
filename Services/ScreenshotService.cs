@@ -230,6 +230,88 @@ namespace Caiqelle.Services
         }
 
         /// <summary>
+        /// 直前に CaptureFullScreenAsync で取得したフリーズ済み全画面バッファから指定領域を切り出し、PNG/JPEG バイト列へエンコードする
+        /// （オーバーレイ閉鎖後の再 BitBlt による動画フレームズレ・残像・Alpha 欠落を防止）
+        /// </summary>
+        public async Task<byte[]> CropReusableFullScreenToBytesAsync(Rectangle relativeRegion)
+        {
+            if (System.Threading.Volatile.Read(ref _disposedState) != 0) return Array.Empty<byte>();
+            if (relativeRegion.Width <= 0 || relativeRegion.Height <= 0) return Array.Empty<byte>();
+
+            var settings = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SettingsManager>(((App)Microsoft.UI.Xaml.Application.Current).Services);
+            string format = settings.ImageFormat;
+            int jpegQuality = settings.JpegQuality;
+
+            await _fullScreenSemaphore.WaitAsync();
+            try
+            {
+                if (System.Threading.Volatile.Read(ref _disposedState) != 0) return Array.Empty<byte>();
+
+                return await Task.Run(() =>
+                {
+                    lock (_fullScreenLock)
+                    {
+                        if (_fullScreenReusableBitmap == null) return Array.Empty<byte>();
+
+                        int fullW = _fullScreenReusableBitmap.PixelWidth;
+                        int fullH = _fullScreenReusableBitmap.PixelHeight;
+                        if (fullW <= 0 || fullH <= 0) return Array.Empty<byte>();
+
+                        int x = Math.Clamp(relativeRegion.X, 0, fullW - 1);
+                        int y = Math.Clamp(relativeRegion.Y, 0, fullH - 1);
+                        int w = Math.Clamp(relativeRegion.Width, 1, fullW - x);
+                        int h = Math.Clamp(relativeRegion.Height, 1, fullH - y);
+
+                        return CropSoftwareBitmapToBytes(_fullScreenReusableBitmap, new Rectangle(x, y, w, h), format, jpegQuality);
+                    }
+                });
+            }
+            finally
+            {
+                _fullScreenSemaphore.Release();
+            }
+        }
+
+        private unsafe byte[] CropSoftwareBitmapToBytes(SoftwareBitmap source, Rectangle region, string format, int jpegQuality)
+        {
+            using var bitmap = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppRgb);
+            var dstRect = new Rectangle(0, 0, region.Width, region.Height);
+            var dstData = bitmap.LockBits(dstRect, ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                using var buffer = source.LockBuffer(BitmapBufferAccessMode.Read);
+                using var reference = buffer.CreateReference();
+                var byteAccess = WinRT.CastExtensions.As<IMemoryBufferByteAccess>(reference);
+                byteAccess.GetBuffer(out byte* srcPtr, out uint capacity);
+
+                var plane = buffer.GetPlaneDescription(0);
+                byte* srcBase = srcPtr + plane.StartIndex;
+                byte* dstBase = (byte*)dstData.Scan0.ToPointer();
+                int copyBytes = region.Width * 4;
+
+                for (int row = 0; row < region.Height; row++)
+                {
+                    byte* s = srcBase + (long)(region.Y + row) * plane.Stride + (long)region.X * 4;
+                    byte* d = dstBase + (long)row * dstData.Stride;
+                    Buffer.MemoryCopy(s, d, copyBytes, copyBytes);
+                }
+            }
+            finally
+            {
+                bitmap.UnlockBits(dstData);
+            }
+
+            if (format == "JPEG")
+            {
+                return SaveJpeg(bitmap, jpegQuality);
+            }
+
+            using var ms = new MemoryStream();
+            bitmap.Save(ms, ImageFormat.Png);
+            return ms.ToArray();
+        }
+
+        /// <summary>
         /// 指定領域をゼロエンコードで SoftwareBitmap へ直接キャプチャする（reuseBitmap 指定時は再利用してGC負荷を削減）
         /// </summary>
         public SoftwareBitmap? CaptureRegionToSoftwareBitmap(Rectangle bounds, SoftwareBitmap? reuseBitmap = null)
@@ -327,9 +409,11 @@ namespace Caiqelle.Services
             int jpegQuality = settings.JpegQuality;
 
             // BitBlt と画像エンコードをバックグラウンドスレッドで実行し、UIスレッドのブロックを防ぐ
+            // GDI の BitBlt はハードウェアアクセラレーション領域（YouTube 動画等）で Alpha=0 を返す場合があるため、
+            // Alpha チャンネルを持たない Format32bppRgb で受け取り、PNG 透明化・クリップボード消失を防止する
             return Task.Run(() =>
             {
-                using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+                using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppRgb);
                 using Graphics graphics = Graphics.FromImage(bitmap);
 
                 IntPtr hdcDest = IntPtr.Zero;
