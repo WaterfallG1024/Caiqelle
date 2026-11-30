@@ -31,6 +31,7 @@ namespace Caiqelle.Tests
             Assert.True(_settings.IsIgnoreOutsideSelectionClick);
             Assert.False(_settings.IsRewindTileCompressionEnabled);
             Assert.False(_settings.IsAutoCopyToClipboard);
+            Assert.False(_settings.IsAutoSaveAfterCopyEnabled);
             Assert.True(_settings.IsStickyTextStealthMode);
             Assert.True(_settings.IsStickyTextSaveEnabled);
             Assert.Equal(AccentTheme.System, _settings.AccentTheme);
@@ -164,6 +165,41 @@ namespace Caiqelle.Tests
             {
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
             }
+        }
+
+        [Fact]
+        public void AutoSaveAfterCopySettings_PersistAcrossReload_AndNotifyAutoCopyChanged()
+        {
+            bool eventFired = false;
+            _settings.AutoCopyChanged += () => eventFired = true;
+            _settings.IsAutoCopyToClipboard = true;
+            _settings.IsAutoSaveAfterCopyEnabled = true;
+            _settings.AutoSaveRegionFolderName = "RegionDir";
+            _settings.AutoSaveWindowFolderName = "WindowDir";
+            _settings.AutoSaveFullscreenFolderName = "FullDir";
+            _settings.SaveSettings();
+            _settings.NotifyAutoCopyChanged();
+
+            Assert.True(eventFired);
+
+            var reloaded = new SettingsManager(_tempDir);
+            Assert.True(reloaded.IsAutoCopyToClipboard);
+            Assert.True(reloaded.IsAutoSaveAfterCopyEnabled);
+            Assert.Equal("RegionDir", reloaded.AutoSaveRegionFolderName);
+            Assert.Equal("WindowDir", reloaded.AutoSaveWindowFolderName);
+            Assert.Equal("FullDir", reloaded.AutoSaveFullscreenFolderName);
+        }
+
+        [Fact]
+        public void TryNormalizeAutoSaveFolderPath_ValidatesPathsSafely()
+        {
+            Assert.True(SettingsManager.TryNormalizeAutoSaveFolderPath(@"C:\Users\Test\Pictures\", out string norm));
+            Assert.Equal(@"C:\Users\Test\Pictures", norm);
+
+            Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath("relative\\path", out _));
+            Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath(@"\\server\share\folder", out _));
+            Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath(@"C:\", out _));
+            Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath("C:\\bad\0path", out _));
         }
     }
 }

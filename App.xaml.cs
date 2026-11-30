@@ -192,7 +192,7 @@ namespace Caiqelle
                     var notificationService = Services.GetRequiredService<NotificationService>();
                     settings.IsAutoCopyToClipboard = !settings.IsAutoCopyToClipboard;
                     settings.SaveSettings();
-                    Services.GetService<ViewModels.MainViewModel>()?.SyncAutoCopyFromSettings();
+                    settings.NotifyAutoCopyChanged();
                     notificationService.ShowNotification(
                         settings.IsAutoCopyToClipboard ? "自動クリップボードコピーを ON にしました" : "自動クリップボードコピーを OFF にしました",
                         "\uE8C8");

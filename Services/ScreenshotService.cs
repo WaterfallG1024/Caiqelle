@@ -17,6 +17,34 @@ namespace Caiqelle.Services
         [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int nIndex);
 
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+        private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
+        }
+
         [DllImport("gdi32.dll")]
         private static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight, IntPtr hdcSrc, int nXSrc, int nYSrc, uint dwRop);
 
@@ -90,6 +118,69 @@ namespace Caiqelle.Services
                 GetSystemMetrics(SM_CXVIRTUALSCREEN),
                 GetSystemMetrics(SM_CYVIRTUALSCREEN)
             );
+        }
+
+        /// <summary>
+        /// 各モニターの仮想スクリーン基準での相対矩形一覧を取得する
+        /// </summary>
+        public Rectangle[] GetMonitorBoundsRelativeToVirtualScreen(Rectangle virtualBounds)
+        {
+            var list = new List<Rectangle>();
+            try
+            {
+                EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr _, ref RECT _, IntPtr _) =>
+                {
+                    var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                    if (GetMonitorInfo(hMon, ref mi))
+                    {
+                        int x = mi.rcMonitor.Left - virtualBounds.X;
+                        int y = mi.rcMonitor.Top - virtualBounds.Y;
+                        int w = mi.rcMonitor.Right - mi.rcMonitor.Left;
+                        int h = mi.rcMonitor.Bottom - mi.rcMonitor.Top;
+                        if (w > 0 && h > 0)
+                        {
+                            list.Add(new Rectangle(x, y, w, h));
+                        }
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+
+            return list
+                .OrderBy(r => r.X)
+                .ThenBy(r => r.Y)
+                .ToArray();
+        }
+
+        /// <summary>
+        /// 仮想スクリーン全体のJPEG画像から、指定したモニター領域を切り出してJPEGバイト列を返す
+        /// </summary>
+        public byte[] CropJpegBytes(byte[] fullJpegBytes, Rectangle virtualBounds, Rectangle monitorRelativeBounds, long quality = 90L)
+        {
+            if (fullJpegBytes == null || fullJpegBytes.Length == 0 || virtualBounds.Width <= 0 || virtualBounds.Height <= 0)
+                return fullJpegBytes ?? Array.Empty<byte>();
+
+            try
+            {
+                using var ms = new MemoryStream(fullJpegBytes);
+                using var srcBmp = new Bitmap(ms);
+
+                double scaleX = (double)srcBmp.Width / virtualBounds.Width;
+                double scaleY = (double)srcBmp.Height / virtualBounds.Height;
+
+                int x = Math.Clamp((int)Math.Round(monitorRelativeBounds.X * scaleX), 0, Math.Max(0, srcBmp.Width - 1));
+                int y = Math.Clamp((int)Math.Round(monitorRelativeBounds.Y * scaleY), 0, Math.Max(0, srcBmp.Height - 1));
+                int w = Math.Clamp((int)Math.Round(monitorRelativeBounds.Width * scaleX), 1, srcBmp.Width - x);
+                int h = Math.Clamp((int)Math.Round(monitorRelativeBounds.Height * scaleY), 1, srcBmp.Height - y);
+
+                using var cropped = srcBmp.Clone(new Rectangle(x, y, w, h), PixelFormat.Format32bppArgb);
+                return SaveJpeg(cropped, Math.Clamp(quality, 1L, 100L));
+            }
+            catch
+            {
+                return fullJpegBytes;
+            }
         }
 
         public async Task<SoftwareBitmapSource?> CaptureFullScreenAsync()

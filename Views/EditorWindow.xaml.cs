@@ -16,11 +16,25 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace Caiqelle.Views
 {
+    public sealed partial class InteractiveCanvas : Canvas
+    {
+        public Microsoft.UI.Input.InputCursor? Cursor
+        {
+            get => ProtectedCursor;
+            set => ProtectedCursor = value;
+        }
+    }
+
     public sealed partial class EditorWindow : Window
     {
         public EditorViewModel ViewModel { get; }
 
         private byte[]? _currentImageBytes;
+        private Action<bool>? _onRewindResult;
+        private bool _isPanning = false;
+        private Windows.Foundation.Point _panStartPoint;
+        private double _panStartH;
+        private double _panStartV;
         
         // Drawing State
         private bool _isDrawing = false;
@@ -49,8 +63,17 @@ namespace Caiqelle.Views
             ViewModel.RequestClear = PerformClear;
             ViewModel.RequestCopyAsync = PerformCopyAsync;
             ViewModel.RequestSaveAsync = PerformSaveAsync;
+            ViewModel.RequestBackToRewind = PerformBackToRewind;
+            ViewModel.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(EditorViewModel.CurrentTool))
+                {
+                    UpdateCanvasCursor();
+                }
+            };
 
             this.InitializeComponent();
+            UpdateCanvasCursor();
             app.Services.GetRequiredService<Services.ThemeService>().RegisterWindow(this, RootGrid);
             var hWndForIcon = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var windowIdForIcon = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hWndForIcon);
@@ -64,14 +87,37 @@ namespace Caiqelle.Views
             this.Closed += EditorWindow_Closed;
         }
 
+        private void UpdateCanvasCursor()
+        {
+            if (DrawCanvas == null) return;
+            DrawCanvas.Cursor = ViewModel.CurrentTool == EditorTool.Move
+                ? Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand)
+                : Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Cross);
+        }
+
+        private void PerformBackToRewind()
+        {
+            var cb = _onRewindResult;
+            _onRewindResult = null;
+            ViewModel.CanBackToRewind = false;
+            this.Hide();
+            cb?.Invoke(true);
+        }
+
         private void EditorWindow_Closed(object sender, WindowEventArgs args)
         {
             args.Handled = true;
-            this.Hide(); 
+            var cb = _onRewindResult;
+            _onRewindResult = null;
+            ViewModel.CanBackToRewind = false;
+            this.Hide();
+            cb?.Invoke(false);
         }
 
-        public async Task LoadImageAsync(byte[] imageBytes)
+        public async Task LoadImageAsync(byte[] imageBytes, Action<bool>? onRewindResult = null)
         {
+            _onRewindResult = onRewindResult;
+            ViewModel.CanBackToRewind = onRewindResult != null;
             _currentImageBytes = imageBytes;
             
             using var ms = new MemoryStream(imageBytes);
@@ -120,6 +166,55 @@ namespace Caiqelle.Views
             this.Show();
             this.Activate();
             RootGrid.Focus(FocusState.Programmatic);
+            DispatcherQueue.TryEnqueue(() => FitImageToViewport(imgWidth, imgHeight));
+        }
+
+        private void FitImageToViewport(int imgWidth, int imgHeight)
+        {
+            if (imgWidth <= 0 || imgHeight <= 0) return;
+            double vw = EditorScrollViewer.ViewportWidth;
+            double vh = EditorScrollViewer.ViewportHeight;
+            if (vw <= 0 || vh <= 0) return;
+
+            float fitZoom = (float)Math.Clamp(Math.Min((vw - 48) / imgWidth, (vh - 48) / imgHeight), 0.1, 1.0);
+            EditorScrollViewer.ChangeView(0, 0, fitZoom, disableAnimation: true);
+            UpdateEditorZoomLabel(fitZoom);
+        }
+
+        private void UpdateEditorZoomLabel(float zoomFactor)
+        {
+            if (EditorZoomLabel != null)
+            {
+                EditorZoomLabel.Text = $"{(int)Math.Round(zoomFactor * 100)}%";
+            }
+        }
+
+        private void ApplyEditorZoomDelta(float delta)
+        {
+            float newZoom = Math.Clamp(EditorScrollViewer.ZoomFactor + delta, 0.1f, 5.0f);
+            EditorScrollViewer.ChangeView(null, null, newZoom, disableAnimation: true);
+            UpdateEditorZoomLabel(newZoom);
+        }
+
+        private void ZoomInBtn_Click(object sender, RoutedEventArgs e) => ApplyEditorZoomDelta(0.2f);
+        private void ZoomOutBtn_Click(object sender, RoutedEventArgs e) => ApplyEditorZoomDelta(-0.2f);
+        private void ZoomFitBtn_Click(object sender, RoutedEventArgs e) => FitImageToViewport((int)CapturedImage.Width, (int)CapturedImage.Height);
+
+        private void EditorScrollViewer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+        {
+            var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
+            bool isCtrl = (ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down
+                       || e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control);
+            if (!isCtrl) return;
+
+            int wheelDelta = e.GetCurrentPoint(EditorScrollViewer).Properties.MouseWheelDelta;
+            ApplyEditorZoomDelta(wheelDelta > 0 ? 0.2f : -0.2f);
+            e.Handled = true;
+        }
+
+        private void EditorScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+        {
+            UpdateEditorZoomLabel(EditorScrollViewer.ZoomFactor);
         }
 
         private void UpdateUndoRedoButtons()
@@ -165,6 +260,17 @@ namespace Caiqelle.Views
             if (!ptr.Properties.IsLeftButtonPressed) return;
 
             var currentTool = ViewModel.CurrentTool;
+            if (currentTool == EditorTool.Move)
+            {
+                _isPanning = true;
+                _panStartPoint = e.GetCurrentPoint(EditorScrollViewer).Position;
+                _panStartH = EditorScrollViewer.HorizontalOffset;
+                _panStartV = EditorScrollViewer.VerticalOffset;
+                DrawCanvas.Cursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeAll);
+                DrawCanvas.CapturePointer(e.Pointer);
+                e.Handled = true;
+                return;
+            }
             if (currentTool == EditorTool.Erase)
             {
                 var hostPos = e.GetCurrentPoint(null).Position;
@@ -274,6 +380,15 @@ namespace Caiqelle.Views
 
         private void DrawCanvas_PointerMoved(object sender, PointerRoutedEventArgs e)
         {
+            if (_isPanning && ViewModel.CurrentTool == EditorTool.Move)
+            {
+                var panPos = e.GetCurrentPoint(EditorScrollViewer).Position;
+                double dx = panPos.X - _panStartPoint.X;
+                double dy = panPos.Y - _panStartPoint.Y;
+                EditorScrollViewer.ChangeView(_panStartH - dx, _panStartV - dy, null, disableAnimation: true);
+                e.Handled = true;
+                return;
+            }
             if (!_isDrawing) return;
             e.Handled = true;
             var ptr = e.GetCurrentPoint(DrawCanvas);
@@ -318,6 +433,14 @@ namespace Caiqelle.Views
 
         private void DrawCanvas_PointerReleased(object sender, PointerRoutedEventArgs e)
         {
+            if (_isPanning)
+            {
+                _isPanning = false;
+                DrawCanvas.ReleasePointerCapture(e.Pointer);
+                UpdateCanvasCursor();
+                e.Handled = true;
+                return;
+            }
             if (!_isDrawing) return;
             _isDrawing = false;
             DrawCanvas.ReleasePointerCapture(e.Pointer);

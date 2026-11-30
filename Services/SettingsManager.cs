@@ -42,6 +42,7 @@ namespace Caiqelle.Services
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public string Keywords { get; set; } = string.Empty;
         public string EncryptedValue { get; set; } = string.Empty;
+        public string SitePattern { get; set; } = string.Empty;
 
         [System.Text.Json.Serialization.JsonIgnore]
         public string PlainValue
@@ -52,6 +53,9 @@ namespace Caiqelle.Services
 
         [System.Text.Json.Serialization.JsonIgnore]
         public string MaskedValue => DpapiHelper.MaskValue(PlainValue);
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string SiteDisplayText => string.IsNullOrWhiteSpace(SitePattern) ? "全サイト" : SitePattern;
     }
 
     public class SettingsData
@@ -66,6 +70,10 @@ namespace Caiqelle.Services
         public bool IsHijackPrintScreen { get; set; } = true;
         public bool IsHijackWinShiftS { get; set; } = true;
         public bool IsAutoCopyToClipboard { get; set; } = false;
+        public bool IsAutoSaveAfterCopyEnabled { get; set; } = false;
+        public string AutoSaveRegionFolderName { get; set; } = string.Empty;
+        public string AutoSaveWindowFolderName { get; set; } = string.Empty;
+        public string AutoSaveFullscreenFolderName { get; set; } = string.Empty;
         public bool IsIgnoreOutsideSelectionClick { get; set; } = true;
         public bool IsStickyTextStealthMode { get; set; } = true;
         public bool IsStickyTextSaveEnabled { get; set; } = true;
@@ -259,6 +267,30 @@ namespace Caiqelle.Services
             set => _data.IsAutoCopyToClipboard = value;
         }
 
+        public bool IsAutoSaveAfterCopyEnabled
+        {
+            get => _data.IsAutoSaveAfterCopyEnabled;
+            set => _data.IsAutoSaveAfterCopyEnabled = value;
+        }
+
+        public string AutoSaveRegionFolderName
+        {
+            get => _data.AutoSaveRegionFolderName;
+            set => _data.AutoSaveRegionFolderName = value;
+        }
+
+        public string AutoSaveWindowFolderName
+        {
+            get => _data.AutoSaveWindowFolderName;
+            set => _data.AutoSaveWindowFolderName = value;
+        }
+
+        public string AutoSaveFullscreenFolderName
+        {
+            get => _data.AutoSaveFullscreenFolderName;
+            set => _data.AutoSaveFullscreenFolderName = value;
+        }
+
         public bool IsIgnoreOutsideSelectionClick
         {
             get => _data.IsIgnoreOutsideSelectionClick;
@@ -427,6 +459,9 @@ namespace Caiqelle.Services
         }
 
         public event Action? MappingsChanged;
+        public event Action? AutoCopyChanged;
+
+        public void NotifyAutoCopyChanged() => AutoCopyChanged?.Invoke();
 
         private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -479,6 +514,41 @@ namespace Caiqelle.Services
 
             string resolved = Path.Combine(baseDir, entryName);
             return IsPathWithinDirectory(baseDir, resolved) ? resolved : baseDir;
+        }
+
+        /// <summary>
+        /// 自動保存用フォルダパスが安全に使用可能なローカル絶対パスか検証・正規化する
+        /// </summary>
+        public static bool TryNormalizeAutoSaveFolderPath(string? rawPath, out string normalizedPath)
+        {
+            normalizedPath = string.Empty;
+            if (string.IsNullOrWhiteSpace(rawPath)) return false;
+
+            string trimmed = rawPath.Trim();
+            if (trimmed.Length > 260 || System.Linq.Enumerable.Any(trimmed, char.IsControl))
+            {
+                return false;
+            }
+            if (!Path.IsPathRooted(trimmed) || trimmed.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            try
+            {
+                string full = Path.GetFullPath(trimmed);
+                string? root = Path.GetPathRoot(full);
+                if (string.IsNullOrEmpty(root) || full.Length <= root.Length)
+                {
+                    return false;
+                }
+                normalizedPath = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private bool TryValidateFolderAndKey(

@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
@@ -23,20 +24,48 @@ namespace Caiqelle.ViewModels
         private RewindFrame[] _frames = Array.Empty<RewindFrame>();
         private int _currentIndex;
         private CancellationTokenSource? _previewCts;
-        private readonly Dictionary<int, byte[]> _decodedFrameCache = new();
-        private readonly Queue<int> _cacheOrder = new();
-        private const int MaxCachedFrames = 5;
+        private readonly Dictionary<(int Index, int MonitorIndex), byte[]> _decodedFrameCache = new();
+        private readonly Queue<(int Index, int MonitorIndex)> _cacheOrder = new();
+        private const int MaxCachedFrames = 8;
 
         /// <summary>
         /// ウィンドウを閉じるためのコールバック
         /// </summary>
         public Action? RequestClose { get; set; }
 
+        /// <summary>
+        /// エディター遷移時にリワインドウィンドウを一時非表示にするコールバック
+        /// </summary>
+        public Action? RequestHideForEditor { get; set; }
+
+        /// <summary>
+        /// エディターの「戻る」ボタンからリワインドウィンドウを再表示するコールバック
+        /// </summary>
+        public Action? RequestShowFromEditor { get; set; }
+
+        public ObservableCollection<SelectableOption> MonitorOptions { get; } = new();
+
+        [ObservableProperty]
+        public partial bool HasMultipleMonitors { get; set; }
+
+        [ObservableProperty]
+        public partial string SelectedMonitorOptionValue { get; set; } = "-1";
+
+        partial void OnSelectedMonitorOptionValueChanged(string value)
+        {
+            if (_frames.Length > 0)
+            {
+                _ = UpdatePreviewAsync();
+            }
+        }
+
+        private int SelectedMonitorIndex => int.TryParse(SelectedMonitorOptionValue, out int idx) ? idx : -1;
+
         [ObservableProperty]
         public partial string IndexText { get; set; } = "0/0";
 
         [ObservableProperty]
-        public partial string TimestampText { get; set; } = "矢印キーまたはマウスホイールでフレーム移動 / 画像タップで編集";
+        public partial string TimestampText { get; set; } = "Ctrl+ホイール / ピンチ: 拡大・縮小  •  左ドラッグ: 移動  •  ホイール / ←→: フレーム移動";
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(OlderButtonOpacity))]
@@ -67,15 +96,32 @@ namespace Caiqelle.ViewModels
         public void LoadFrames()
         {
             _frames = _rewindService.GetBufferedFrames();
+            MonitorOptions.Clear();
+            MonitorOptions.Add(new SelectableOption("全画面 (結合)", "-1"));
             if (_frames.Length > 0)
             {
                 _frames = _frames.OrderByDescending(f => f.Timestamp).ToArray();
+                var rects = _frames[0].MonitorRects;
+                if (rects != null && rects.Length > 1)
+                {
+                    for (int i = 0; i < rects.Length; i++)
+                    {
+                        MonitorOptions.Add(new SelectableOption($"モニター {i + 1} ({rects[i].Width}×{rects[i].Height})", i.ToString()));
+                    }
+                    HasMultipleMonitors = true;
+                }
+                else
+                {
+                    HasMultipleMonitors = false;
+                }
+                SelectedMonitorOptionValue = "-1";
                 _currentIndex = 0;
                 HasFrames = true;
                 _ = UpdatePreviewAsync();
             }
             else
             {
+                HasMultipleMonitors = false;
                 HasFrames = false;
                 IndexText = "0/0";
                 TimestampText = "録画されたフレームがありません";
@@ -120,28 +166,30 @@ namespace Caiqelle.ViewModels
         {
             if (index < 0 || index >= _frames.Length) return null;
 
-            if (_decodedFrameCache.TryGetValue(index, out var cached))
+            int monitorIdx = SelectedMonitorIndex;
+            var cacheKey = (index, monitorIdx);
+            if (_decodedFrameCache.TryGetValue(cacheKey, out var cached))
             {
                 return cached;
             }
 
             var frame = _frames[index];
-            byte[] imageBytes = frame.IsTiled
-                ? await Task.Run(() => _rewindService.GetFrameImageBytes(frame), ct)
+            byte[] imageBytes = (frame.IsTiled || monitorIdx >= 0)
+                ? await Task.Run(() => _rewindService.GetFrameImageBytes(frame, monitorIdx), ct)
                 : frame.JpegBytes;
 
             if (imageBytes.Length > 0 && !ct.IsCancellationRequested)
             {
-                bool alreadyCached = _decodedFrameCache.ContainsKey(index);
+                bool alreadyCached = _decodedFrameCache.ContainsKey(cacheKey);
                 if (!alreadyCached && _decodedFrameCache.Count >= MaxCachedFrames && _cacheOrder.Count > 0)
                 {
-                    int oldest = _cacheOrder.Dequeue();
+                    var oldest = _cacheOrder.Dequeue();
                     _decodedFrameCache.Remove(oldest);
                 }
-                _decodedFrameCache[index] = imageBytes;
+                _decodedFrameCache[cacheKey] = imageBytes;
                 if (!alreadyCached)
                 {
-                    _cacheOrder.Enqueue(index);
+                    _cacheOrder.Enqueue(cacheKey);
                 }
             }
 
@@ -156,9 +204,19 @@ namespace Caiqelle.ViewModels
             byte[]? imageBytes = await GetCurrentFrameBytesAsync();
             if (imageBytes == null) return;
 
-            await _editorWindow.LoadImageAsync(imageBytes);
+            RequestHideForEditor?.Invoke();
+            await _editorWindow.LoadImageAsync(imageBytes, backToRewind =>
+            {
+                if (backToRewind)
+                {
+                    RequestShowFromEditor?.Invoke();
+                }
+                else
+                {
+                    RequestClose?.Invoke();
+                }
+            });
             _editorWindow.Activate();
-            RequestClose?.Invoke();
         }
 
         [RelayCommand]
@@ -210,7 +268,7 @@ namespace Caiqelle.ViewModels
             // 1秒1フレームで録画しているため、インデックスがそのまま経過秒数に対応し数字飛びを防ぐ
             int elapsedSeconds = targetIndex;
             IndexText = $"{targetIndex + 1}/{_frames.Length}({MainViewModel.FormatDuration(elapsedSeconds)}前)";
-            TimestampText = $"記録時刻: {frame.Timestamp:yyyy/MM/dd HH:mm:ss}  •  矢印キー / ホイールで移動";
+            TimestampText = $"記録時刻: {frame.Timestamp:yyyy/MM/dd HH:mm:ss}  •  Ctrl+ホイール/ピンチ: 拡大・縮小  •  左ドラッグ: 移動  •  ホイール/←→: フレーム移動";
 
             CanGoOlder = targetIndex < _frames.Length - 1;
             CanGoNewer = targetIndex > 0;

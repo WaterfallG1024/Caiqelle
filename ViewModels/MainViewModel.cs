@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Windows.System;
@@ -275,7 +276,30 @@ namespace Caiqelle.ViewModels
         public partial bool IsRunAtStartup { get; set; }
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanConfigureAutoSaveFolders))]
         public partial bool IsAutoCopyToClipboard { get; set; }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanConfigureAutoSaveFolders))]
+        public partial bool IsAutoSaveAfterCopyEnabled { get; set; }
+
+        public bool CanConfigureAutoSaveFolders => IsAutoCopyToClipboard && IsAutoSaveAfterCopyEnabled;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(AutoSaveRegionFolderDisplay))]
+        public partial string AutoSaveRegionFolderPath { get; set; } = string.Empty;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(AutoSaveWindowFolderDisplay))]
+        public partial string AutoSaveWindowFolderPath { get; set; } = string.Empty;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(AutoSaveFullscreenFolderDisplay))]
+        public partial string AutoSaveFullscreenFolderPath { get; set; } = string.Empty;
+
+        public string AutoSaveRegionFolderDisplay => string.IsNullOrWhiteSpace(AutoSaveRegionFolderPath) ? "未設定" : AutoSaveRegionFolderPath;
+        public string AutoSaveWindowFolderDisplay => string.IsNullOrWhiteSpace(AutoSaveWindowFolderPath) ? "未設定" : AutoSaveWindowFolderPath;
+        public string AutoSaveFullscreenFolderDisplay => string.IsNullOrWhiteSpace(AutoSaveFullscreenFolderPath) ? "未設定" : AutoSaveFullscreenFolderPath;
 
         [ObservableProperty]
         public partial bool IsIgnoreOutsideSelectionClick { get; set; } = true;
@@ -386,6 +410,7 @@ namespace Caiqelle.ViewModels
 
             _rewindService.StateChanged += RewindService_StateChanged;
             _settings.MappingsChanged += Settings_MappingsChanged;
+            _settings.AutoCopyChanged += Settings_AutoCopyChanged;
             Mappings.CollectionChanged += (_, _) =>
             {
                 OnPropertyChanged(nameof(FolderMappingCountText));
@@ -426,6 +451,8 @@ namespace Caiqelle.ViewModels
             IsRestartToUpdateVisible = true;
         }
 
+        private void Settings_AutoCopyChanged() => SyncAutoCopyFromSettings();
+
         private void Settings_MappingsChanged()
         {
             _dispatcherQueue?.TryEnqueue(() =>
@@ -435,7 +462,48 @@ namespace Caiqelle.ViewModels
                 {
                     Mappings.Add(mapping);
                 }
+                RefreshAutoSaveFolderOptions();
             });
+        }
+
+        private void RefreshAutoSaveFolderOptions()
+        {
+            AutoSaveRegionFolderPath = SettingsManager.TryNormalizeAutoSaveFolderPath(_settings.AutoSaveRegionFolderName, out string regionPath)
+                ? regionPath : string.Empty;
+            AutoSaveWindowFolderPath = SettingsManager.TryNormalizeAutoSaveFolderPath(_settings.AutoSaveWindowFolderName, out string windowPath)
+                ? windowPath : string.Empty;
+            AutoSaveFullscreenFolderPath = SettingsManager.TryNormalizeAutoSaveFolderPath(_settings.AutoSaveFullscreenFolderName, out string fullPath)
+                ? fullPath : string.Empty;
+        }
+
+        public bool SetAutoSaveFolder(string kind, string? rawPath)
+        {
+            string normalized = string.Empty;
+            if (!string.IsNullOrWhiteSpace(rawPath) && !SettingsManager.TryNormalizeAutoSaveFolderPath(rawPath, out normalized))
+            {
+                return false;
+            }
+
+            switch (kind)
+            {
+                case "Region":
+                    _settings.AutoSaveRegionFolderName = normalized;
+                    AutoSaveRegionFolderPath = normalized;
+                    break;
+                case "Window":
+                    _settings.AutoSaveWindowFolderName = normalized;
+                    AutoSaveWindowFolderPath = normalized;
+                    break;
+                case "Fullscreen":
+                    _settings.AutoSaveFullscreenFolderName = normalized;
+                    AutoSaveFullscreenFolderPath = normalized;
+                    break;
+                default:
+                    return false;
+            }
+
+            _settings.SaveSettings();
+            return true;
         }
 
         private void InitializeFromSettings()
@@ -453,6 +521,8 @@ namespace Caiqelle.ViewModels
                 IsHijackWinShiftS = _settings.IsHijackWinShiftS;
                 IsRunAtStartup = _settings.IsRunAtStartup;
                 IsAutoCopyToClipboard = _settings.IsAutoCopyToClipboard;
+                IsAutoSaveAfterCopyEnabled = _settings.IsAutoSaveAfterCopyEnabled;
+                RefreshAutoSaveFolderOptions();
                 IsIgnoreOutsideSelectionClick = _settings.IsIgnoreOutsideSelectionClick;
                 IsStickyTextStealthMode = _settings.IsStickyTextStealthMode;
                 IsStickyTextSaveEnabled = _settings.IsStickyTextSaveEnabled;
@@ -628,6 +698,8 @@ namespace Caiqelle.ViewModels
                 try
                 {
                     IsAutoCopyToClipboard = _settings.IsAutoCopyToClipboard;
+                IsAutoSaveAfterCopyEnabled = _settings.IsAutoSaveAfterCopyEnabled;
+                RefreshAutoSaveFolderOptions();
                 }
                 finally
                 {
@@ -733,6 +805,14 @@ namespace Caiqelle.ViewModels
         }
 
         [ObservableProperty]
+        public partial string NewActionSitePattern { get; set; } = string.Empty;
+
+        partial void OnNewActionSitePatternChanged(string value)
+        {
+            IsActionValidationErrorOpen = false;
+        }
+
+        [ObservableProperty]
         public partial bool IsActionValidationErrorOpen { get; set; }
 
         [ObservableProperty]
@@ -777,6 +857,7 @@ namespace Caiqelle.ViewModels
 
             string keywords = NewActionKeywords?.Trim() ?? string.Empty;
             string value = NewActionValue?.Trim() ?? string.Empty;
+            string sitePattern = NewActionSitePattern?.Trim() ?? string.Empty;
             if (string.IsNullOrEmpty(keywords) || string.IsNullOrEmpty(value))
             {
                 ActionValidationErrorMessage = "ラベルキーワードと入力値を両方入力してください。";
@@ -795,13 +876,20 @@ namespace Caiqelle.ViewModels
                 IsActionValidationErrorOpen = true;
                 return;
             }
+            if (sitePattern.Length > 2048 || System.Linq.Enumerable.Any(sitePattern, char.IsControl))
+            {
+                ActionValidationErrorMessage = "対象サイトパターンが長すぎるか、無効な制御文字が含まれています。";
+                IsActionValidationErrorOpen = true;
+                return;
+            }
 
-            // 既存項目との完全一致重複をチェック
+            // 既存項目との完全一致重複をチェック（同じラベルでも対象サイトが異なれば登録可能）
             foreach (var existing in ActionMappings)
             {
-                if (string.Equals(existing.Keywords?.Trim(), keywords, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(existing.Keywords?.Trim(), keywords, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(existing.SitePattern?.Trim() ?? string.Empty, sitePattern, StringComparison.OrdinalIgnoreCase))
                 {
-                    ActionValidationErrorMessage = "同じラベルキーワードがすでに登録されています。";
+                    ActionValidationErrorMessage = "同じラベルキーワードと対象サイトの組み合わせがすでに登録されています。";
                     IsActionValidationErrorOpen = true;
                     return;
                 }
@@ -810,7 +898,8 @@ namespace Caiqelle.ViewModels
             var mapping = new ActionFieldMapping
             {
                 Keywords = keywords,
-                PlainValue = value
+                PlainValue = value,
+                SitePattern = sitePattern
             };
 
             _settings.ActionMappings.Add(mapping);
@@ -819,6 +908,7 @@ namespace Caiqelle.ViewModels
 
             NewActionKeywords = string.Empty;
             NewActionValue = string.Empty;
+            NewActionSitePattern = string.Empty;
             _actionService?.ClearCompletedHistory();
         }
 
@@ -831,11 +921,12 @@ namespace Caiqelle.ViewModels
             ActionMappings.Remove(mapping);
         }
 
-        public bool TryUpdateActionMappingDirect(ActionFieldMapping target, string keywordsInput, string valueInput, out string errorMessage)
+        public bool TryUpdateActionMappingDirect(ActionFieldMapping target, string keywordsInput, string valueInput, string sitePatternInput, out string errorMessage)
         {
             errorMessage = string.Empty;
             string keywords = keywordsInput?.Trim() ?? string.Empty;
             string value = valueInput?.Trim() ?? string.Empty;
+            string sitePattern = sitePatternInput?.Trim() ?? string.Empty;
             if (string.IsNullOrEmpty(keywords) || string.IsNullOrEmpty(value))
             {
                 errorMessage = "ラベルキーワードと入力値を両方入力してください。";
@@ -851,19 +942,26 @@ namespace Caiqelle.ViewModels
                 errorMessage = $"入力値は{SettingsManager.MaxActionValueLength}文字以内で入力してください。";
                 return false;
             }
+            if (sitePattern.Length > 2048 || System.Linq.Enumerable.Any(sitePattern, char.IsControl))
+            {
+                errorMessage = "対象サイトパターンが長すぎるか、無効な制御文字が含まれています。";
+                return false;
+            }
 
             foreach (var existing in ActionMappings)
             {
                 if (ReferenceEquals(existing, target)) continue;
-                if (string.Equals(existing.Keywords?.Trim(), keywords, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(existing.Keywords?.Trim(), keywords, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(existing.SitePattern?.Trim() ?? string.Empty, sitePattern, StringComparison.OrdinalIgnoreCase))
                 {
-                    errorMessage = "同じラベルキーワードがすでに登録されています。";
+                    errorMessage = "同じラベルキーワードと対象サイトの組み合わせがすでに登録されています。";
                     return false;
                 }
             }
 
             target.Keywords = keywords;
             target.PlainValue = value;
+            target.SitePattern = sitePattern;
             int idx = ActionMappings.IndexOf(target);
             if (idx >= 0)
             {
@@ -1187,6 +1285,13 @@ namespace Caiqelle.ViewModels
             _settings.SaveSettings();
         }
 
+        partial void OnIsAutoSaveAfterCopyEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsAutoSaveAfterCopyEnabled = value;
+            _settings.SaveSettings();
+        }
+
         partial void OnIsIgnoreOutsideSelectionClickChanged(bool value)
         {
             if (_isInitializing) return;
@@ -1406,6 +1511,7 @@ namespace Caiqelle.ViewModels
         {
             _rewindService.StateChanged -= RewindService_StateChanged;
             _settings.MappingsChanged -= Settings_MappingsChanged;
+            _settings.AutoCopyChanged -= Settings_AutoCopyChanged;
             if (_updateService != null)
             {
                 _updateService.UpdateDownloaded -= UpdateService_UpdateDownloaded;

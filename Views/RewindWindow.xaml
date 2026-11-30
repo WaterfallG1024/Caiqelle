@@ -17,9 +17,27 @@
         </Grid.RowDefinitions>
 
         <!-- Top Header & Guide (Fluent 2) -->
-        <Grid Grid.Row="0" Margin="28,24,28,8">
-            <TextBlock Text="リワインド" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" FontFamily="Segoe UI Variable Display, Yu Gothic UI" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-            <TextBlock x:Name="TimestampLabel" Text="{x:Bind ViewModel.TimestampText, Mode=OneWay}" Foreground="{StaticResource AfterGlowTextSecondaryBrush}" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+        <Grid Grid.Row="0" Margin="28,38,28,8" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="リワインド" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" FontFamily="Segoe UI Variable Display, Yu Gothic UI" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+            <TextBlock Grid.Column="1" x:Name="TimestampLabel" Text="{x:Bind ViewModel.TimestampText, Mode=OneWay}" Foreground="{StaticResource AfterGlowTextSecondaryBrush}" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <ComboBox Visibility="{x:Bind ViewModel.HasMultipleMonitors, Mode=OneWay}"
+                          ItemsSource="{x:Bind ViewModel.MonitorOptions}"
+                          DisplayMemberPath="DisplayName"
+                          SelectedValuePath="Value"
+                          SelectedValue="{x:Bind ViewModel.SelectedMonitorOptionValue, Mode=TwoWay}"
+                          MinWidth="180" />
+                <Button x:Name="ZoomResetBtn"
+                        Content="100%"
+                        Click="ZoomResetBtn_Click"
+                        Style="{StaticResource FluentPillTonalButtonStyle}"
+                        ToolTipService.ToolTip="拡大率と位置をリセット" />
+            </StackPanel>
         </Grid>
 
         <!-- Center Image Area with Navigation Arrows -->
@@ -41,9 +59,29 @@
                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE76B;" FontSize="28" Foreground="{StaticResource AfterGlowTextPrimaryBrush}"/>
             </Button>
 
-            <!-- Preview Image (M3 Surface Container with Tap Action) -->
-            <Border Grid.Column="1" Background="{StaticResource FluentSurfaceContainerBrush}" BorderThickness="0" Margin="24,0" CornerRadius="20" Tapped="PreviewImage_Tapped" ToolTipService.ToolTip="クリックしてエディターで編集">
-                <Image x:Name="PreviewImage" Source="{x:Bind ViewModel.PreviewImageSource, Mode=OneWay}" Stretch="Uniform" />
+            <!-- Preview Image (Zoom & Pan Viewport) -->
+            <Border x:Name="PreviewViewport"
+                    Grid.Column="1"
+                    Background="{StaticResource FluentSurfaceContainerBrush}"
+                    BorderThickness="0"
+                    Margin="24,0"
+                    CornerRadius="20"
+                    ManipulationMode="Scale,TranslateX,TranslateY"
+                    ManipulationDelta="PreviewViewport_ManipulationDelta"
+                    SizeChanged="PreviewViewport_SizeChanged"
+                    PointerPressed="PreviewViewport_PointerPressed"
+                    PointerMoved="PreviewViewport_PointerMoved"
+                    PointerReleased="PreviewViewport_PointerReleased"
+                    PointerCaptureLost="PreviewViewport_PointerCaptureLost"
+                    ToolTipService.ToolTip="Ctrl+ホイール / ピンチで拡大・縮小 / 左ドラッグで移動">
+                <Image x:Name="PreviewImage"
+                       Source="{x:Bind ViewModel.PreviewImageSource, Mode=OneWay}"
+                       Stretch="Uniform"
+                       RenderTransformOrigin="0.5,0.5">
+                    <Image.RenderTransform>
+                        <CompositeTransform x:Name="PreviewTransform" />
+                    </Image.RenderTransform>
+                </Image>
             </Border>
 
             <!-- Right Arrow (Newer Frame, M3 Squircle Button) -->

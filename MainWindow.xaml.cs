@@ -192,6 +192,47 @@ namespace Caiqelle
             }
         }
 
+        private async void PickAutoSaveFolderBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isModalDialogOpen) return;
+            _isModalDialogOpen = true;
+            try
+            {
+                if (sender is not FrameworkElement fe || fe.Tag is not string kind) return;
+                var picker = new Windows.Storage.Pickers.FolderPicker
+                {
+                    SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary
+                };
+                picker.FileTypeFilter.Add("*");
+
+                IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+                var folder = await picker.PickSingleFolderAsync();
+                if (folder != null)
+                {
+                    ViewModel.SetAutoSaveFolder(kind, folder.Path);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] PickAutoSaveFolder error: {ex.Message}");
+            }
+            finally
+            {
+                _isModalDialogOpen = false;
+                this.Activate();
+            }
+        }
+
+        private void ClearAutoSaveFolderBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is string kind)
+            {
+                ViewModel.SetAutoSaveFolder(kind, string.Empty);
+            }
+        }
+
         private async void EditRewindShortcutBtn_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -562,6 +603,13 @@ namespace Caiqelle
                         MaxLength = SettingsManager.MaxActionValueLength,
                         PlaceholderText = "入力値"
                     };
+                    var siteBox = new TextBox
+                    {
+                        Header = "対象サイト（任意: 空欄で全サイト共通）",
+                        Text = mapping.SitePattern,
+                        MaxLength = 2048,
+                        PlaceholderText = "例: docs.google.com"
+                    };
                     var errorText = new TextBlock
                     {
                         Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
@@ -573,6 +621,7 @@ namespace Caiqelle
                     var panel = new StackPanel { Spacing = 12, MinWidth = 340 };
                     panel.Children.Add(keywordsBox);
                     panel.Children.Add(valueBox);
+                    panel.Children.Add(siteBox);
                     panel.Children.Add(errorText);
 
                     var dialog = new ContentDialog
@@ -588,7 +637,7 @@ namespace Caiqelle
 
                     dialog.PrimaryButtonClick += (_, args) =>
                     {
-                        if (!ViewModel.TryUpdateActionMappingDirect(mapping, keywordsBox.Text, valueBox.Text, out string err))
+                        if (!ViewModel.TryUpdateActionMappingDirect(mapping, keywordsBox.Text, valueBox.Text, siteBox.Text, out string err))
                         {
                             errorText.Text = err;
                             errorText.Visibility = Visibility.Visible;

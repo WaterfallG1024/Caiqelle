@@ -464,5 +464,42 @@ namespace Caiqelle.Tests
             Assert.True(binding.Matches(ctrl: true, shift: true, alt: false, win: false, vk: 0x43));
             Assert.False(binding.Matches(ctrl: true, shift: false, alt: false, win: false, vk: 0x43));
         }
+
+        [Fact]
+        public void DetectFormFields_PrefersSiteSpecificMappingOverGeneralMapping()
+        {
+            var lines = new List<OcrLineBox>
+            {
+                new("名前 *", new Rectangle(100, 120, 70, 22)),
+                new("回答を入力", new Rectangle(100, 160, 90, 20)),
+                new("送信", new Rectangle(100, 300, 50, 26))
+            };
+            var mappings = new List<ActionFieldMapping>
+            {
+                new() { Id = "gen1", Keywords = "名前", PlainValue = "共通 太郎", SitePattern = "" },
+                new() { Id = "site1", Keywords = "名前", PlainValue = "学校用 花子", SitePattern = "docs.google.com/forms" },
+                new() { Id = "other1", Keywords = "名前", PlainValue = "別サイト 次郎", SitePattern = "example.org" }
+            };
+
+            var googleFormResult = ActionService.DetectFormFields(
+                lines,
+                "申込 - Google フォーム - Google Chrome",
+                Point.Empty,
+                mappings,
+                "https://docs.google.com/forms/d/e/123/viewform");
+
+            Assert.Single(googleFormResult);
+            Assert.Equal("学校用 花子", googleFormResult[0].PlainValue);
+
+            var otherFormResult = ActionService.DetectFormFields(
+                lines,
+                "申込 - Google フォーム - Google Chrome",
+                Point.Empty,
+                mappings,
+                "https://forms.office.com/r/abc");
+
+            Assert.Single(otherFormResult);
+            Assert.Equal("共通 太郎", otherFormResult[0].PlainValue);
+        }
     }
 }

@@ -85,8 +85,8 @@ namespace Caiqelle.Services
                     var settings = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SettingsManager>(((App)Microsoft.UI.Xaml.Application.Current).Services);
                     if (settings.IsAutoCopyToClipboard)
                     {
-                        // 自動クリップボードコピーON時はフォルダ選択画面を出さず直接コピー＋通知のみ行う
-                        await CopyToClipboardAsync(imageBytes, true);
+                        // 自動クリップボードコピーON時はフォルダ選択画面を出さず直接コピー（設定時は統合通知付きで自動保存）
+                        await ExecuteAutoCopyAndOptionalSaveAsync(imageBytes, CapturedKey.F, settings, allowAutoSave: true);
                         return;
                     }
 
@@ -201,7 +201,7 @@ namespace Caiqelle.Services
                         {
                             // オーバーレイ閉鎖・フォーカス復帰直後の OS クリップボード監視競合を避けるためわずかに待機
                             await Task.Delay(40);
-                            await CopyToClipboardAsync(finalBytes, true);
+                            await ExecuteAutoCopyAndOptionalSaveAsync(finalBytes, key, settings, allowAutoSave: settings.IsAutoCopyToClipboard);
                         }
                         else if (overlayAction == OverlayWindow.CaptureAction.Save)
                         {
@@ -216,7 +216,88 @@ namespace Caiqelle.Services
             }
         }
 
-        private Task CopyToClipboardAsync(byte[] imageBytes, bool showNotification)
+        private async Task ExecuteAutoCopyAndOptionalSaveAsync(byte[] imageBytes, CapturedKey captureKey, SettingsManager settings, bool allowAutoSave)
+        {
+            string rawFolderPath = captureKey switch
+            {
+                CapturedKey.F => settings.AutoSaveFullscreenFolderName,
+                CapturedKey.W => settings.AutoSaveWindowFolderName,
+                CapturedKey.C or CapturedKey.E => settings.AutoSaveRegionFolderName,
+                _ => string.Empty
+            };
+
+            string targetDir = string.Empty;
+            bool shouldAutoSave = allowAutoSave
+                && settings.IsAutoSaveAfterCopyEnabled
+                && imageBytes.Length > 0
+                && SettingsManager.TryNormalizeAutoSaveFolderPath(rawFolderPath, out targetDir);
+
+            if (!shouldAutoSave)
+            {
+                await CopyToClipboardAsync(imageBytes, true);
+                return;
+            }
+
+            // コピー通知と保存通知が重複・上書きされないよう、コピー単体通知を抑止して統合通知を 1 回だけ出す
+            bool copied = await CopyToClipboardAsync(imageBytes, false);
+            bool saved = await TryAutoSaveToDirectoryAsync(imageBytes, targetDir);
+
+            var app = (App)Microsoft.UI.Xaml.Application.Current;
+            var notificationService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<NotificationService>(app.Services);
+            if (notificationService == null) return;
+
+            string folderDisplay = Path.GetFileName(targetDir);
+            if (string.IsNullOrEmpty(folderDisplay)) folderDisplay = targetDir;
+
+            if (copied && saved)
+            {
+                notificationService.ShowNotification($"クリップボードにコピーし、{folderDisplay} に保存しました", "\uE8D5");
+            }
+            else if (copied)
+            {
+                notificationService.ShowNotification("クリップボードにコピーしました（自動保存に失敗しました）", "\uE8C8");
+            }
+            else if (saved)
+            {
+                notificationService.ShowNotification($"{folderDisplay} に保存しました", "\uE8D5");
+            }
+        }
+
+        private static async Task<bool> TryAutoSaveToDirectoryAsync(byte[] imageBytes, string targetDir)
+        {
+            try
+            {
+                return await Task.Run(() =>
+                {
+                    if (!Directory.Exists(targetDir))
+                    {
+                        Directory.CreateDirectory(targetDir);
+                    }
+
+                    bool isJpeg = imageBytes.Length >= 2 && imageBytes[0] == 0xFF && imageBytes[1] == 0xD8;
+                    string ext = isJpeg ? ".jpg" : ".png";
+                    string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                    string filePath = Path.Combine(targetDir, $"Caiqelle_{timestamp}{ext}");
+                    int suffix = 1;
+                    while (File.Exists(filePath) && suffix < 100)
+                    {
+                        filePath = Path.Combine(targetDir, $"Caiqelle_{timestamp}_{suffix}{ext}");
+                        suffix++;
+                    }
+                    if (!SettingsManager.IsPathWithinDirectory(targetDir, filePath) || File.Exists(filePath)) return false;
+
+                    File.WriteAllBytes(filePath, imageBytes);
+                    return true;
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CaptureManager] AutoSave failed: {ex.Message}");
+                return false;
+            }
+        }
+
+        private Task<bool> CopyToClipboardAsync(byte[] imageBytes, bool showNotification)
         {
             var app = (App)Microsoft.UI.Xaml.Application.Current;
             var clipboardService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<ClipboardService>(app.Services);

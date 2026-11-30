@@ -212,9 +212,14 @@ namespace Caiqelle.Services
                 return null;
             }
 
+            string? activeUrl = null;
+            if (_settingsManager.IsActionUrlWhitelistEnabled || IsBrowserProcess(pid))
+            {
+                activeUrl = TryGetActiveBrowserUrl(hwnd);
+            }
+
             if (_settingsManager.IsActionUrlWhitelistEnabled)
             {
-                string? activeUrl = TryGetActiveBrowserUrl(hwnd);
                 if (!IsUrlAllowedByWhitelist(activeUrl, _settingsManager.ActionUrlWhitelist))
                 {
                     NotifyContextChangedIfNeeded(string.Empty);
@@ -301,7 +306,7 @@ namespace Caiqelle.Services
                 return null;
             }
 
-            var detected = DetectFormFields(lines, title, bounds.Location, _settingsManager.ActionMappings);
+            var detected = DetectFormFields(lines, title, bounds.Location, _settingsManager.ActionMappings, activeUrl);
 
             // 同一コンテキストで既に自動入力済みの項目は、カーソル点滅や OCR 誤認識で再検知・重複入力されないよう除外
             // （フォーム送信後などで一時的にフォーム外画面へ遷移した場合は履歴を自動クリア）
@@ -431,7 +436,8 @@ namespace Caiqelle.Services
         private sealed record ParsedActionMapping(
             ActionFieldMapping Mapping,
             string PlainValue,
-            string[] Keywords);
+            string[] Keywords,
+            bool IsSiteSpecific);
 
         private sealed record FieldMatchCandidate(
             ParsedActionMapping ParsedMapping,
@@ -449,7 +455,8 @@ namespace Caiqelle.Services
             IReadOnlyList<OcrLineBox> lines,
             string windowTitle,
             Point windowOrigin,
-            IReadOnlyList<ActionFieldMapping> mappings)
+            IReadOnlyList<ActionFieldMapping> mappings,
+            string? currentUrl = null)
         {
             if (lines == null || lines.Count == 0 || mappings == null || mappings.Count == 0)
                 return Array.Empty<DetectedActionField>();
@@ -476,6 +483,13 @@ namespace Caiqelle.Services
             foreach (var m in mappings)
             {
                 if (m == null || string.IsNullOrWhiteSpace(m.Id) || !seenMappingIds.Add(m.Id)) continue;
+                string sitePattern = m.SitePattern?.Trim() ?? string.Empty;
+                bool isSiteSpecific = !string.IsNullOrEmpty(sitePattern);
+                if (isSiteSpecific && !IsUrlAllowedByWhitelist(currentUrl, new[] { sitePattern }))
+                {
+                    continue;
+                }
+
                 string plain = m.PlainValue;
                 if (string.IsNullOrWhiteSpace(m.Keywords) || string.IsNullOrEmpty(plain)) continue;
 
@@ -483,7 +497,7 @@ namespace Caiqelle.Services
                     .Split(KeywordSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 if (kws.Length == 0) continue;
 
-                parsedMappings.Add(new ParsedActionMapping(m, plain, kws));
+                parsedMappings.Add(new ParsedActionMapping(m, plain, kws, isSiteSpecific));
             }
 
             if (parsedMappings.Count == 0)
@@ -576,10 +590,12 @@ namespace Caiqelle.Services
                     }
 
                     // スコア計算：
-                    // - 直下に「回答を入力」プレースホルダーが存在する質問カードを最優先 (+1000)
+                    // - サイト別指定の一致項目を最優先 (+5000)
+                    // - 直下に「回答を入力」プレースホルダーが存在する質問カードを優先 (+1000)
                     // - 完全一致 (300) > 先頭/装飾除去一致 (200) > 部分一致 (100)
                     // - 余計な説明文より短い純粋なラベルを優先 (-cleanLabel.Length)
-                    int score = (placeholderLine != null ? 1000 : 0)
+                    int score = (pm.IsSiteSpecific ? 5000 : 0)
+                                + (placeholderLine != null ? 1000 : 0)
                                 + (matchQuality * 100)
                                 - cleanLabel.Length;
 
@@ -1427,7 +1443,8 @@ namespace Caiqelle.Services
                 }
                 if (lines.Count == 0) return null;
 
-                var detected = DetectFormFields(lines, windowTitle, bounds.Location, _settingsManager.ActionMappings);
+                string? activeUrl = TryGetActiveBrowserUrl(hwnd);
+                var detected = DetectFormFields(lines, windowTitle, bounds.Location, _settingsManager.ActionMappings, activeUrl);
                 var match = detected.FirstOrDefault(f => string.Equals(f.FieldId, fieldId, StringComparison.Ordinal));
                 return match?.TargetScreenPoint;
             }

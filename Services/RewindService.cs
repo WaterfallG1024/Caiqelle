@@ -11,6 +11,8 @@ namespace Caiqelle.Services
         public byte[]?[]? Tiles { get; set; }
         public int Width { get; set; }
         public int Height { get; set; }
+        public System.Drawing.Rectangle VirtualBounds { get; set; }
+        public System.Drawing.Rectangle[] MonitorRects { get; set; } = Array.Empty<System.Drawing.Rectangle>();
         public bool IsTiled => Tiles != null;
         public DateTime Timestamp { get; set; }
     }
@@ -137,15 +139,24 @@ namespace Caiqelle.Services
         }
 
         /// <summary>
-        /// フレームから1枚の画像データ（JPEGバイト列）を取得・合成する
+        /// フレームから1枚の画像データ（JPEGバイト列）を取得・合成する（monitorIndex >= 0 の場合は該当モニター領域のみ切り出す）
         /// </summary>
-        public byte[] GetFrameImageBytes(RewindFrame frame)
+        public byte[] GetFrameImageBytes(RewindFrame frame, int monitorIndex = -1)
         {
-            if (frame.IsTiled && frame.Tiles != null)
+            byte[] fullBytes = (frame.IsTiled && frame.Tiles != null)
+                ? _screenshotService.ComposeTilesToJpegBytes(frame.Tiles, frame.Width, frame.Height)
+                : frame.JpegBytes;
+
+            if (monitorIndex >= 0 &&
+                frame.MonitorRects != null &&
+                monitorIndex < frame.MonitorRects.Length &&
+                frame.MonitorRects.Length > 1 &&
+                fullBytes.Length > 0)
             {
-                return _screenshotService.ComposeTilesToJpegBytes(frame.Tiles, frame.Width, frame.Height);
+                return _screenshotService.CropJpegBytes(fullBytes, frame.VirtualBounds, frame.MonitorRects[monitorIndex]);
             }
-            return frame.JpegBytes;
+
+            return fullBytes;
         }
 
         /// <summary>
@@ -201,6 +212,7 @@ namespace Caiqelle.Services
                 if (targetHeight > bounds.Height) targetHeight = bounds.Height;
 
                 RewindFrame? frame = null;
+                var monitorRects = _screenshotService.GetMonitorBoundsRelativeToVirtualScreen(bounds);
 
                 if (_settingsManager.IsRewindTileCompressionEnabled)
                 {
@@ -224,6 +236,8 @@ namespace Caiqelle.Services
                             Tiles = tiles,
                             Width = outW,
                             Height = outH,
+                            VirtualBounds = bounds,
+                            MonitorRects = monitorRects,
                             Timestamp = DateTime.Now
                         };
                         System.Diagnostics.Debug.WriteLine($"[RewindService] Tiled frame captured. Changed={changedCount}/16");
@@ -237,6 +251,8 @@ namespace Caiqelle.Services
                         frame = new RewindFrame
                         {
                             JpegBytes = bytes,
+                            VirtualBounds = bounds,
+                            MonitorRects = monitorRects,
                             Timestamp = DateTime.Now
                         };
                     }
