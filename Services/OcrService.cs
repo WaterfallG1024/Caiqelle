@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Graphics.Imaging;
@@ -24,13 +25,14 @@ namespace Caiqelle.Services
             if (ocrEngine == null) return "OCR Engine initialization failed. Ensure language packs are installed.";
 
             var ocrResult = await ocrEngine.RecognizeAsync(softwareBitmap);
-            
+            var filteredLines = FilterNonTextLines(ocrResult, softwareBitmap);
+
             var sb = new StringBuilder();
-            foreach (var line in ocrResult.Lines)
+            foreach (var line in filteredLines)
             {
-                sb.AppendLine(BuildLineText(line));
+                sb.AppendLine(BuildLineText(line.Words));
             }
-            return sb.ToString().TrimEnd();
+            return NormalizeOcrText(sb.ToString().TrimEnd());
         }
 
         private OcrEngine? _cachedOcrEngine;
@@ -87,7 +89,7 @@ namespace Caiqelle.Services
                 if (_disposed) return Array.Empty<OcrLineBox>();
                 SoftwareBitmap targetBitmap = PrepareScaledSoftwareBitmap(softwareBitmap, 1.25f, out float actualScale);
                 var ocrResult = await ocrEngine.RecognizeAsync(targetBitmap);
-                return ConvertOcrResultToLines(ocrResult, actualScale);
+                return ConvertOcrResultToLines(ocrResult, targetBitmap, actualScale);
             }
             finally
             {
@@ -245,20 +247,21 @@ namespace Caiqelle.Services
                 return Array.Empty<OcrLineBox>();
 
             var ocrResult = await ocrEngine.RecognizeAsync(softwareBitmap);
-            return ConvertOcrResultToLines(ocrResult, actualScale);
+            return ConvertOcrResultToLines(ocrResult, softwareBitmap, actualScale);
         }
 
-        private IReadOnlyList<OcrLineBox> ConvertOcrResultToLines(OcrResult ocrResult, float actualScale)
+        private IReadOnlyList<OcrLineBox> ConvertOcrResultToLines(OcrResult ocrResult, SoftwareBitmap? sourceBitmap, float actualScale)
         {
-            var list = new List<OcrLineBox>(ocrResult.Lines.Count);
+            var filteredLines = FilterNonTextLines(ocrResult, sourceBitmap);
+            var list = new List<OcrLineBox>(filteredLines.Count);
 
-            foreach (var line in ocrResult.Lines)
+            foreach (var words in filteredLines)
             {
-                if (line.Words.Count == 0) continue;
+                if (words.Words.Count == 0) continue;
 
                 double minX = double.MaxValue, minY = double.MaxValue;
                 double maxR = double.MinValue, maxB = double.MinValue;
-                foreach (var word in line.Words)
+                foreach (var word in words.Words)
                 {
                     var r = word.BoundingRect;
                     if (r.X < minX) minX = r.X;
@@ -273,7 +276,7 @@ namespace Caiqelle.Services
                     Math.Max(1, (int)Math.Ceiling((maxR - minX) / actualScale)),
                     Math.Max(1, (int)Math.Ceiling((maxB - minY) / actualScale)));
 
-                list.Add(new OcrLineBox(BuildLineText(line), rect));
+                list.Add(new OcrLineBox(NormalizeOcrText(BuildLineText(words.Words)), rect));
             }
 
             return list;
@@ -304,8 +307,8 @@ namespace Caiqelle.Services
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
                 g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
 
-                // 薄いグレーのプレースホルダー文字（「回答を入力」等）の認識率を上げるためコントラストを強調
-                float c = 1.45f;
+                // 薄いグレーのプレースホルダー文字（「回答を入力」等）の認識率を上げつつ、9 や l の細部が潰れないよう適正倍率に調整
+                float c = 1.25f;
                 float t = (1.0f - c) / 2.0f;
                 float rw = 0.3f * c;
                 float gw = 0.59f * c;
@@ -334,15 +337,207 @@ namespace Caiqelle.Services
             }
         }
 
-        private string BuildLineText(OcrLine line)
+        private static readonly HashSet<string> GraphicConfusableTokens = new(StringComparer.Ordinal)
+        {
+            "国", "口", "田", "日", "回", "目", "四", "品", "凸", "凹",
+            "○", "◯", "□", "■", "△", "▲", "▽", "▼", "◇", "◆", "☆", "★"
+        };
+
+        private sealed record FilteredOcrLine(IReadOnlyList<OcrWord> Words, double FirstWordX, double FirstWordY);
+
+        private unsafe List<FilteredOcrLine> FilterNonTextLines(OcrResult ocrResult, SoftwareBitmap? sourceBitmap)
+        {
+            var result = new List<FilteredOcrLine>(ocrResult.Lines.Count);
+            if (ocrResult.Lines.Count == 0) return result;
+
+            var allHeights = new List<double>();
+            foreach (var line in ocrResult.Lines)
+            {
+                foreach (var w in line.Words)
+                {
+                    if (w.BoundingRect.Height > 0) allHeights.Add(w.BoundingRect.Height);
+                }
+            }
+            double medianHeight = 0;
+            if (allHeights.Count >= 3)
+            {
+                allHeights.Sort();
+                medianHeight = allHeights[allHeights.Count / 2];
+            }
+
+            bool hasBitmap = sourceBitmap != null && sourceBitmap.BitmapPixelFormat == BitmapPixelFormat.Bgra8;
+            BitmapBuffer? buffer = null;
+            Windows.Foundation.IMemoryBufferReference? reference = null;
+            byte* basePtr = null;
+            int stride = 0;
+            int bmpW = 0;
+            int bmpH = 0;
+
+            try
+            {
+                if (hasBitmap)
+                {
+                    buffer = sourceBitmap!.LockBuffer(BitmapBufferAccessMode.Read);
+                    reference = buffer.CreateReference();
+                    var access = WinRT.CastExtensions.As<IMemoryBufferByteAccess>(reference);
+                    if (access != null)
+                    {
+                        access.GetBuffer(out byte* data, out _);
+                        var plane = buffer.GetPlaneDescription(0);
+                        basePtr = data + plane.StartIndex;
+                        stride = plane.Stride;
+                        bmpW = sourceBitmap.PixelWidth;
+                        bmpH = sourceBitmap.PixelHeight;
+                    }
+                }
+
+                foreach (var line in ocrResult.Lines)
+                {
+                    if (line.Words.Count == 0) continue;
+
+                    if (line.Words.Count == 1)
+                    {
+                        var word = line.Words[0];
+                        string token = word.Text.Trim();
+                        if (GraphicConfusableTokens.Contains(token))
+                        {
+                            var r = word.BoundingRect;
+                            if (medianHeight > 0 && r.Height > medianHeight * 2.5)
+                            {
+                                continue;
+                            }
+                            if (r.Width > 0 && r.Height > 0)
+                            {
+                                double aspect = r.Width / r.Height;
+                                if (aspect > 4.5 || aspect < 0.22) continue;
+                            }
+                            if (basePtr != null && bmpW > 0 && bmpH > 0)
+                            {
+                                int rx = Math.Clamp((int)Math.Floor(r.X), 0, bmpW - 1);
+                                int ry = Math.Clamp((int)Math.Floor(r.Y), 0, bmpH - 1);
+                                int rw = Math.Clamp((int)Math.Ceiling(r.Width), 1, bmpW - rx);
+                                int rh = Math.Clamp((int)Math.Ceiling(r.Height), 1, bmpH - ry);
+                                byte* regionPtr = basePtr + (long)ry * stride + rx * 4L;
+                                int requiredBytes = (rh - 1) * stride + rw * 4;
+                                if (requiredBytes > 0 && IsLikelyGraphicNoisePixels(new ReadOnlySpan<byte>(regionPtr, requiredBytes), rw, rh, stride))
+                                {
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+
+                    var firstRect = line.Words[0].BoundingRect;
+                    result.Add(new FilteredOcrLine(line.Words, firstRect.X, firstRect.Y));
+                }
+            }
+            finally
+            {
+                reference?.Dispose();
+                buffer?.Dispose();
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 単語領域のBGRAピクセル分布から、文字ではなく中抜き枠線やベタ塗り図形である可能性が高いか判定する
+        /// </summary>
+        public static bool IsLikelyGraphicNoisePixels(ReadOnlySpan<byte> bgraPixels, int width, int height, int stride)
+        {
+            if (width < 10 || height < 10 || stride < width * 4) return false;
+
+            // 四隅の平均を背景色とみなす
+            int bgB = 0, bgG = 0, bgR = 0;
+            ReadOnlySpan<(int x, int y)> corners = stackalloc (int, int)[]
+            {
+                (0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)
+            };
+            foreach (var (cx, cy) in corners)
+            {
+                int off = cy * stride + cx * 4;
+                bgB += bgraPixels[off];
+                bgG += bgraPixels[off + 1];
+                bgR += bgraPixels[off + 2];
+            }
+            bgB /= 4;
+            bgG /= 4;
+            bgR /= 4;
+
+            int xMinCenter = width / 4;
+            int xMaxCenter = width - width / 4;
+            int yMinCenter = height / 4;
+            int yMaxCenter = height - height / 4;
+
+            int borderTotal = 0, borderFg = 0;
+            int centerTotal = 0, centerFg = 0;
+
+            for (int y = 0; y < height; y++)
+            {
+                int rowOff = y * stride;
+                bool inYCenter = y >= yMinCenter && y < yMaxCenter;
+                for (int x = 0; x < width; x++)
+                {
+                    int off = rowOff + x * 4;
+                    int diff = Math.Max(
+                        Math.Abs(bgraPixels[off] - bgB),
+                        Math.Max(Math.Abs(bgraPixels[off + 1] - bgG), Math.Abs(bgraPixels[off + 2] - bgR)));
+                    bool isFg = diff > 35;
+
+                    if (inYCenter && x >= xMinCenter && x < xMaxCenter)
+                    {
+                        centerTotal++;
+                        if (isFg) centerFg++;
+                    }
+                    else
+                    {
+                        borderTotal++;
+                        if (isFg) borderFg++;
+                    }
+                }
+            }
+
+            if (centerTotal == 0 || borderTotal == 0) return false;
+            double centerRatio = (double)centerFg / centerTotal;
+            double borderRatio = (double)borderFg / borderTotal;
+
+            // 中抜き枠線（外周に線があり中央がほぼ空）または大きいベタ塗り図形を弾く
+            if (borderRatio >= 0.12 && centerRatio < 0.08) return true;
+            if (width >= 18 && height >= 18 && centerRatio > 0.85) return true;
+            return false;
+        }
+
+        private static readonly Regex FullwidthAtAdjacentAsciiRegex =
+            new(@"(?<=[A-Za-z0-9._%+\-])＠|＠(?=[A-Za-z0-9._%+\-])", RegexOptions.Compiled);
+
+        private static readonly Regex NumericContextLToOneRegex =
+            new(@"(?<=\d)[lI](?=[\d/:.\-%])|(?<=[\d/:.\-%])[lI](?=\d)|(?<=\d)[lI]\b|\bl(?=\d)", RegexOptions.Compiled);
+
+        private static readonly Regex AlphaWordOneToLRegex =
+            new(@"\b[a-z]{2,}1[a-z]+\b|\b[a-z]+1[a-z]{2,}\b", RegexOptions.Compiled);
+
+        /// <summary>
+        /// OCR 認識結果の記号（＠→@）および文脈に基づく 1/l 誤検知を安全に正規化する
+        /// </summary>
+        public static string NormalizeOcrText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+
+            string normalized = FullwidthAtAdjacentAsciiRegex.Replace(text, "@");
+            normalized = NumericContextLToOneRegex.Replace(normalized, "1");
+            normalized = AlphaWordOneToLRegex.Replace(normalized, m => m.Value.Replace('1', 'l'));
+            return normalized;
+        }
+
+        private string BuildLineText(IReadOnlyList<OcrWord> words)
         {
             var sb = new StringBuilder();
-            for (int i = 0; i < line.Words.Count; i++)
+            for (int i = 0; i < words.Count; i++)
             {
-                string word = line.Words[i].Text;
+                string word = words[i].Text;
                 if (i > 0)
                 {
-                    string prevWord = line.Words[i - 1].Text;
+                    string prevWord = words[i - 1].Text;
                     char lastCharOfPrev = prevWord.Length > 0 ? prevWord[^1] : ' ';
                     char firstCharOfCurrent = word.Length > 0 ? word[0] : ' ';
 
@@ -385,21 +580,22 @@ namespace Caiqelle.Services
             if (ocrEngine == null) return "OCR Engine initialization failed.";
 
             var ocrResult = await ocrEngine.RecognizeAsync(softwareBitmap);
-            if (ocrResult.Lines.Count == 0) return string.Empty;
+            var filteredLines = FilterNonTextLines(ocrResult, softwareBitmap);
+            if (filteredLines.Count == 0) return string.Empty;
 
             // Group lines by Y coordinate to form rows
-            var rowGroups = new List<List<OcrLine>>();
-            var sortedLines = ocrResult.Lines.OrderBy(l => l.Words.FirstOrDefault()?.BoundingRect.Y ?? 0);
+            var rowGroups = new List<List<FilteredOcrLine>>();
+            var sortedLines = filteredLines.OrderBy(l => l.FirstWordY);
 
             foreach (var line in sortedLines)
             {
                 if (line.Words.Count == 0) continue;
-                double currentY = line.Words.First().BoundingRect.Y;
+                double currentY = line.FirstWordY;
                 
                 bool added = false;
                 foreach (var group in rowGroups)
                 {
-                    double groupAvgY = group.Average(l => l.Words.First().BoundingRect.Y);
+                    double groupAvgY = group.Average(l => l.FirstWordY);
                     // 15 pixels threshold for same row
                     if (Math.Abs(currentY - groupAvgY) < 15)
                     {
@@ -411,7 +607,7 @@ namespace Caiqelle.Services
                 
                 if (!added)
                 {
-                    rowGroups.Add(new List<OcrLine> { line });
+                    rowGroups.Add(new List<FilteredOcrLine> { line });
                 }
             }
 
@@ -419,8 +615,8 @@ namespace Caiqelle.Services
             foreach (var group in rowGroups)
             {
                 // Sort by X coordinate for columns
-                var sortedRow = group.OrderBy(l => l.Words.First().BoundingRect.X).ToList();
-                sb.AppendLine(string.Join("\t", sortedRow.Select(l => l.Text)));
+                var sortedRow = group.OrderBy(l => l.FirstWordX).ToList();
+                sb.AppendLine(NormalizeOcrText(string.Join("\t", sortedRow.Select(l => BuildLineText(l.Words)))));
             }
 
             return sb.ToString().TrimEnd();
@@ -440,8 +636,8 @@ namespace Caiqelle.Services
                 using var g = System.Drawing.Graphics.FromImage(resized);
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                 
-                // グレースケール化およびコントラスト強調
-                float c = 1.5f; // コントラスト倍率
+                // グレースケール化およびコントラスト強調（文字潰れを抑えた適正値）
+                float c = 1.25f; // コントラスト倍率
                 float t = (1.0f - c) / 2.0f;
                 float rw = 0.3f * c;
                 float gw = 0.59f * c;
