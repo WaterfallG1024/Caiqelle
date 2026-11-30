@@ -115,7 +115,7 @@
         </Grid>
 
         <!-- Image Editor Canvas -->
-        <ScrollViewer x:Name="EditorScrollViewer" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" ZoomMode="Enabled" MinZoomFactor="0.1" MaxZoomFactor="5.0" PointerWheelChanged="EditorScrollViewer_PointerWheelChanged" ViewChanged="EditorScrollViewer_ViewChanged">
+        <ScrollViewer x:Name="EditorScrollViewer" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" ZoomMode="Enabled" MinZoomFactor="0.1" MaxZoomFactor="5.0" PointerWheelChanged="EditorScrollViewer_PointerWheelChanged" ViewChanged="EditorScrollViewer_ViewChanged" SizeChanged="EditorScrollViewer_SizeChanged">
             <Grid Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
                 <Grid.Shadow>
                     <ThemeShadow />
@@ -127,7 +127,8 @@
                         ManipulationMode="None"
                         PointerPressed="DrawCanvas_PointerPressed" 
                         PointerMoved="DrawCanvas_PointerMoved" 
-                        PointerReleased="DrawCanvas_PointerReleased" />
+                        PointerReleased="DrawCanvas_PointerReleased"
+                        PointerCaptureLost="DrawCanvas_PointerCaptureLost" />
             </Grid>
         </ScrollViewer>
 

@@ -198,6 +198,8 @@ namespace Caiqelle.Tests
 
             Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath("relative\\path", out _));
             Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath(@"\\server\share\folder", out _));
+            Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath("//server/share/dir", out _));
+            Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath(@"\folder", out _));
             Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath(@"C:\", out _));
             Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath("C:\\bad\0path", out _));
         }

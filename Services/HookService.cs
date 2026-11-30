@@ -34,6 +34,7 @@ namespace Caiqelle.Services
         private const int WM_SYSKEYDOWN = 0x0104;
         private const int WM_SYSKEYUP = 0x0105;
         private readonly System.Collections.Generic.HashSet<int> _blockedKeyUps = new();
+        private readonly object _blockedKeyUpsLock = new();
 
         [StructLayout(LayoutKind.Sequential)]
         private struct KBDLLHOOKSTRUCT
@@ -140,7 +141,10 @@ namespace Caiqelle.Services
                 UnhookWindowsHookEx(_hookID);
                 _hookID = IntPtr.Zero;
             }
-            _blockedKeyUps.Clear();
+            lock (_blockedKeyUpsLock)
+            {
+                _blockedKeyUps.Clear();
+            }
         }
 
         private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -148,7 +152,12 @@ namespace Caiqelle.Services
             if (nCode >= 0 && (wParam == (IntPtr)WM_KEYUP || wParam == (IntPtr)WM_SYSKEYUP))
             {
                 var upStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-                if (_blockedKeyUps.Remove((int)upStruct.vkCode))
+                bool wasBlocked;
+                lock (_blockedKeyUpsLock)
+                {
+                    wasBlocked = _blockedKeyUps.Remove((int)upStruct.vkCode);
+                }
+                if (wasBlocked)
                 {
                     return (IntPtr)1;
                 }
@@ -184,7 +193,7 @@ namespace Caiqelle.Services
                                                  or VK_LWIN or VK_RWIN;
                     if (!isModifierOnly)
                     {
-                        _blockedKeyUps.Add(vkCode);
+                        lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                         captureCb(isCtrl, isShift, isAlt, isWin, vkCode);
                         return (IntPtr)1;
                     }
@@ -213,13 +222,13 @@ namespace Caiqelle.Services
                 {
                     if (RewindToggleShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
                     {
-                        _blockedKeyUps.Add(vkCode);
+                        lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                         OnKeyPressed?.Invoke(CapturedKey.ToggleRewind);
                         return (IntPtr)1;
                     }
                     if (RewindToggleShortcut.VirtualKey == VK_CAPITAL && vkCode == VK_CAPITAL)
                     {
-                        _blockedKeyUps.Add(vkCode);
+                        lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                         return (IntPtr)1; // CapsLock 割り当て時は単体入力を無効化
                     }
                 }
@@ -227,7 +236,7 @@ namespace Caiqelle.Services
                 // 4. カスタムショートカット: 自動クリップボードコピー切替（常に有効）
                 if (AutoCopyToggleShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
                 {
-                    _blockedKeyUps.Add(vkCode);
+                    lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                     OnKeyPressed?.Invoke(CapturedKey.ToggleAutoCopy);
                     return (IntPtr)1;
                 }

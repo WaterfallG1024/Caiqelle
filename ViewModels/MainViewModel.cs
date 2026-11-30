@@ -680,6 +680,11 @@ namespace Caiqelle.ViewModels
         [ObservableProperty]
         public partial string NewActionUrlPattern { get; set; } = string.Empty;
 
+        partial void OnNewActionUrlPatternChanged(string value)
+        {
+            IsActionValidationErrorOpen = false;
+        }
+
         public string RewindToggleShortcutText => _settings.RewindToggleShortcut.DisplayText;
         public string AutoCopyToggleShortcutText => _settings.AutoCopyToggleShortcut.DisplayText;
 
@@ -708,17 +713,13 @@ namespace Caiqelle.ViewModels
             });
         }
 
-        [RelayCommand]
-        private void AddActionUrlWhitelist()
+        private static bool TryValidateSitePattern(string pattern, string subjectLabel, out string errorMessage)
         {
-            string pattern = NewActionUrlPattern?.Trim() ?? string.Empty;
-            if (string.IsNullOrEmpty(pattern)) return;
-
+            errorMessage = string.Empty;
             if (pattern.Length > 2048 || System.Linq.Enumerable.Any(pattern, char.IsControl))
             {
-                ActionValidationErrorMessage = "URLパターンが長すぎるか、無効な制御文字が含まれています。";
-                IsActionValidationErrorOpen = true;
-                return;
+                errorMessage = $"{subjectLabel}が長すぎるか、無効な制御文字が含まれています。";
+                return false;
             }
 
             if (pattern.Contains("://", StringComparison.Ordinal))
@@ -728,10 +729,26 @@ namespace Caiqelle.ViewModels
                      !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
                      !string.Equals(uri.Scheme, Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase)))
                 {
-                    ActionValidationErrorMessage = "許可するURLは http://、https://、または file:// 形式で指定してください。";
-                    IsActionValidationErrorOpen = true;
-                    return;
+                    errorMessage = $"{subjectLabel}は http://、https://、または file:// 形式で指定してください。";
+                    return false;
                 }
+            }
+
+            return true;
+        }
+
+        [RelayCommand]
+        private void AddActionUrlWhitelist()
+        {
+            IsActionValidationErrorOpen = false;
+            string pattern = NewActionUrlPattern?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(pattern)) return;
+
+            if (!TryValidateSitePattern(pattern, "許可するURL", out string urlError))
+            {
+                ActionValidationErrorMessage = urlError;
+                IsActionValidationErrorOpen = true;
+                return;
             }
 
             foreach (var existing in ActionUrlWhitelist)
@@ -876,9 +893,9 @@ namespace Caiqelle.ViewModels
                 IsActionValidationErrorOpen = true;
                 return;
             }
-            if (sitePattern.Length > 2048 || System.Linq.Enumerable.Any(sitePattern, char.IsControl))
+            if (!string.IsNullOrEmpty(sitePattern) && !TryValidateSitePattern(sitePattern, "対象サイトパターン", out string siteError))
             {
-                ActionValidationErrorMessage = "対象サイトパターンが長すぎるか、無効な制御文字が含まれています。";
+                ActionValidationErrorMessage = siteError;
                 IsActionValidationErrorOpen = true;
                 return;
             }
@@ -942,9 +959,8 @@ namespace Caiqelle.ViewModels
                 errorMessage = $"入力値は{SettingsManager.MaxActionValueLength}文字以内で入力してください。";
                 return false;
             }
-            if (sitePattern.Length > 2048 || System.Linq.Enumerable.Any(sitePattern, char.IsControl))
+            if (!string.IsNullOrEmpty(sitePattern) && !TryValidateSitePattern(sitePattern, "対象サイトパターン", out errorMessage))
             {
-                errorMessage = "対象サイトパターンが長すぎるか、無効な制御文字が含まれています。";
                 return false;
             }
 
@@ -1076,15 +1092,23 @@ namespace Caiqelle.ViewModels
 
             if (_updateService != null)
             {
-                var (hasUpdate, message) = await _updateService.CheckAndDownloadManualAsync(progress =>
+                try
                 {
-                    _dispatcherQueue?.TryEnqueue(() => UpdateStatusText = progress);
-                });
+                    var (hasUpdate, message) = await _updateService.CheckAndDownloadManualAsync(progress =>
+                    {
+                        _dispatcherQueue?.TryEnqueue(() => UpdateStatusText = progress);
+                    });
 
-                UpdateStatusText = message;
-                if (hasUpdate)
+                    UpdateStatusText = message;
+                    if (hasUpdate)
+                    {
+                        IsRestartToUpdateVisible = true;
+                    }
+                }
+                catch (Exception ex)
                 {
-                    IsRestartToUpdateVisible = true;
+                    System.Diagnostics.Debug.WriteLine($"[MainViewModel] CheckUpdateAsync error: {ex.Message}");
+                    UpdateStatusText = "更新の確認中にエラーが発生しました。";
                 }
                 return;
             }

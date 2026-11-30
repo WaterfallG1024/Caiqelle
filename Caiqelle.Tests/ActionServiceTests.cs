@@ -452,6 +452,9 @@ namespace Caiqelle.Tests
             Assert.True(ActionService.IsUrlAllowedByWhitelist("https://example.org/app/sub", httpsOnlyWhitelist));
             // file:// でドメイン名を含むローカル偽装パスを拒否
             Assert.False(ActionService.IsUrlAllowedByWhitelist("file:///C:/evil/docs.google.com/fake.html", httpsOnlyWhitelist));
+            // スキーム明示＋ポート未指定のパターンで非標準ポート（:8443 等）を拒否
+            Assert.False(ActionService.IsUrlAllowedByWhitelist("https://example.org:8443/app", httpsOnlyWhitelist));
+            Assert.True(ActionService.IsUrlAllowedByWhitelist("https://example.org:443/app", httpsOnlyWhitelist));
         }
 
         [Fact]

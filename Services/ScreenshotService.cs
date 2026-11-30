@@ -12,7 +12,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 
 namespace Caiqelle.Services
 {
-    public class ScreenshotService
+    public class ScreenshotService : IDisposable
     {
         [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int nIndex);
@@ -109,6 +109,7 @@ namespace Caiqelle.Services
         private SoftwareBitmap? _fullScreenReusableBitmap;
         private readonly object _fullScreenLock = new();
         private readonly System.Threading.SemaphoreSlim _fullScreenSemaphore = new(1, 1);
+        private int _disposedState = 0;
 
         public Rectangle GetVirtualScreenBounds()
         {
@@ -185,12 +186,14 @@ namespace Caiqelle.Services
 
         public async Task<SoftwareBitmapSource?> CaptureFullScreenAsync()
         {
+            if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
             var bounds = GetVirtualScreenBounds();
             if (bounds.Width <= 0 || bounds.Height <= 0) return null;
 
             await _fullScreenSemaphore.WaitAsync();
             try
             {
+                if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
                 // BitBlt と SoftwareBitmap への直接転送をバックグラウンドスレッドで実行し、同解像度ならバッファを再利用
                 var softwareBitmap = await Task.Run(() =>
                 {
@@ -214,6 +217,14 @@ namespace Caiqelle.Services
             }
             finally
             {
+                if (System.Threading.Volatile.Read(ref _disposedState) != 0)
+                {
+                    lock (_fullScreenLock)
+                    {
+                        _fullScreenReusableBitmap?.Dispose();
+                        _fullScreenReusableBitmap = null;
+                    }
+                }
                 _fullScreenSemaphore.Release();
             }
         }
@@ -618,6 +629,26 @@ namespace Caiqelle.Services
             using MemoryStream ms2 = new MemoryStream();
             bmp.Save(ms2, _jpegEncoder, encoderParameters);
             return ms2.ToArray();
+        }
+
+        public void Dispose()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _disposedState, 1) != 0) return;
+            if (_fullScreenSemaphore.Wait(0))
+            {
+                try
+                {
+                    lock (_fullScreenLock)
+                    {
+                        _fullScreenReusableBitmap?.Dispose();
+                        _fullScreenReusableBitmap = null;
+                    }
+                }
+                finally
+                {
+                    _fullScreenSemaphore.Release();
+                }
+            }
         }
     }
 }

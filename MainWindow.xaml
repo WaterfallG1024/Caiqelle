@@ -116,7 +116,7 @@
 
                             <!-- Group 1: キャプチャ (2x2 Grid) -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="キャプチャ" Style="{StaticResource PowerToysSectionHeaderStyle}"/>
+                                <TextBlock Text="キャプチャ" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="6">
                                     <Grid>
                                         <Grid.RowDefinitions>
@@ -181,7 +181,7 @@
 
                             <!-- Group 2: ピン・リワインド (3 Columns) -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="ピン・リワインド" Style="{StaticResource PowerToysSectionHeaderStyle}"/>
+                                <TextBlock Text="ピン・リワインド" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="6">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -231,7 +231,7 @@
 
                             <!-- Group 3: Sticky Text (2 Columns) -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Sticky Text" Style="{StaticResource PowerToysSectionHeaderStyle}"/>
+                                <TextBlock Text="Sticky Text" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="6">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -555,7 +555,7 @@
 
                             <StackPanel Spacing="6">
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="フォーム自動認識 (Action)" Style="{StaticResource PowerToysSectionHeaderStyle}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="フォーム自動認識 (Action)" Style="{StaticResource FluentSectionHeaderStyle}" VerticalAlignment="Center"/>
                                     <Border Background="{StaticResource FluentPrimaryContainerGlassBrush}"
                                             BorderBrush="{StaticResource FluentPrimaryBrush}"
                                             BorderThickness="1"
@@ -607,7 +607,7 @@
                             </StackPanel>
 
                             <StackPanel Spacing="6">
-                                <TextBlock Text="URL ホワイトリスト設定" Style="{StaticResource PowerToysSectionHeaderStyle}"/>
+                                <TextBlock Text="URL ホワイトリスト設定" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
                                     <StackPanel Spacing="10">
                                         <Grid>
@@ -677,7 +677,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="自動入力する項目の登録" Style="{StaticResource PowerToysSectionHeaderStyle}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="0" Text="自動入力する項目の登録" Style="{StaticResource FluentSectionHeaderStyle}" VerticalAlignment="Center" />
                                     <Border Grid.Column="1"
                                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                             CornerRadius="6"
@@ -809,7 +809,7 @@
                         <StackPanel Spacing="14">
                             <!-- 外観 -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="外観" Style="{StaticResource PowerToysSectionHeaderStyle}"/>
+                                <TextBlock Text="外観" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">
@@ -849,7 +849,7 @@
 
                             <!-- キャプチャ・保存 -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="キャプチャ・保存" Style="{StaticResource PowerToysSectionHeaderStyle}"/>
+                                <TextBlock Text="キャプチャ・保存" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">
@@ -960,7 +960,7 @@
 
                             <!-- Sticky Text -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Sticky Text" Style="{StaticResource PowerToysSectionHeaderStyle}"/>
+                                <TextBlock Text="Sticky Text" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">
@@ -1004,7 +1004,7 @@
 
                             <!-- ショートカット -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="ショートカット" Style="{StaticResource PowerToysSectionHeaderStyle}"/>
+                                <TextBlock Text="ショートカット" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">
@@ -1066,7 +1066,7 @@
 
                             <!-- システム・アプリ情報 -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="システム・アプリ情報" Style="{StaticResource PowerToysSectionHeaderStyle}"/>
+                                <TextBlock Text="システム・アプリ情報" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">

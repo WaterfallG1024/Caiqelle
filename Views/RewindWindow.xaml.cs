@@ -183,10 +183,10 @@ namespace Caiqelle.Views
                 ViewModel.SaveCommand.Execute(null);
                 e.Handled = true;
             }
-            else if (e.Key == Windows.System.VirtualKey.Left) ViewModel.Navigate(1);
-            else if (e.Key == Windows.System.VirtualKey.Right) ViewModel.Navigate(-1);
-            else if (e.Key == Windows.System.VirtualKey.Enter) ViewModel.OpenInEditorCommand.Execute(null);
-            else if (e.Key == Windows.System.VirtualKey.Escape) ViewModel.CloseCommand.Execute(null);
+            else if (e.Key == Windows.System.VirtualKey.Left) { ViewModel.Navigate(1); e.Handled = true; }
+            else if (e.Key == Windows.System.VirtualKey.Right) { ViewModel.Navigate(-1); e.Handled = true; }
+            else if (e.Key == Windows.System.VirtualKey.Enter) { ViewModel.OpenInEditorCommand.Execute(null); e.Handled = true; }
+            else if (e.Key == Windows.System.VirtualKey.Escape) { ViewModel.CloseCommand.Execute(null); e.Handled = true; }
         }
 
         private void PreviewViewport_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -210,6 +210,8 @@ namespace Caiqelle.Views
 
         private void PreviewViewport_PointerPressed(object sender, PointerRoutedEventArgs e)
         {
+            // タッチ・タッチパッドのピンチ／パンは ManipulationDelta に委ね、マウスのみ自前ドラッグでパンする
+            if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
             var ptr = e.GetCurrentPoint(PreviewViewport);
             if (!ptr.Properties.IsLeftButtonPressed) return;
 
@@ -223,7 +225,7 @@ namespace Caiqelle.Views
 
         private void PreviewViewport_PointerMoved(object sender, PointerRoutedEventArgs e)
         {
-            if (!_isPanning) return;
+            if (!_isPanning || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
             var pos = e.GetCurrentPoint(PreviewViewport).Position;
             PreviewTransform.TranslateX = _panStartTranslateX + (pos.X - _panStartPoint.X);
             PreviewTransform.TranslateY = _panStartTranslateY + (pos.Y - _panStartPoint.Y);
@@ -233,7 +235,7 @@ namespace Caiqelle.Views
 
         private void PreviewViewport_PointerReleased(object sender, PointerRoutedEventArgs e)
         {
-            if (!_isPanning) return;
+            if (!_isPanning || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
             _isPanning = false;
             PreviewViewport.ReleasePointerCapture(e.Pointer);
             e.Handled = true;

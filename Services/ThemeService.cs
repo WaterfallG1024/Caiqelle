@@ -309,7 +309,12 @@ namespace Caiqelle.Services
             SetOrUpdateBrush(resources, "SliderThumbBackground", effectivePrimary);
 
             // 登録済み全ウィンドウへ ElementTheme / ImmersiveDarkMode を反映
-            foreach (var (win, root) in _trackedWindows.ToArray())
+            (Window Window, FrameworkElement Root)[] windowsSnapshot;
+            lock (_windowsLock)
+            {
+                windowsSnapshot = _trackedWindows.ToArray();
+            }
+            foreach (var (win, root) in windowsSnapshot)
             {
                 ApplyElementThemeToWindow(win, root);
             }

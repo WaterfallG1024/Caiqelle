@@ -529,7 +529,9 @@ namespace Caiqelle.Services
             {
                 return false;
             }
-            if (!Path.IsPathRooted(trimmed) || trimmed.StartsWith(@"\\", StringComparison.Ordinal))
+            if (!Path.IsPathFullyQualified(trimmed) ||
+                trimmed.StartsWith(@"\\", StringComparison.Ordinal) ||
+                trimmed.StartsWith("//", StringComparison.Ordinal))
             {
                 return false;
             }
@@ -537,6 +539,11 @@ namespace Caiqelle.Services
             try
             {
                 string full = Path.GetFullPath(trimmed);
+                if (full.StartsWith(@"\\", StringComparison.Ordinal) ||
+                    (Uri.TryCreate(full, UriKind.Absolute, out var uri) && uri.IsUnc))
+                {
+                    return false;
+                }
                 string? root = Path.GetPathRoot(full);
                 if (string.IsNullOrEmpty(root) || full.Length <= root.Length)
                 {

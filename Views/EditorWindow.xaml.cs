@@ -35,6 +35,9 @@ namespace Caiqelle.Views
         private Windows.Foundation.Point _panStartPoint;
         private double _panStartH;
         private double _panStartV;
+        private bool _pendingInitialFit = false;
+        private int _loadedImgWidth;
+        private int _loadedImgHeight;
         
         // Drawing State
         private bool _isDrawing = false;
@@ -163,10 +166,27 @@ namespace Caiqelle.Views
             }
 
             // Show window
+            _loadedImgWidth = imgWidth;
+            _loadedImgHeight = imgHeight;
+            _pendingInitialFit = true;
             this.Show();
             this.Activate();
             RootGrid.Focus(FocusState.Programmatic);
-            DispatcherQueue.TryEnqueue(() => FitImageToViewport(imgWidth, imgHeight));
+            DispatcherQueue.TryEnqueue(TryFitPendingInitialImage);
+        }
+
+        private void TryFitPendingInitialImage()
+        {
+            if (!_pendingInitialFit) return;
+            if (EditorScrollViewer.ViewportWidth <= 0 || EditorScrollViewer.ViewportHeight <= 0) return;
+
+            _pendingInitialFit = false;
+            FitImageToViewport(_loadedImgWidth, _loadedImgHeight);
+        }
+
+        private void EditorScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            TryFitPendingInitialImage();
         }
 
         private void FitImageToViewport(int imgWidth, int imgHeight)
@@ -274,7 +294,11 @@ namespace Caiqelle.Views
             if (currentTool == EditorTool.Erase)
             {
                 var hostPos = e.GetCurrentPoint(null).Position;
-                AnnotationHelper.TryEraseAtPoint(DrawCanvas, hostPos);
+                if (AnnotationHelper.TryEraseAtPoint(DrawCanvas, hostPos))
+                {
+                    SyncUndoStackWithCanvas();
+                    UpdateUndoRedoButtons();
+                }
                 e.Handled = true;
                 return;
             }
@@ -451,6 +475,32 @@ namespace Caiqelle.Views
             _currentRect = null;
             _currentEllipse = null;
             e.Handled = true;
+        }
+
+        private void DrawCanvas_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+        {
+            // ポインタキャプチャ喪失時にパン・描画状態やカーソルが固着するのを防ぐ
+            _isPanning = false;
+            _isDrawing = false;
+            _currentPolyline = null;
+            _currentLine = null;
+            _currentArrow = null;
+            _currentRect = null;
+            _currentEllipse = null;
+            UpdateCanvasCursor();
+        }
+
+        private void SyncUndoStackWithCanvas()
+        {
+            if (_undoStack.Count == 0) return;
+
+            var activeElements = new System.Collections.Generic.HashSet<UIElement>(DrawCanvas.Children);
+            var remaining = _undoStack.Reverse().Where(activeElements.Contains).ToList();
+            _undoStack.Clear();
+            foreach (var el in remaining)
+            {
+                _undoStack.Push(el);
+            }
         }
 
         private void DrawStepNumber(Windows.Foundation.Point position)

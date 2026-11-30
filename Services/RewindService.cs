@@ -34,6 +34,8 @@ namespace Caiqelle.Services
         private int _prevWidth;
         private int _prevHeight;
         private byte[]?[]? _prevTiles;
+        private int _diffSessionId = 0;
+        private Microsoft.UI.Dispatching.DispatcherQueue? _uiDispatcher;
 
         public event EventHandler? StateChanged;
         public bool IsRunning => _isRunning;
@@ -48,6 +50,7 @@ namespace Caiqelle.Services
 
         public void Pause()
         {
+            CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
                 _isPaused = true;
@@ -57,6 +60,7 @@ namespace Caiqelle.Services
 
         public void Resume()
         {
+            CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
                 _isPaused = false;
@@ -71,6 +75,7 @@ namespace Caiqelle.Services
 
         public void Start(bool clearBuffer = true)
         {
+            CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
                 if (_isRunning) return;
@@ -95,6 +100,7 @@ namespace Caiqelle.Services
 
         public void Stop()
         {
+            CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
                 if (!_isRunning) return;
@@ -111,12 +117,38 @@ namespace Caiqelle.Services
             NotifyStateChangedOnUi();
         }
 
+        private void CaptureUiDispatcherIfAvailable()
+        {
+            if (_uiDispatcher != null) return;
+            var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            if (dq != null)
+            {
+                _uiDispatcher = dq;
+            }
+        }
+
         private void NotifyStateChangedOnUi()
         {
-            var dq = Microsoft.UI.Xaml.Application.Current?.Resources?.DispatcherQueue;
-            if (dq != null && !dq.HasThreadAccess)
+            var dq = _uiDispatcher;
+            if (dq == null)
             {
-                dq.TryEnqueue(() => StateChanged?.Invoke(this, EventArgs.Empty));
+                dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+                if (dq != null)
+                {
+                    _uiDispatcher = dq;
+                }
+            }
+
+            if (dq != null)
+            {
+                if (!dq.HasThreadAccess)
+                {
+                    dq.TryEnqueue(() => StateChanged?.Invoke(this, EventArgs.Empty));
+                }
+                else
+                {
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                }
             }
             else
             {
@@ -132,6 +164,7 @@ namespace Caiqelle.Services
 
         private void ClearDiffCache()
         {
+            _diffSessionId++;
             _prevRawPixels = null;
             _prevTiles = null;
             _prevWidth = 0;
@@ -216,21 +249,50 @@ namespace Caiqelle.Services
 
                 if (_settingsManager.IsRewindTileCompressionEnabled)
                 {
+                    byte[]? prevRawPixels;
+                    int prevWidth;
+                    int prevHeight;
+                    byte[]?[]? prevTiles;
+                    int sessionId;
+                    lock (_syncLock)
+                    {
+                        sessionId = _diffSessionId;
+                        prevRawPixels = _prevRawPixels;
+                        prevWidth = _prevWidth;
+                        prevHeight = _prevHeight;
+                        prevTiles = _prevTiles;
+                    }
+
                     var tiles = _screenshotService.CaptureTiledDiffJpegBytes(
                         bounds,
                         targetHeight,
                         quality,
-                        ref _prevRawPixels,
-                        ref _prevWidth,
-                        ref _prevHeight,
-                        _prevTiles,
+                        ref prevRawPixels,
+                        ref prevWidth,
+                        ref prevHeight,
+                        prevTiles,
                         out int outW,
                         out int outH,
                         out int changedCount);
 
-                    if (tiles.Length == ScreenshotService.RewindTileCount && _isRunning && !_isPaused)
+                    bool committed = false;
+                    lock (_syncLock)
                     {
-                        _prevTiles = tiles;
+                        if (tiles.Length == ScreenshotService.RewindTileCount &&
+                            _isRunning &&
+                            !_isPaused &&
+                            sessionId == _diffSessionId)
+                        {
+                            _prevRawPixels = prevRawPixels;
+                            _prevWidth = prevWidth;
+                            _prevHeight = prevHeight;
+                            _prevTiles = tiles;
+                            committed = true;
+                        }
+                    }
+
+                    if (committed)
+                    {
                         frame = new RewindFrame
                         {
                             Tiles = tiles,

@@ -275,11 +275,18 @@ namespace Caiqelle.Views
 
         private async void ApplyButton_Click(object sender, RoutedEventArgs e)
         {
-            var ctx = _currentContext;
-            HideImmediately();
-            if (ctx != null)
+            try
             {
-                await _actionService.ExecuteFillAsync(ctx);
+                var ctx = _currentContext;
+                HideImmediately();
+                if (ctx != null)
+                {
+                    await _actionService.ExecuteFillAsync(ctx);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ActionPillWindow] ApplyButton_Click error: {ex.Message}");
             }
         }
 

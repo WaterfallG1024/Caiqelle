@@ -14,6 +14,7 @@ namespace Caiqelle.Services
         private OverlayWindow? _overlayWindow;
         private WindowSelectionOverlay? _windowSelectionOverlay;
         private FolderSelectionWindow? _folderSelectionWindow;
+        private int _isCapturing = 0;
 
         public CaptureManager(ScreenshotService screenshotService, EditorWindow? editorWindow = null)
         {
@@ -68,8 +69,17 @@ namespace Caiqelle.Services
 
         public async Task StartCaptureAsync(CapturedKey key)
         {
+            if (System.Threading.Interlocked.CompareExchange(ref _isCapturing, 1, 0) != 0)
+            {
+                return;
+            }
+
             var rewindService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<RewindService>(((App)Application.Current).Services);
-            rewindService?.Pause();
+            bool wasRewindActive = rewindService is { IsRunning: true, IsPaused: false };
+            if (wasRewindActive)
+            {
+                rewindService!.Pause();
+            }
 
             try
             {
@@ -212,7 +222,11 @@ namespace Caiqelle.Services
             }
             finally
             {
-                rewindService?.Resume();
+                if (wasRewindActive)
+                {
+                    rewindService?.Resume();
+                }
+                System.Threading.Interlocked.Exchange(ref _isCapturing, 0);
             }
         }
 
@@ -277,17 +291,26 @@ namespace Caiqelle.Services
                     bool isJpeg = imageBytes.Length >= 2 && imageBytes[0] == 0xFF && imageBytes[1] == 0xD8;
                     string ext = isJpeg ? ".jpg" : ".png";
                     string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-                    string filePath = Path.Combine(targetDir, $"Caiqelle_{timestamp}{ext}");
-                    int suffix = 1;
-                    while (File.Exists(filePath) && suffix < 100)
+                    for (int suffix = 0; suffix < 100; suffix++)
                     {
-                        filePath = Path.Combine(targetDir, $"Caiqelle_{timestamp}_{suffix}{ext}");
-                        suffix++;
-                    }
-                    if (!SettingsManager.IsPathWithinDirectory(targetDir, filePath) || File.Exists(filePath)) return false;
+                        string fileName = suffix == 0
+                            ? $"Caiqelle_{timestamp}{ext}"
+                            : $"Caiqelle_{timestamp}_{suffix}{ext}";
+                        string filePath = Path.Combine(targetDir, fileName);
+                        if (!SettingsManager.IsPathWithinDirectory(targetDir, filePath)) return false;
 
-                    File.WriteAllBytes(filePath, imageBytes);
-                    return true;
+                        try
+                        {
+                            using var fs = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                            fs.Write(imageBytes, 0, imageBytes.Length);
+                            return true;
+                        }
+                        catch (IOException) when (File.Exists(filePath))
+                        {
+                            // 同名ファイルが先に存在する場合はサフィックスを進めて再試行
+                        }
+                    }
+                    return false;
                 });
             }
             catch (Exception ex)

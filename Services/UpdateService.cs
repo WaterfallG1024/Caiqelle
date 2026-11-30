@@ -12,7 +12,8 @@ namespace Caiqelle.Services
         private readonly NotificationService _notificationService;
         private const string RepoUrl = "https://github.com/WaterfallG1024/Caiqelle";
         private Timer? _periodicTimer;
-        private bool _isChecking;
+        private readonly object _timerLock = new();
+        private int _isChecking = 0;
 
         public UpdateInfo? PendingUpdate { get; private set; }
         public bool HasPendingUpdate => PendingUpdate != null;
@@ -33,18 +34,31 @@ namespace Caiqelle.Services
         {
             if (!_settings.IsAutoUpdateEnabled) return;
 
-            // 起動後 10 秒後に初回チェック、その後 8 時間ごとに定期チェック
-            _periodicTimer = new Timer(async _ =>
+            lock (_timerLock)
+            {
+                _periodicTimer?.Dispose();
+                // 起動後 10 秒後に初回チェック、その後 8 時間ごとに定期チェック
+                _periodicTimer = new Timer(_ => _ = RunSilentUpdateCheckSafeAsync(), null, TimeSpan.FromSeconds(10), TimeSpan.FromHours(8));
+            }
+        }
+
+        private async Task RunSilentUpdateCheckSafeAsync()
+        {
+            try
             {
                 await CheckAndDownloadUpdatesSilentlyAsync();
-            }, null, TimeSpan.FromSeconds(10), TimeSpan.FromHours(8));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[UpdateService] Timer callback failed: {ex.Message}");
+            }
         }
 
         public async Task CheckAndDownloadUpdatesSilentlyAsync()
         {
-            if (!_settings.IsAutoUpdateEnabled || _isChecking || PendingUpdate != null) return;
+            if (!_settings.IsAutoUpdateEnabled || PendingUpdate != null) return;
+            if (Interlocked.CompareExchange(ref _isChecking, 1, 0) != 0) return;
 
-            _isChecking = true;
             try
             {
                 var mgr = new UpdateManager(new GithubSource(RepoUrl, null, false));
@@ -70,7 +84,7 @@ namespace Caiqelle.Services
             }
             finally
             {
-                _isChecking = false;
+                Interlocked.Exchange(ref _isChecking, 0);
             }
         }
 
@@ -81,12 +95,11 @@ namespace Caiqelle.Services
                 return (true, $"新バージョン ({PendingUpdateVersion}) の準備が完了しています。");
             }
 
-            if (_isChecking)
+            if (Interlocked.CompareExchange(ref _isChecking, 1, 0) != 0)
             {
                 return (false, "現在更新を確認中です...");
             }
 
-            _isChecking = true;
             try
             {
                 var mgr = new UpdateManager(new GithubSource(RepoUrl, null, false));
@@ -118,7 +131,7 @@ namespace Caiqelle.Services
             }
             finally
             {
-                _isChecking = false;
+                Interlocked.Exchange(ref _isChecking, 0);
             }
         }
 
@@ -178,8 +191,11 @@ namespace Caiqelle.Services
 
         public void Dispose()
         {
-            _periodicTimer?.Dispose();
-            _periodicTimer = null;
+            lock (_timerLock)
+            {
+                _periodicTimer?.Dispose();
+                _periodicTimer = null;
+            }
         }
     }
 }
