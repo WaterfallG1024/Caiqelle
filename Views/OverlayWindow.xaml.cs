@@ -73,6 +73,7 @@ namespace Caiqelle.Views
         private bool _isOcrMode = false;
         private bool _isPinMode = false;
         private bool _isLivePinMode = false;
+        private bool _isCompleting = false;
 
         public event Action? CaptureCompleted;
 
@@ -143,6 +144,12 @@ namespace Caiqelle.Views
             };
 
             this.Activated += OverlayWindow_Activated;
+            // Alt+F4 等での直接破棄を抑止し、キャンセル扱いで再利用可能状態を維持する
+            this.Closed += (_, args) =>
+            {
+                args.Handled = true;
+                Cancel();
+            };
             RootGrid.Loaded += (_, _) =>
             {
                 if (!_isXamlRootSubscribed && RootGrid.XamlRoot != null)
@@ -182,6 +189,15 @@ namespace Caiqelle.Views
             _isOcrMode = isOcrMode;
             _isPinMode = isPinMode;
             _isLivePinMode = isLivePinMode;
+            _isCompleting = false;
+            IsSelected = false;
+            ActionTaken = CaptureAction.None;
+            CapturedBytes = null;
+            SelectedRegion = System.Drawing.Rectangle.Empty;
+            _isDragging = false;
+            _isResizing = false;
+            _isDrawing = false;
+            _currentHandle = null;
             
             if (isLivePinMode)
             {
@@ -673,6 +689,8 @@ namespace Caiqelle.Views
 
         private async void StartOcrScanAnimation()
         {
+            if (_isCompleting) return;
+            _isCompleting = true;
             Microsoft.UI.Composition.Visual? visual = null;
             try
             {
@@ -723,7 +741,9 @@ namespace Caiqelle.Views
                 visual.StopAnimation("Offset.Y");
                 OcrScanLine.Visibility = Visibility.Collapsed;
 
-                ActionTaken = CaptureAction.None; 
+                ActionTaken = CaptureAction.None;
+                IsSelected = false;
+                CapturedBytes = null;
                 
                 HideAndComplete();
 
@@ -750,8 +770,15 @@ namespace Caiqelle.Views
         
         public void Cancel()
         {
+            if (_isCompleting) return;
+            _isCompleting = true;
+            _isDragging = false;
+            _isResizing = false;
+            _isDrawing = false;
+            _currentHandle = null;
             ActionTaken = CaptureAction.None;
             IsSelected = false;
+            CapturedBytes = null;
             HideAndComplete();
         }
 
@@ -810,6 +837,8 @@ namespace Caiqelle.Views
 
         private async void CompleteCapture()
         {
+            if (_isCompleting) return;
+            _isCompleting = true;
             try
             {
                 var r = CutoutRect.Rect;

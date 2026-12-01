@@ -19,6 +19,8 @@
     <Version>0.3.0</Version>
     <AssemblyVersion>0.3.0.0</AssemblyVersion>
     <FileVersion>0.3.0.0</FileVersion>
+    <Product>Caiqelle</Product>
+    <Description>高速スクリーンショット・リワインド・OCR 自動入力ユーティリティ</Description>
     <SatelliteResourceLanguages>ja-JP;en-US</SatelliteResourceLanguages>
     <DefineConstants>DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <DefaultItemExcludes>$(DefaultItemExcludes);Caiqelle.Tests\**</DefaultItemExcludes>
@@ -100,5 +102,9 @@
     <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
     <PublishTrimmed>False</PublishTrimmed>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 </Project>

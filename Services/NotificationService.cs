@@ -24,7 +24,11 @@ namespace Caiqelle.Services
         public void ShowNotification(string message, string glyph = "\uE73E", int durationMs = 4000)
         {
             var app = Application.Current as App;
-            var dispatcher = _uiDispatcher ?? _notificationWindow?.DispatcherQueue ?? app?.MainWindow?.DispatcherQueue ?? DispatcherQueue.GetForCurrentThread();
+            var dispatcher = _uiDispatcher
+                ?? _notificationWindow?.DispatcherQueue
+                ?? app?.ClipboardOwnerWindow?.DispatcherQueue
+                ?? app?.MainWindow?.DispatcherQueue
+                ?? DispatcherQueue.GetForCurrentThread();
             if (dispatcher == null) return;
 
             if (!dispatcher.HasThreadAccess)

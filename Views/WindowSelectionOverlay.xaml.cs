@@ -101,6 +101,12 @@ namespace Caiqelle.Views
             NativeMethods.RemoveWindowBorder(_hwnd);
 
             _currentProcessId = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+            // Alt+F4 等での直接破棄を抑止し、キャンセル扱いで再利用可能状態を維持する
+            this.Closed += (_, args) =>
+            {
+                args.Handled = true;
+                Cancel();
+            };
             DrawCanvas.Loaded += (_, _) =>
             {
                 if (!_isXamlRootSubscribed && DrawCanvas.XamlRoot != null)
@@ -251,6 +257,7 @@ namespace Caiqelle.Views
                 IsSelected = true;
                 ActionTaken = OverlayWindow.CaptureAction.Save;
                 this.Hide();
+                BackgroundImage.Source = null;
                 CaptureCompleted?.Invoke();
             }
         }

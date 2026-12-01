@@ -15,6 +15,9 @@ namespace Caiqelle.Services
         private WindowSelectionOverlay? _windowSelectionOverlay;
         private FolderSelectionWindow? _folderSelectionWindow;
         private int _isCapturing = 0;
+        private bool _hasPrefrozenBuffer = false;
+        private Rectangle _prefrozenBounds = Rectangle.Empty;
+        private int _prefrozenGeneration = 0;
 
         public CaptureManager(ScreenshotService screenshotService, EditorWindow? editorWindow = null)
         {
@@ -63,8 +66,46 @@ namespace Caiqelle.Services
 
         public void CancelCapture()
         {
+            ClearPrefrozenSnapshot();
             _overlayWindow?.Cancel();
             _windowSelectionOverlay?.Cancel();
+        }
+
+        /// <summary>
+        /// フローティングUI表示によるフォーカス移動でタスクトレイやメニューが閉じる前に、
+        /// BitBlt によるメモリ取り込みのみ先行実行して待ち時間を最小化する
+        /// </summary>
+        public async Task PreparePrefrozenSnapshotAsync()
+        {
+            if (System.Threading.Volatile.Read(ref _isCapturing) != 0)
+            {
+                return;
+            }
+
+            int gen = System.Threading.Interlocked.Increment(ref _prefrozenGeneration);
+            var capturedBounds = await _screenshotService.CaptureFullScreenToBufferAsync();
+            // 待機中にキャンセル・再要求・キャプチャ開始が起きた場合は古い結果を破棄する
+            if (capturedBounds.HasValue &&
+                System.Threading.Volatile.Read(ref _prefrozenGeneration) == gen &&
+                System.Threading.Volatile.Read(ref _isCapturing) == 0)
+            {
+                _prefrozenBounds = capturedBounds.Value;
+                _hasPrefrozenBuffer = true;
+            }
+            else if (System.Threading.Volatile.Read(ref _prefrozenGeneration) == gen)
+            {
+                ClearPrefrozenSnapshot();
+            }
+        }
+
+        /// <summary>
+        /// 保持中の事前スナップショット状態を破棄する
+        /// </summary>
+        public void ClearPrefrozenSnapshot()
+        {
+            System.Threading.Interlocked.Increment(ref _prefrozenGeneration);
+            _hasPrefrozenBuffer = false;
+            _prefrozenBounds = Rectangle.Empty;
         }
 
         public async Task StartCaptureAsync(CapturedKey key)
@@ -74,7 +115,19 @@ namespace Caiqelle.Services
                 return;
             }
 
-            var rewindService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<RewindService>(((App)Application.Current).Services);
+            // 事前スナップショットは 1 回のキャプチャで使い切る
+            bool hasPrefrozen = _hasPrefrozenBuffer && _prefrozenBounds.Width > 0 && _prefrozenBounds.Height > 0;
+            var prefrozenBounds = _prefrozenBounds;
+            ClearPrefrozenSnapshot();
+
+            var appServices = ((App)Application.Current).Services;
+            var hookService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<HookService>(appServices);
+            if (hookService != null)
+            {
+                hookService.IsCaptureOverlayActive = true;
+            }
+
+            var rewindService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<RewindService>(appServices);
             bool wasRewindActive = rewindService is { IsRunning: true, IsPaused: false };
             if (wasRewindActive)
             {
@@ -84,12 +137,18 @@ namespace Caiqelle.Services
             try
             {
                 // FloatingWindow・NotificationWindow は WDA_EXCLUDEFROMCAPTURE で除外済みのため即時画面取得へ進む
-                var bounds = _screenshotService.GetVirtualScreenBounds();
+                var bounds = hasPrefrozen ? prefrozenBounds : _screenshotService.GetVirtualScreenBounds();
 
                 if (key == CapturedKey.F)
                 {
-                    // Full screen capture directly
-                    byte[]? imageBytes = await _screenshotService.CaptureRegionToBytesAsync(bounds);
+                    // タスクトレイ等のフォーカス喪失で閉じるUIを保持するため、事前スナップショットがあればそこから全画面を生成（GPU 転送不要）
+                    byte[]? imageBytes = hasPrefrozen
+                        ? await _screenshotService.CropReusableFullScreenToBytesAsync(new Rectangle(0, 0, bounds.Width, bounds.Height))
+                        : null;
+                    if (imageBytes == null || imageBytes.Length == 0)
+                    {
+                        imageBytes = await _screenshotService.CaptureRegionToBytesAsync(bounds);
+                    }
                     if (imageBytes == null || imageBytes.Length == 0) return;
                     
                     var settings = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SettingsManager>(((App)Microsoft.UI.Xaml.Application.Current).Services);
@@ -106,7 +165,10 @@ namespace Caiqelle.Services
                     return;
                 }
 
-                var frozenImage = await _screenshotService.CaptureFullScreenAsync();
+                // オーバーレイ表示が必要な場合のみ、事前取り込み済みバッファから GPU 転送（SoftwareBitmapSource 生成）を実行
+                var frozenImage = hasPrefrozen
+                    ? (await _screenshotService.CreateSourceFromReusableFullScreenAsync() ?? await _screenshotService.CaptureFullScreenAsync())
+                    : await _screenshotService.CaptureFullScreenAsync();
                 if (frozenImage == null) return;
 
                 Rectangle? selectedRegion = null;
@@ -126,18 +188,24 @@ namespace Caiqelle.Services
                         {
                             overlayCapturedBytes = overlay.CapturedBytes;
                             overlayAction = overlay.ActionTaken;
-                            tcs.SetResult(overlay.SelectedRegion);
+                            tcs.TrySetResult(overlay.SelectedRegion);
                         }
                         else
                         {
-                            tcs.SetResult(null);
+                            tcs.TrySetResult(null);
                         }
                     };
                     
                     overlay.CaptureCompleted += handler;
-                    overlay.UpdateAndShow(frozenImage, bounds, key == CapturedKey.E, key == CapturedKey.P, key == CapturedKey.L);
-                    
-                    selectedRegion = await tcs.Task;
+                    try
+                    {
+                        overlay.UpdateAndShow(frozenImage, bounds, key == CapturedKey.E, key == CapturedKey.P, key == CapturedKey.L);
+                        selectedRegion = await tcs.Task;
+                    }
+                    finally
+                    {
+                        if (handler != null) overlay.CaptureCompleted -= handler;
+                    }
                 }
                 else if (key == CapturedKey.W)
                 {
@@ -151,18 +219,24 @@ namespace Caiqelle.Services
                         if (windowOverlay.IsSelected)
                         {
                             overlayAction = windowOverlay.ActionTaken;
-                            tcs.SetResult(windowOverlay.SelectedRegion);
+                            tcs.TrySetResult(windowOverlay.SelectedRegion);
                         }
                         else
                         {
-                            tcs.SetResult(null);
+                            tcs.TrySetResult(null);
                         }
                     };
                     
                     windowOverlay.CaptureCompleted += handler;
-                    windowOverlay.UpdateAndShow(frozenImage, bounds);
-                    
-                    selectedRegion = await tcs.Task;
+                    try
+                    {
+                        windowOverlay.UpdateAndShow(frozenImage, bounds);
+                        selectedRegion = await tcs.Task;
+                    }
+                    finally
+                    {
+                        if (handler != null) windowOverlay.CaptureCompleted -= handler;
+                    }
                 }
 
                 if (selectedRegion.HasValue)
@@ -231,6 +305,10 @@ namespace Caiqelle.Services
             }
             finally
             {
+                if (hookService != null)
+                {
+                    hookService.IsCaptureOverlayActive = false;
+                }
                 if (wasRewindActive)
                 {
                     rewindService?.Resume();

@@ -49,7 +49,11 @@ namespace Caiqelle
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
             var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowId);
-            appWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico"));
+            string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico");
+            if (System.IO.File.Exists(iconPath))
+            {
+                try { appWindow.SetIcon(iconPath); } catch { }
+            }
 
             if (appWindow.Presenter is OverlappedPresenter presenter)
             {
@@ -650,7 +654,7 @@ namespace Caiqelle
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"[MainWindow] EditFolderMapping error: {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"[MainWindow] EditActionMapping error: {ex.Message}");
                 }
                 finally
                 {

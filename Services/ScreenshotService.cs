@@ -184,6 +184,71 @@ namespace Caiqelle.Services
             }
         }
 
+        /// <summary>
+        /// 仮想スクリーン全体を BitBlt で再利用バッファへ取り込む（GPU 転送を行わないためクイックアクセス表示前の待ち時間を最小化できる）
+        /// </summary>
+        public async Task<Rectangle?> CaptureFullScreenToBufferAsync()
+        {
+            if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
+            var bounds = GetVirtualScreenBounds();
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+
+            await _fullScreenSemaphore.WaitAsync();
+            try
+            {
+                if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
+                var softwareBitmap = await Task.Run(() =>
+                {
+                    lock (_fullScreenLock)
+                    {
+                        if (_fullScreenReusableBitmap != null &&
+                            (_fullScreenReusableBitmap.PixelWidth != bounds.Width || _fullScreenReusableBitmap.PixelHeight != bounds.Height))
+                        {
+                            _fullScreenReusableBitmap.Dispose();
+                            _fullScreenReusableBitmap = null;
+                        }
+                        _fullScreenReusableBitmap = CaptureBoundsToSoftwareBitmap(bounds, _fullScreenReusableBitmap);
+                        return _fullScreenReusableBitmap;
+                    }
+                });
+                return softwareBitmap != null ? bounds : null;
+            }
+            finally
+            {
+                _fullScreenSemaphore.Release();
+                TryDisposeFullScreenReusableBitmapIfDisposed();
+            }
+        }
+
+        /// <summary>
+        /// 直前に CaptureFullScreenToBufferAsync で取り込んだバッファから SoftwareBitmapSource を生成する
+        /// </summary>
+        public async Task<SoftwareBitmapSource?> CreateSourceFromReusableFullScreenAsync()
+        {
+            if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
+
+            await _fullScreenSemaphore.WaitAsync();
+            try
+            {
+                if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
+                SoftwareBitmap? softwareBitmap;
+                lock (_fullScreenLock)
+                {
+                    softwareBitmap = _fullScreenReusableBitmap;
+                }
+                if (softwareBitmap == null) return null;
+
+                var source = new SoftwareBitmapSource();
+                await source.SetBitmapAsync(softwareBitmap);
+                return source;
+            }
+            finally
+            {
+                _fullScreenSemaphore.Release();
+                TryDisposeFullScreenReusableBitmapIfDisposed();
+            }
+        }
+
         public async Task<SoftwareBitmapSource?> CaptureFullScreenAsync()
         {
             if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
@@ -217,15 +282,8 @@ namespace Caiqelle.Services
             }
             finally
             {
-                if (System.Threading.Volatile.Read(ref _disposedState) != 0)
-                {
-                    lock (_fullScreenLock)
-                    {
-                        _fullScreenReusableBitmap?.Dispose();
-                        _fullScreenReusableBitmap = null;
-                    }
-                }
                 _fullScreenSemaphore.Release();
+                TryDisposeFullScreenReusableBitmapIfDisposed();
             }
         }
 
@@ -269,6 +327,7 @@ namespace Caiqelle.Services
             finally
             {
                 _fullScreenSemaphore.Release();
+                TryDisposeFullScreenReusableBitmapIfDisposed();
             }
         }
 
@@ -285,9 +344,17 @@ namespace Caiqelle.Services
                 byteAccess.GetBuffer(out byte* srcPtr, out uint capacity);
 
                 var plane = buffer.GetPlaneDescription(0);
+                int copyBytes = region.Width * 4;
+                long maxReadEnd = (long)plane.StartIndex
+                    + (long)(region.Y + region.Height - 1) * plane.Stride
+                    + (long)(region.X + region.Width) * 4;
+                if (srcPtr == null || plane.StartIndex < 0 || plane.Stride < copyBytes || dstData.Stride < copyBytes || maxReadEnd > capacity)
+                {
+                    return Array.Empty<byte>();
+                }
+
                 byte* srcBase = srcPtr + plane.StartIndex;
                 byte* dstBase = (byte*)dstData.Scan0.ToPointer();
-                int copyBytes = region.Width * 4;
 
                 for (int row = 0; row < region.Height; row++)
                 {
@@ -448,7 +515,7 @@ namespace Caiqelle.Services
         {
             if (bounds.Width <= 0 || bounds.Height <= 0) return Array.Empty<byte>();
 
-            using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+            using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppRgb);
             using Graphics graphics = Graphics.FromImage(bitmap);
             
             IntPtr hdcDest = IntPtr.Zero;
@@ -474,8 +541,9 @@ namespace Caiqelle.Services
             if (targetHeight > 0 && targetHeight < currentHeight)
             {
                 int targetWidth = Math.Max(1, (int)((double)bounds.Width / bounds.Height * targetHeight));
-                using Bitmap resized = new Bitmap(targetWidth, targetHeight);
+                using Bitmap resized = new Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppRgb);
                 using Graphics g = Graphics.FromImage(resized);
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
                 g.DrawImage(bitmap, 0, 0, targetWidth, targetHeight);
                 
@@ -492,7 +560,7 @@ namespace Caiqelle.Services
         public const int RewindTileCount = RewindTileCols * RewindTileRows;
 
         private static readonly ImageCodecInfo? _jpegEncoder =
-            ImageCodecInfo.GetImageDecoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+            ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
 
         /// <summary>
         /// フレーム解像度・比率に応じて16分割(4x4)のタイル矩形を動的に算出する（端数隙間なし）
@@ -529,7 +597,7 @@ namespace Caiqelle.Services
 
             if (bounds.Width <= 0 || bounds.Height <= 0) return Array.Empty<byte[]?>();
 
-            using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+            using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppRgb);
             using (Graphics graphics = Graphics.FromImage(bitmap))
             {
                 IntPtr hdcDest = IntPtr.Zero;
@@ -559,8 +627,9 @@ namespace Caiqelle.Services
                 if (targetHeight > 0 && targetHeight < bounds.Height)
                 {
                     int targetWidth = Math.Max(1, (int)((double)bounds.Width / bounds.Height * targetHeight));
-                    resizedBmp = new Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppArgb);
+                    resizedBmp = new Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppRgb);
                     using Graphics g = Graphics.FromImage(resizedBmp);
+                    g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
                     g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
                     g.DrawImage(bitmap, 0, 0, targetWidth, targetHeight);
                     workingBmp = resizedBmp;
@@ -570,7 +639,7 @@ namespace Caiqelle.Services
                 outHeight = workingBmp.Height;
 
                 var rect = new Rectangle(0, 0, outWidth, outHeight);
-                var bmpData = workingBmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                var bmpData = workingBmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
                 int stride = bmpData.Stride;
                 int totalBytes = stride * outHeight;
 
@@ -651,7 +720,7 @@ namespace Caiqelle.Services
                     var tileRect = GetTileRect(i, outWidth, outHeight);
                     if (tileRect.Width <= 0 || tileRect.Height <= 0) continue;
 
-                    using var tileBmp = workingBmp.Clone(tileRect, PixelFormat.Format32bppArgb);
+                    using var tileBmp = workingBmp.Clone(tileRect, PixelFormat.Format32bppRgb);
                     resultTiles[i] = SaveJpeg(tileBmp, qualityParam);
                     changedTileCount++;
                 }
@@ -672,7 +741,7 @@ namespace Caiqelle.Services
             if (tiles == null || tiles.Length != RewindTileCount || width <= 0 || height <= 0)
                 return Array.Empty<byte>();
 
-            using var canvas = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+            using var canvas = new Bitmap(width, height, PixelFormat.Format32bppRgb);
             using (var g = Graphics.FromImage(canvas))
             {
                 g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
@@ -708,16 +777,17 @@ namespace Caiqelle.Services
             }
 
             using var encoderParameters = new EncoderParameters(1);
-            encoderParameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+            using var qualityParameter = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+            encoderParameters.Param[0] = qualityParameter;
 
             using MemoryStream ms2 = new MemoryStream();
             bmp.Save(ms2, _jpegEncoder, encoderParameters);
             return ms2.ToArray();
         }
 
-        public void Dispose()
+        private void TryDisposeFullScreenReusableBitmapIfDisposed()
         {
-            if (System.Threading.Interlocked.Exchange(ref _disposedState, 1) != 0) return;
+            if (System.Threading.Volatile.Read(ref _disposedState) == 0) return;
             if (_fullScreenSemaphore.Wait(0))
             {
                 try
@@ -733,6 +803,12 @@ namespace Caiqelle.Services
                     _fullScreenSemaphore.Release();
                 }
             }
+        }
+
+        public void Dispose()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _disposedState, 1) != 0) return;
+            TryDisposeFullScreenReusableBitmapIfDisposed();
         }
     }
 }

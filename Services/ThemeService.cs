@@ -113,20 +113,16 @@ namespace Caiqelle.Services
             }
         }
 
+        private Microsoft.UI.Dispatching.DispatcherQueue? _uiDispatcher;
+
         public ThemeService()
         {
             _uiSettings.ColorValuesChanged += (s, e) =>
             {
                 if (CurrentAppTheme == AppThemeMode.System || CurrentTheme == AccentTheme.System)
                 {
-                    Microsoft.UI.Dispatching.DispatcherQueue? dq = null;
-                    lock (_windowsLock)
-                    {
-                        if (_trackedWindows.Count > 0)
-                        {
-                            dq = _trackedWindows[0].Window.DispatcherQueue;
-                        }
-                    }
+                    // バックグラウンドスレッドから Window.DispatcherQueue に直接アクセスすると RPC_E_WRONG_THREAD となるためキャッシュのみ参照
+                    var dq = _uiDispatcher;
                     dq?.TryEnqueue(() => ApplyTheme(CurrentTheme, CurrentAppTheme));
                 }
             };
@@ -137,6 +133,7 @@ namespace Caiqelle.Services
         /// </summary>
         public void RegisterWindow(Window window, FrameworkElement rootElement)
         {
+            _uiDispatcher ??= window.DispatcherQueue ?? Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             lock (_windowsLock)
             {
                 _trackedWindows.RemoveAll(x => x.Window == window);

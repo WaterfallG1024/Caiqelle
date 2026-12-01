@@ -32,6 +32,8 @@ namespace Caiqelle.Views
         private readonly StickyTextService _service;
         private readonly IntPtr _hwnd;
         private readonly AppWindow _appWindow;
+        private bool _isClosed = false;
+        private bool _isDialogOpen = false;
 
         private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 
@@ -56,7 +58,11 @@ namespace Caiqelle.Views
             CenterOnCursorDisplay();
 
             _service.ItemsChanged += OnItemsChanged;
-            this.Closed += (s, e) => _service.ItemsChanged -= OnItemsChanged;
+            this.Closed += (s, e) =>
+            {
+                _isClosed = true;
+                _service.ItemsChanged -= OnItemsChanged;
+            };
 
             RefreshList();
         }
@@ -114,7 +120,11 @@ namespace Caiqelle.Views
 
         private void OnItemsChanged()
         {
-            DispatcherQueue.TryEnqueue(RefreshList);
+            if (_isClosed) return;
+            DispatcherQueue?.TryEnqueue(() =>
+            {
+                if (!_isClosed) RefreshList();
+            });
         }
 
         private void RefreshList()
@@ -199,6 +209,8 @@ namespace Caiqelle.Views
 
         private async void DeleteItemBtn_Click(object sender, RoutedEventArgs e)
         {
+            if (_isClosed || _isDialogOpen) return;
+            _isDialogOpen = true;
             try
             {
                 if (sender is Button btn && btn.Tag is string id && RootGrid.XamlRoot != null)
@@ -229,6 +241,10 @@ namespace Caiqelle.Views
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[StickyTextListWindow] DeleteItemBtn_Click error: {ex.Message}");
+            }
+            finally
+            {
+                _isDialogOpen = false;
             }
         }
 

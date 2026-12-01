@@ -155,7 +155,7 @@ namespace Caiqelle.Services
         {
             if (_disposed) return;
             if (!_settingsManager.IsActionAutoDetectEnabled) return;
-            if (_settingsManager.ActionMappings.Count == 0) return;
+            if (_settingsManager.GetActionMappingsSnapshot().Length == 0) return;
             if (Volatile.Read(ref _isExecuting) == 1) return;
             if (IsPillCurrentlyVisible?.Invoke() == true) return;
 
@@ -229,7 +229,7 @@ namespace Caiqelle.Services
 
             if (_settingsManager.IsActionUrlWhitelistEnabled)
             {
-                if (!IsUrlAllowedByWhitelist(activeUrl, _settingsManager.ActionUrlWhitelist))
+                if (!IsUrlAllowedByWhitelist(activeUrl, _settingsManager.GetActionUrlWhitelistSnapshot()))
                 {
                     NotifyContextChangedIfNeeded(string.Empty);
                     return null;
@@ -302,12 +302,8 @@ namespace Caiqelle.Services
             }
             finally
             {
-                if (_disposed)
-                {
-                    _reuseOcrBitmap?.Dispose();
-                    _reuseOcrBitmap = null;
-                }
                 _ocrBitmapSemaphore.Release();
+                TryDisposeReuseOcrBitmapIfDisposed();
             }
             if (lines.Count == 0) return null;
 
@@ -325,7 +321,8 @@ namespace Caiqelle.Services
                 return null;
             }
 
-            var detected = DetectFormFields(lines, title, bounds.Location, _settingsManager.ActionMappings, activeUrl);
+            var mappingSnapshot = _settingsManager.GetActionMappingsSnapshot();
+            var detected = DetectFormFields(lines, title, bounds.Location, mappingSnapshot, activeUrl);
 
             // 同一コンテキストで既に自動入力済みの項目は、カーソル点滅や OCR 誤認識で再検知・重複入力されないよう除外
             // （フォーム送信後などで一時的にフォーム外画面へ遷移した場合は履歴を自動クリア）
@@ -885,6 +882,88 @@ namespace Caiqelle.Services
             }
         }
 
+        private static readonly string[] AddressBarNameHints =
+        {
+            "address and search bar", "アドレスと検索バー", "アドレス バー", "アドレスバー",
+            "search with google or enter address", "google で検索、または url を入力",
+            "検索または url を入力", "search or enter address", "url"
+        };
+
+        private static bool IsLikelyBrowserAddressBar(IUIAutomationElement elem, RECT windowRect, bool hasWindowRect)
+        {
+            string? className = null;
+            string? automationId = null;
+            string? name = null;
+            string? ariaRole = null;
+            try
+            {
+                // UIA_ClassNamePropertyId = 30012
+                elem.GetCurrentPropertyValue(30012, out object? cn);
+                className = cn as string;
+            }
+            catch { }
+            try
+            {
+                // UIA_AutomationIdPropertyId = 30011
+                elem.GetCurrentPropertyValue(30011, out object? aid);
+                automationId = aid as string;
+            }
+            catch { }
+
+            // Chromium 系（Chrome / Edge / Brave / Vivaldi / Opera / Arc）および Firefox のアドレスバー固有識別子
+            if (string.Equals(className, "OmniboxViewViews", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(automationId, "urlbar-input", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(automationId, "addressEditBox", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            try
+            {
+                // UIA_NamePropertyId = 30005
+                elem.GetCurrentPropertyValue(30005, out object? nm);
+                name = nm as string;
+            }
+            catch { }
+            try
+            {
+                // UIA_AriaRolePropertyId = 30101（Web ページ内 DOM 要素は AriaRole や HTML クラスを持つことが多い）
+                elem.GetCurrentPropertyValue(30101, out object? ar);
+                ariaRole = ar as string;
+            }
+            catch { }
+
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            if (!string.IsNullOrWhiteSpace(ariaRole) && !string.Equals(ariaRole, "combobox", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            bool nameMatched = AddressBarNameHints.Any(h => name.Contains(h, StringComparison.OrdinalIgnoreCase));
+            if (!nameMatched) return false;
+
+            // Web ページ内 <input> の偽装を防ぐため、ブラウザ上部ツールバー帯（上端 200px 以内）に限定する
+            if (hasWindowRect)
+            {
+                try
+                {
+                    // UIA_BoundingRectanglePropertyId = 30001 (double[4]: left, top, width, height)
+                    elem.GetCurrentPropertyValue(30001, out object? rectObj);
+                    if (rectObj is double[] r && r.Length >= 4)
+                    {
+                        double relTop = r[1] - windowRect.Top;
+                        if (relTop < -10 || relTop > 200)
+                        {
+                            return false;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            return true;
+        }
+
         private static string? TryGetActiveBrowserUrl(IntPtr hwnd)
         {
             IUIAutomation? automation = null;
@@ -901,6 +980,8 @@ namespace Caiqelle.Services
                 root = automation.ElementFromHandle(hwnd);
                 if (root == null) return null;
 
+                bool hasWindowRect = GetWindowRect(hwnd, out RECT winRect);
+
                 // UIA_ControlTypePropertyId = 30003, UIA_EditControlTypeId = 50004
                 editCond = automation.CreatePropertyCondition(30003, 50004);
                 // TreeScope_Subtree = 7
@@ -916,6 +997,8 @@ namespace Caiqelle.Services
                     {
                         elem = edits.GetElement(i);
                         if (elem == null) continue;
+                        // ページ内 <input> による URL ホワイトリスト偽装を防ぐため、ブラウザのアドレスバーのみを対象とする
+                        if (!IsLikelyBrowserAddressBar(elem, winRect, hasWindowRect)) continue;
 
                         string? val = null;
                         try
@@ -1467,20 +1550,24 @@ namespace Caiqelle.Services
 #if DEBUG
                 WriteFillDiagnosticLog(fillLog.ToString());
 #endif
-                IntPtr ownHwnd = GetOwnOwnerHwnd();
-                if (_settingsManager.ActionRestoreClipboardAfterFill)
+                // 機密値を実際にクリップボードへコピーした場合のみ復元・クリアを行い、早期中断時に既存クリップボードを誤消去しない
+                if (copiedSensitiveValue)
                 {
-                    bool restored = hadPreviousText && previousClipboardText != null &&
-                                    SetClipboardTextProtected(ownHwnd, previousClipboardText, excludeFromHistory: false);
-                    if (!restored)
+                    IntPtr ownHwnd = GetOwnOwnerHwnd();
+                    if (_settingsManager.ActionRestoreClipboardAfterFill)
                     {
+                        bool restored = hadPreviousText && previousClipboardText != null &&
+                                        SetClipboardTextProtected(ownHwnd, previousClipboardText, excludeFromHistory: false);
+                        if (!restored)
+                        {
+                            ClearClipboard(ownHwnd);
+                        }
+                    }
+                    else
+                    {
+                        // 復元無効時でも自動入力に使用した機密値がクリップボードに残留しないよう必ずクリア
                         ClearClipboard(ownHwnd);
                     }
-                }
-                else if (copiedSensitiveValue)
-                {
-                    // 復元無効時でも自動入力に使用した機密値がクリップボードに残留しないよう必ずクリア
-                    ClearClipboard(ownHwnd);
                 }
                 Interlocked.Exchange(ref _isExecuting, 0);
             }
@@ -1502,7 +1589,7 @@ namespace Caiqelle.Services
             {
                 string? activeUrl = TryGetActiveBrowserUrl(expectedHwnd);
                 if (_settingsManager.IsActionUrlWhitelistEnabled &&
-                    !IsUrlAllowedByWhitelist(activeUrl, _settingsManager.ActionUrlWhitelist))
+                    !IsUrlAllowedByWhitelist(activeUrl, _settingsManager.GetActionUrlWhitelistSnapshot()))
                 {
                     return false;
                 }
@@ -1538,17 +1625,13 @@ namespace Caiqelle.Services
                 }
                 finally
                 {
-                    if (_disposed)
-                    {
-                        _reuseOcrBitmap?.Dispose();
-                        _reuseOcrBitmap = null;
-                    }
                     _ocrBitmapSemaphore.Release();
+                    TryDisposeReuseOcrBitmapIfDisposed();
                 }
                 if (lines.Count == 0) return null;
 
                 string? activeUrl = TryGetActiveBrowserUrl(hwnd);
-                var detected = DetectFormFields(lines, windowTitle, bounds.Location, _settingsManager.ActionMappings, activeUrl);
+                var detected = DetectFormFields(lines, windowTitle, bounds.Location, _settingsManager.GetActionMappingsSnapshot(), activeUrl);
                 var match = detected.FirstOrDefault(f => string.Equals(f.FieldId, fieldId, StringComparison.Ordinal));
                 return match?.TargetScreenPoint;
             }
@@ -1907,10 +1990,9 @@ namespace Caiqelle.Services
 
         #endregion
 
-        public void Dispose()
+        private void TryDisposeReuseOcrBitmapIfDisposed()
         {
-            if (Interlocked.Exchange(ref _disposedState, 1) != 0) return;
-            StopMonitoring();
+            if (!_disposed) return;
             if (_ocrBitmapSemaphore.Wait(0))
             {
                 try
@@ -1923,6 +2005,13 @@ namespace Caiqelle.Services
                     _ocrBitmapSemaphore.Release();
                 }
             }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposedState, 1) != 0) return;
+            StopMonitoring();
+            TryDisposeReuseOcrBitmapIfDisposed();
         }
     }
 }

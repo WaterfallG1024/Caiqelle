@@ -51,13 +51,20 @@ namespace Caiqelle.Views
             }
             ExtendsContentIntoTitleBar = true;
 
-            // プレビュー表示中はリワインド録画を一時停止（映り込み防止）
-            _rewindService.Pause();
+            // プレビュー表示前に録画中だった場合のみ一時停止・復帰を制御する（手動一時停止を解除しない）
+            bool wasRewindActive = _rewindService is { IsRunning: true, IsPaused: false };
+            if (wasRewindActive)
+            {
+                _rewindService.Pause();
+            }
 
             var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hWnd);
             var appWindow = AppWindow.GetFromWindowId(windowId);
-            // TODO: Caiqelle用アイコンを用意したら設定する
-            appWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico"));
+            string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico");
+            if (System.IO.File.Exists(iconPath))
+            {
+                try { appWindow.SetIcon(iconPath); } catch { }
+            }
 
             if (appWindow.Presenter is OverlappedPresenter presenter)
             {
@@ -72,7 +79,7 @@ namespace Caiqelle.Views
 
             appWindow.Changed += (s, args) =>
             {
-                if (isClosing) return;
+                if (isClosing || !wasRewindActive) return;
 
                 if ((args.DidPresenterChange || args.DidSizeChange || args.DidVisibilityChange)
                     && s.Presenter is OverlappedPresenter op)
@@ -90,7 +97,7 @@ namespace Caiqelle.Views
 
             this.VisibilityChanged += (s, args) =>
             {
-                if (isClosing || _isHiddenForEditor) return;
+                if (isClosing || _isHiddenForEditor || !wasRewindActive) return;
 
                 if (!args.Visible) _rewindService.Resume();
                 else _rewindService.Pause();
@@ -99,7 +106,10 @@ namespace Caiqelle.Views
             this.Closed += (s, e) =>
             {
                 isClosing = true;
-                _rewindService.Resume();
+                if (wasRewindActive)
+                {
+                    _rewindService.Resume();
+                }
                 ViewModel.ClearFrames();
             };
 

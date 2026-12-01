@@ -166,9 +166,10 @@ namespace Caiqelle.Services
 
                 // 親プロセス終了後に単一インスタンス Mutex が確実に解放された状態で起動するよう約2秒待ってから起動
                 // パスをコマンド文字列へ直接展開せず環境変数経由で渡すことで、メタ文字によるコマンドインジェクションを防止する
+                string powershellPath = System.IO.Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
-                    FileName = "powershell.exe",
+                    FileName = System.IO.File.Exists(powershellPath) ? powershellPath : "powershell.exe",
                     CreateNoWindow = true,
                     UseShellExecute = false
                 };

@@ -147,144 +147,180 @@ namespace Caiqelle.Services
             }
         }
 
+        private void DispatchKeyPressed(CapturedKey key)
+        {
+            var handler = OnKeyPressed;
+            if (handler == null) return;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    handler.Invoke(key);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[HookService] OnKeyPressed handler error: {ex.Message}");
+                }
+            });
+        }
+
         private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            if (nCode >= 0 && (wParam == (IntPtr)WM_KEYUP || wParam == (IntPtr)WM_SYSKEYUP))
+            try
             {
-                var upStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-                bool wasBlocked;
-                lock (_blockedKeyUpsLock)
+                if (nCode >= 0 && (wParam == (IntPtr)WM_KEYUP || wParam == (IntPtr)WM_SYSKEYUP))
                 {
-                    wasBlocked = _blockedKeyUps.Remove((int)upStruct.vkCode);
-                }
-                if (wasBlocked)
-                {
-                    return (IntPtr)1;
-                }
-                return CallNextHookEx(_hookID, nCode, wParam, lParam);
-            }
-
-            if (nCode >= 0 && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN))
-            {
-                var hookStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-                int vkCode = (int)hookStruct.vkCode;
-                uint scanCode = hookStruct.scanCode;
-
-                // 低レベルフックではスレッド依存の GetKeyState による誤判定を避け、GetAsyncKeyState のみで物理押下状態を判定する
-                bool isShift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0
-                            || (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0
-                            || (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0;
-
-                bool isWin = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
-                bool isCtrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0
-                           || (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0
-                           || (GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0;
-                bool isAlt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0
-                          || (GetAsyncKeyState(VK_LMENU) & 0x8000) != 0
-                          || (GetAsyncKeyState(VK_RMENU) & 0x8000) != 0;
-
-                // ショートカット変更ダイアログが開いている間は、OS（Copilot起動等）より先にここでキーを捕捉する
-                var captureCb = KeyCaptureCallback;
-                if (captureCb != null)
-                {
-                    bool isModifierOnly = vkCode is VK_SHIFT or VK_LSHIFT or VK_RSHIFT
-                                                 or VK_CONTROL or VK_LCONTROL or VK_RCONTROL
-                                                 or VK_MENU or VK_LMENU or VK_RMENU
-                                                 or VK_LWIN or VK_RWIN;
-                    if (!isModifierOnly)
+                    var upStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+                    bool wasBlocked;
+                    lock (_blockedKeyUpsLock)
                     {
-                        lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
-                        captureCb(isCtrl, isShift, isAlt, isWin, vkCode);
+                        wasBlocked = _blockedKeyUps.Remove((int)upStruct.vkCode);
+                    }
+                    if (wasBlocked)
+                    {
                         return (IntPtr)1;
                     }
                     return CallNextHookEx(_hookID, nCode, wParam, lParam);
                 }
 
-                // 1. PrintScreen Hijack
-                if (IsHijackPrintScreen && vkCode == VK_SNAPSHOT)
+                if (nCode >= 0 && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN))
                 {
-                    if (isCtrl) OnKeyPressed?.Invoke(CapturedKey.OpenDashboard);
-                    else if (isShift) OnKeyPressed?.Invoke(CapturedKey.ShiftPrintScreen);
-                    else OnKeyPressed?.Invoke(CapturedKey.PrintScreen);
-                    
-                    return new IntPtr(1); // Block key
-                }
+                    var hookStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+                    int vkCode = (int)hookStruct.vkCode;
+                    uint scanCode = hookStruct.scanCode;
 
-                // 2. Win + Shift + S Hijack
-                if (IsHijackWinShiftS && vkCode == VK_S && isWin && isShift)
-                {
-                    OnKeyPressed?.Invoke(CapturedKey.WinShiftS);
-                    return (IntPtr)1;
-                }
+                    // 低レベルフックではスレッド依存の GetKeyState による誤判定を避け、GetAsyncKeyState のみで物理押下状態を判定する
+                    bool isShift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0
+                                || (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0
+                                || (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0;
 
-                // 3. カスタムショートカット: リワインド開始/一時停止（リワインド有効時のみ動作）
-                if (IsRewindEnabled)
-                {
-                    if (RewindToggleShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
+                    bool isWin = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
+                    bool isCtrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0
+                               || (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0
+                               || (GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0;
+                    bool isAlt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0
+                              || (GetAsyncKeyState(VK_LMENU) & 0x8000) != 0
+                              || (GetAsyncKeyState(VK_RMENU) & 0x8000) != 0;
+
+                    // ショートカット変更ダイアログが開いている間は、OS（Copilot起動等）より先にここでキーを捕捉する
+                    var captureCb = KeyCaptureCallback;
+                    if (captureCb != null)
+                    {
+                        bool isModifierOnly = vkCode is VK_SHIFT or VK_LSHIFT or VK_RSHIFT
+                                                     or VK_CONTROL or VK_LCONTROL or VK_RCONTROL
+                                                     or VK_MENU or VK_LMENU or VK_RMENU
+                                                     or VK_LWIN or VK_RWIN;
+                        if (!isModifierOnly)
+                        {
+                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                            {
+                                try { captureCb(isCtrl, isShift, isAlt, isWin, vkCode); }
+                                catch (Exception ex) { Debug.WriteLine($"[HookService] KeyCaptureCallback error: {ex.Message}"); }
+                            });
+                            return (IntPtr)1;
+                        }
+                        return CallNextHookEx(_hookID, nCode, wParam, lParam);
+                    }
+
+                    // 1. PrintScreen Hijack
+                    if (IsHijackPrintScreen && vkCode == VK_SNAPSHOT)
                     {
                         lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
-                        OnKeyPressed?.Invoke(CapturedKey.ToggleRewind);
-                        return (IntPtr)1;
+                        if (isCtrl) DispatchKeyPressed(CapturedKey.OpenDashboard);
+                        else if (isShift) DispatchKeyPressed(CapturedKey.ShiftPrintScreen);
+                        else DispatchKeyPressed(CapturedKey.PrintScreen);
+
+                        return new IntPtr(1); // Block key
                     }
-                    if (RewindToggleShortcut.VirtualKey == VK_CAPITAL && vkCode == VK_CAPITAL)
+
+                    // 2. Win + Shift + S Hijack
+                    if (IsHijackWinShiftS && vkCode == VK_S && isWin && isShift)
                     {
                         lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
-                        return (IntPtr)1; // CapsLock 割り当て時は単体入力を無効化
-                    }
-                }
-
-                // 4. カスタムショートカット: 自動クリップボードコピー切替（常に有効）
-                if (AutoCopyToggleShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
-                {
-                    lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
-                    OnKeyPressed?.Invoke(CapturedKey.ToggleAutoCopy);
-                    return (IntPtr)1;
-                }
-
-                // 3. 1-key accelerators (Only when Floating UI is active)
-                if (IsFloatingUiActive)
-                {
-                    CapturedKey? capturedKey = null;
-                    if (scanCode == SC_C) capturedKey = CapturedKey.C;
-                    else if (scanCode == SC_W) capturedKey = CapturedKey.W;
-                    else if (scanCode == SC_F) capturedKey = CapturedKey.F;
-                    else if (scanCode == SC_E) capturedKey = CapturedKey.E;
-                    else if (scanCode == SC_P) capturedKey = CapturedKey.P;
-                    else if (scanCode == SC_R) capturedKey = CapturedKey.R;
-                    else if (scanCode == SC_L) capturedKey = CapturedKey.L;
-                    else if (scanCode == SC_S) capturedKey = CapturedKey.S;
-                    else if (scanCode == SC_V) capturedKey = CapturedKey.V;
-                    else if (scanCode == SC_ESC) capturedKey = CapturedKey.Esc;
-
-                    if (capturedKey.HasValue)
-                    {
-                        OnKeyPressed?.Invoke(capturedKey.Value);
-                        return (IntPtr)1; // Block default input
-                    }
-                }
-                else if (IsCaptureOverlayActive)
-                {
-                    if (scanCode == SC_ESC)
-                    {
-                        OnKeyPressed?.Invoke(CapturedKey.Esc);
+                        DispatchKeyPressed(CapturedKey.WinShiftS);
                         return (IntPtr)1;
                     }
-                }
-                else if (IsActionPillActive && !isCtrl && !isShift && !isWin)
-                {
-                    const int VK_RETURN = 0x0D;
-                    const int VK_ESCAPE = 0x1B;
-                    if (vkCode == VK_RETURN)
+
+                    // 3. カスタムショートカット: リワインド開始/一時停止（リワインド有効時のみ動作）
+                    var rewindShortcut = RewindToggleShortcut;
+                    if (IsRewindEnabled && rewindShortcut != null)
                     {
-                        OnKeyPressed?.Invoke(CapturedKey.ActionApply);
+                        if (rewindShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
+                        {
+                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                            DispatchKeyPressed(CapturedKey.ToggleRewind);
+                            return (IntPtr)1;
+                        }
+                        if (rewindShortcut.VirtualKey == VK_CAPITAL && vkCode == VK_CAPITAL)
+                        {
+                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                            return (IntPtr)1; // CapsLock 割り当て時は単体入力を無効化
+                        }
+                    }
+
+                    // 4. カスタムショートカット: 自動クリップボードコピー切替（常に有効）
+                    var autoCopyShortcut = AutoCopyToggleShortcut;
+                    if (autoCopyShortcut != null && autoCopyShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
+                    {
+                        lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                        DispatchKeyPressed(CapturedKey.ToggleAutoCopy);
                         return (IntPtr)1;
                     }
-                    if (vkCode == VK_ESCAPE)
+
+                    // 5. 1-key accelerators (Only when Floating UI is active)
+                    if (IsFloatingUiActive)
                     {
-                        OnKeyPressed?.Invoke(CapturedKey.ActionDismiss);
-                        return (IntPtr)1;
+                        CapturedKey? capturedKey = null;
+                        if (scanCode == SC_C) capturedKey = CapturedKey.C;
+                        else if (scanCode == SC_W) capturedKey = CapturedKey.W;
+                        else if (scanCode == SC_F) capturedKey = CapturedKey.F;
+                        else if (scanCode == SC_E) capturedKey = CapturedKey.E;
+                        else if (scanCode == SC_P) capturedKey = CapturedKey.P;
+                        else if (scanCode == SC_R) capturedKey = CapturedKey.R;
+                        else if (scanCode == SC_L) capturedKey = CapturedKey.L;
+                        else if (scanCode == SC_S) capturedKey = CapturedKey.S;
+                        else if (scanCode == SC_V) capturedKey = CapturedKey.V;
+                        else if (scanCode == SC_ESC) capturedKey = CapturedKey.Esc;
+
+                        if (capturedKey.HasValue)
+                        {
+                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                            DispatchKeyPressed(capturedKey.Value);
+                            return (IntPtr)1; // Block default input
+                        }
+                    }
+                    else if (IsCaptureOverlayActive)
+                    {
+                        if (scanCode == SC_ESC)
+                        {
+                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                            DispatchKeyPressed(CapturedKey.Esc);
+                            return (IntPtr)1;
+                        }
+                    }
+                    else if (IsActionPillActive && !isCtrl && !isShift && !isAlt && !isWin)
+                    {
+                        const int VK_RETURN = 0x0D;
+                        const int VK_ESCAPE = 0x1B;
+                        if (vkCode == VK_RETURN)
+                        {
+                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                            DispatchKeyPressed(CapturedKey.ActionApply);
+                            return (IntPtr)1;
+                        }
+                        if (vkCode == VK_ESCAPE)
+                        {
+                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                            DispatchKeyPressed(CapturedKey.ActionDismiss);
+                            return (IntPtr)1;
+                        }
                     }
                 }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[HookService] HookCallback error: {ex.Message}");
             }
 
             return CallNextHookEx(_hookID, nCode, wParam, lParam);

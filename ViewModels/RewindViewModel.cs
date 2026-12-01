@@ -204,7 +204,7 @@ namespace Caiqelle.ViewModels
         private async Task OpenInEditorAsync()
         {
             byte[]? imageBytes = await GetCurrentFrameBytesAsync();
-            if (imageBytes == null) return;
+            if (imageBytes == null || _frames.Length == 0) return;
 
             RequestHideForEditor?.Invoke();
             await _editorWindow.LoadImageAsync(imageBytes, backToRewind =>

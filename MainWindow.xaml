@@ -720,7 +720,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBox Grid.Column="0"
-                                                         PlaceholderText="対象サイト (任意: 空欄で全サイト共通 / 例: docs.google.com)"
+                                                         PlaceholderText="対象サイト (任意: 空欄で全サイト共通)"
                                                          ToolTipService.ToolTip="指定したURL/ドメイン上でのみ有効になり、全サイト共通項目より優先されます"
                                                          MaxLength="2048"
                                                          IsEnabled="{x:Bind ViewModel.CanAddActionMapping, Mode=OneWay}"
@@ -1055,8 +1055,8 @@
                                             <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
                                                 <TextBlock Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                                             </Border>
-                                            <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAutoCopyShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsAutoCopyToClipboard, Mode=OneWay}" VerticalAlignment="Center"/>
-                                            <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetAutoCopyToggleShortcutCommand}" IsEnabled="{x:Bind ViewModel.IsAutoCopyToClipboard, Mode=OneWay}" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAutoCopyShortcutBtn_Click" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetAutoCopyToggleShortcutCommand}" VerticalAlignment="Center"/>
                                         </Grid>
                                     </StackPanel>
                                 </Border>

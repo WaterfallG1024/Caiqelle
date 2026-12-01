@@ -307,8 +307,18 @@ namespace Caiqelle.Services
                 }
                 else
                 {
+                    int sessionId;
+                    lock (_syncLock)
+                    {
+                        sessionId = _diffSessionId;
+                    }
                     byte[] bytes = _screenshotService.CaptureRegionToJpegBytes(bounds, targetHeight, quality);
-                    if (bytes != null && bytes.Length > 0 && _isRunning && !_isPaused)
+                    bool stillSameSession;
+                    lock (_syncLock)
+                    {
+                        stillSameSession = sessionId == _diffSessionId;
+                    }
+                    if (bytes != null && bytes.Length > 0 && _isRunning && !_isPaused && stillSameSession)
                     {
                         frame = new RewindFrame
                         {

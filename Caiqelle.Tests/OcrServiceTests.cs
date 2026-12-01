@@ -82,6 +82,8 @@ namespace Caiqelle.Tests
                 }
             }
             Assert.False(OcrService.IsLikelyGraphicNoisePixels(charLike, w, h, stride));
+            // バッファ長不足でも例外を投げず安全に false を返すこと
+            Assert.False(OcrService.IsLikelyGraphicNoisePixels(new byte[16], w, h, stride));
         }
 
         [Theory]

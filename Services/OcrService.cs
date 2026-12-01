@@ -93,15 +93,8 @@ namespace Caiqelle.Services
             }
             finally
             {
-                if (_disposed)
-                {
-                    lock (_scaleLock)
-                    {
-                        _scaledOcrBitmap?.Dispose();
-                        _scaledOcrBitmap = null;
-                    }
-                }
                 _ocrScaleSemaphore.Release();
+                TryDisposeScaledOcrBitmapIfDisposed();
             }
         }
 
@@ -150,15 +143,26 @@ namespace Caiqelle.Services
                         return srcBitmap;
                     }
 
-                    srcAccess.GetBuffer(out byte* srcData, out _);
-                    dstAccess.GetBuffer(out byte* dstData, out _);
+                    srcAccess.GetBuffer(out byte* srcData, out uint srcCapacity);
+                    dstAccess.GetBuffer(out byte* dstData, out uint dstCapacity);
 
                     var srcPlane = srcBuffer.GetPlaneDescription(0);
                     var dstPlane = dstBuffer.GetPlaneDescription(0);
-                    IntPtr srcBasePtr = (IntPtr)(srcData + srcPlane.StartIndex);
-                    IntPtr dstBasePtr = (IntPtr)(dstData + dstPlane.StartIndex);
                     int srcStride = srcPlane.Stride;
                     int dstStride = dstPlane.Stride;
+                    long srcRequired = (long)srcPlane.StartIndex + (long)(srcH - 1) * srcStride + srcW * 4L;
+                    long dstRequired = (long)dstPlane.StartIndex + (long)(dstH - 1) * dstStride + dstW * 4L;
+                    if (srcData == null || dstData == null ||
+                        srcPlane.StartIndex < 0 || dstPlane.StartIndex < 0 ||
+                        srcStride < srcW * 4 || dstStride < dstW * 4 ||
+                        srcRequired > srcCapacity || dstRequired > dstCapacity)
+                    {
+                        actualScale = 1.0f;
+                        return srcBitmap;
+                    }
+
+                    IntPtr srcBasePtr = (IntPtr)(srcData + srcPlane.StartIndex);
+                    IntPtr dstBasePtr = (IntPtr)(dstData + dstPlane.StartIndex);
                     int maxSrcX = srcW - 1;
                     int maxSrcY = srcH - 1;
                     byte[] lut = ThinTextGammaLut;
@@ -174,6 +178,7 @@ namespace Caiqelle.Services
                         int y0 = (int)MathF.Floor(fy);
                         int wy = (int)((fy - y0) * 256.0f);
                         if (y0 < 0) { y0 = 0; wy = 0; }
+                        else if (y0 > maxSrcY) { y0 = maxSrcY; wy = 0; }
                         int y1 = y0 < maxSrcY ? y0 + 1 : maxSrcY;
                         int invWy = 256 - wy;
 
@@ -187,6 +192,7 @@ namespace Caiqelle.Services
                             int x0 = (int)MathF.Floor(fx);
                             int wx = (int)((fx - x0) * 256.0f);
                             if (x0 < 0) { x0 = 0; wx = 0; }
+                            else if (x0 > maxSrcX) { x0 = maxSrcX; wx = 0; }
                             int x1 = x0 < maxSrcX ? x0 + 1 : maxSrcX;
                             int invWx = 256 - wx;
 
@@ -337,12 +343,18 @@ namespace Caiqelle.Services
             }
         }
 
-        private static readonly HashSet<string> GraphicConfusableTokens = new(StringComparer.Ordinal)
+        // 純粋な図形記号（行頭・行末・単独いずれでもピクセル一致時に除外対象）
+        private static readonly HashSet<string> PureShapeSymbolTokens = new(StringComparer.Ordinal)
         {
-            "国", "口", "田", "日", "回", "目", "四", "品", "凸", "凹", "皿", "囲", "園", "図", "団",
-            "Δ", "Λ", "ム",
+            "Δ", "Λ",
             "○", "●", "◯", "◎", "〇", "□", "■", "△", "▲", "▽", "▼", "◁", "◀", "▷", "▶",
             "◇", "◆", "◈", "☆", "★", "⬠", "⬟", "⬡", "⬢", "⬣"
+        };
+
+        // 日本語の正当文字としても頻出するため、複数単語行では隣接単語との距離/高さ差も考慮して誤除外を防ぐ
+        private static readonly HashSet<string> KanjiGraphicConfusableTokens = new(StringComparer.Ordinal)
+        {
+            "国", "口", "田", "日", "回", "目", "四", "品", "凸", "凹", "皿", "囲", "園", "図", "団", "ム"
         };
 
         // フォント文字としても頻出する英数字は、正円・正多角形に近い縦横比かつ図形ピクセル分布のときのみ除外する
@@ -377,6 +389,7 @@ namespace Caiqelle.Services
             BitmapBuffer? buffer = null;
             Windows.Foundation.IMemoryBufferReference? reference = null;
             byte* basePtr = null;
+            long baseValidBytes = 0;
             int stride = 0;
             int bmpW = 0;
             int bmpH = 0;
@@ -390,12 +403,21 @@ namespace Caiqelle.Services
                     var access = WinRT.CastExtensions.As<IMemoryBufferByteAccess>(reference);
                     if (access != null)
                     {
-                        access.GetBuffer(out byte* data, out _);
+                        access.GetBuffer(out byte* data, out uint capacity);
                         var plane = buffer.GetPlaneDescription(0);
-                        basePtr = data + plane.StartIndex;
-                        stride = plane.Stride;
-                        bmpW = sourceBitmap.PixelWidth;
-                        bmpH = sourceBitmap.PixelHeight;
+                        int w = sourceBitmap.PixelWidth;
+                        int h = sourceBitmap.PixelHeight;
+                        long requiredTotal = (long)plane.StartIndex + (long)(h - 1) * plane.Stride + w * 4L;
+                        if (data != null && w > 0 && h > 0 &&
+                            plane.StartIndex >= 0 && plane.Stride >= w * 4 &&
+                            requiredTotal <= capacity)
+                        {
+                            basePtr = data + plane.StartIndex;
+                            baseValidBytes = capacity - plane.StartIndex;
+                            stride = plane.Stride;
+                            bmpW = w;
+                            bmpH = h;
+                        }
                     }
                 }
 
@@ -405,7 +427,7 @@ namespace Caiqelle.Services
 
                     if (line.Words.Count == 1)
                     {
-                        if (ShouldDropGraphicWord(line.Words[0], isStandaloneLine: true, medianHeight, basePtr, stride, bmpW, bmpH))
+                        if (ShouldDropGraphicWord(line.Words[0], adjacentWord: null, isStandaloneLine: true, medianHeight, basePtr, baseValidBytes, stride, bmpW, bmpH))
                         {
                             continue;
                         }
@@ -418,15 +440,21 @@ namespace Caiqelle.Services
                     // 複数単語行では、行頭・行末にある図形アイコン（丸・ひし形・三角形・五角形・四角形等）の誤認識単語のみ除外する
                     int startIdx = 0;
                     int endIdx = line.Words.Count - 1;
-                    while (startIdx <= endIdx &&
-                           ShouldDropGraphicWord(line.Words[startIdx], isStandaloneLine: false, medianHeight, basePtr, stride, bmpW, bmpH))
+                    while (startIdx < endIdx &&
+                           ShouldDropGraphicWord(line.Words[startIdx], line.Words[startIdx + 1], isStandaloneLine: false, medianHeight, basePtr, baseValidBytes, stride, bmpW, bmpH))
                     {
                         startIdx++;
                     }
-                    while (endIdx >= startIdx &&
-                           ShouldDropGraphicWord(line.Words[endIdx], isStandaloneLine: false, medianHeight, basePtr, stride, bmpW, bmpH))
+                    while (endIdx > startIdx &&
+                           ShouldDropGraphicWord(line.Words[endIdx], line.Words[endIdx - 1], isStandaloneLine: false, medianHeight, basePtr, baseValidBytes, stride, bmpW, bmpH))
                     {
                         endIdx--;
+                    }
+
+                    if (startIdx == endIdx &&
+                        ShouldDropGraphicWord(line.Words[startIdx], adjacentWord: null, isStandaloneLine: true, medianHeight, basePtr, baseValidBytes, stride, bmpW, bmpH))
+                    {
+                        continue;
                     }
 
                     if (startIdx > endIdx) continue;
@@ -450,9 +478,11 @@ namespace Caiqelle.Services
 
         private static unsafe bool ShouldDropGraphicWord(
             OcrWord word,
+            OcrWord? adjacentWord,
             bool isStandaloneLine,
             double medianHeight,
             byte* basePtr,
+            long baseValidBytes,
             int stride,
             int bmpW,
             int bmpH)
@@ -460,9 +490,10 @@ namespace Caiqelle.Services
             string token = word.Text.Trim();
             if (string.IsNullOrEmpty(token)) return false;
 
-            bool isGraphicToken = GraphicConfusableTokens.Contains(token);
-            bool isAsciiShapeToken = !isGraphicToken && AsciiShapeConfusableTokens.Contains(token);
-            if (!isGraphicToken && !isAsciiShapeToken) return false;
+            bool isPureShape = PureShapeSymbolTokens.Contains(token);
+            bool isKanjiShape = !isPureShape && KanjiGraphicConfusableTokens.Contains(token);
+            bool isAsciiShapeToken = !isPureShape && !isKanjiShape && AsciiShapeConfusableTokens.Contains(token);
+            if (!isPureShape && !isKanjiShape && !isAsciiShapeToken) return false;
 
             var r = word.BoundingRect;
             if (isStandaloneLine)
@@ -471,10 +502,26 @@ namespace Caiqelle.Services
                 {
                     return true;
                 }
-                if (isGraphicToken && r.Width > 0 && r.Height > 0)
+                if ((isPureShape || isKanjiShape) && r.Width > 0 && r.Height > 0)
                 {
                     double aspect = r.Width / r.Height;
                     if (aspect > 4.5 || aspect < 0.22) return true;
+                }
+            }
+            else if (isKanjiShape && adjacentWord != null)
+            {
+                // 「口座番号」「出口」「生年月日」「第1回」等の正当な日本語文字列の欠落を防ぐため、
+                // 頻出漢字は隣接語と明確なアイコン間隔があるか、高さが大きく異なる場合のみ図形候補とする
+                var adj = adjacentWord.BoundingRect;
+                double gap = r.X < adj.X
+                    ? adj.X - (r.X + r.Width)
+                    : r.X - (adj.X + adj.Width);
+                double heightRatio = adj.Height > 0 ? r.Height / adj.Height : 1.0;
+                bool hasIconGap = gap >= Math.Max(4.0, r.Height * 0.35);
+                bool hasDistinctHeight = heightRatio > 1.35 || heightRatio < 0.70;
+                if (!hasIconGap && !hasDistinctHeight)
+                {
+                    return false;
                 }
             }
 
@@ -492,11 +539,16 @@ namespace Caiqelle.Services
                 int ry = Math.Clamp((int)Math.Floor(r.Y), 0, bmpH - 1);
                 int rw = Math.Clamp((int)Math.Ceiling(r.Width), 1, bmpW - rx);
                 int rh = Math.Clamp((int)Math.Ceiling(r.Height), 1, bmpH - ry);
-                byte* regionPtr = basePtr + (long)ry * stride + rx * 4L;
-                int requiredBytes = (rh - 1) * stride + rw * 4;
-                if (requiredBytes > 0 && IsLikelyGraphicNoisePixels(new ReadOnlySpan<byte>(regionPtr, requiredBytes), rw, rh, stride))
+                long regionOffset = (long)ry * stride + rx * 4L;
+                long requiredBytes = (long)(rh - 1) * stride + rw * 4L;
+                if (regionOffset >= 0 && requiredBytes > 0 && requiredBytes <= int.MaxValue &&
+                    regionOffset + requiredBytes <= baseValidBytes)
                 {
-                    return true;
+                    byte* regionPtr = basePtr + regionOffset;
+                    if (IsLikelyGraphicNoisePixels(new ReadOnlySpan<byte>(regionPtr, (int)requiredBytes), rw, rh, stride))
+                    {
+                        return true;
+                    }
                 }
             }
 
@@ -509,6 +561,8 @@ namespace Caiqelle.Services
         public static bool IsLikelyGraphicNoisePixels(ReadOnlySpan<byte> bgraPixels, int width, int height, int stride)
         {
             if (width < 10 || height < 10 || stride < width * 4) return false;
+            long requiredLength = (long)(height - 1) * stride + width * 4L;
+            if (bgraPixels.Length < requiredLength) return false;
 
             // 四隅の平均を背景色とみなす
             int bgB = 0, bgG = 0, bgR = 0;
@@ -799,9 +853,9 @@ namespace Caiqelle.Services
             }
         }
 
-        public void Dispose()
+        private void TryDisposeScaledOcrBitmapIfDisposed()
         {
-            if (Interlocked.Exchange(ref _disposedState, 1) != 0) return;
+            if (!_disposed) return;
             if (_ocrScaleSemaphore.Wait(0))
             {
                 try
@@ -817,6 +871,12 @@ namespace Caiqelle.Services
                     _ocrScaleSemaphore.Release();
                 }
             }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposedState, 1) != 0) return;
+            TryDisposeScaledOcrBitmapIfDisposed();
         }
     }
 }

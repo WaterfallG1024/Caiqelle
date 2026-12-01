@@ -34,7 +34,7 @@ namespace Caiqelle.Services
                     try
                     {
                         File.WriteAllText(tempXmlPath, xml, Encoding.Unicode);
-                        int exitCode = RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{tempXmlPath}\" /F");
+                        int exitCode = RunSchtasks("/Create", "/TN", TaskName, "/XML", tempXmlPath, "/F");
                         if (exitCode == 0)
                         {
                             // タスクスケジューラ登録成功時は旧 Run レジストリキーを削除して二重起動を防止
@@ -52,7 +52,7 @@ namespace Caiqelle.Services
                 }
                 else
                 {
-                    RunSchtasks($"/Delete /TN \"{TaskName}\" /F");
+                    RunSchtasks("/Delete", "/TN", TaskName, "/F");
                     DeleteLegacyRunKey();
                 }
             }
@@ -66,7 +66,7 @@ namespace Caiqelle.Services
         {
             try
             {
-                if (RunSchtasks($"/Query /TN \"{TaskName}\"") == 0)
+                if (RunSchtasks("/Query", "/TN", TaskName) == 0)
                 {
                     return true;
                 }
@@ -147,20 +147,23 @@ namespace Caiqelle.Services
                 : $@"{Environment.UserDomainName}\{Environment.UserName}";
         }
 
-        private static int RunSchtasks(string arguments)
+        private static int RunSchtasks(params string[] arguments)
         {
-            using var proc = new Process
+            string schtasksPath = Path.Combine(Environment.SystemDirectory, "schtasks.exe");
+            var startInfo = new ProcessStartInfo
             {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = "schtasks.exe",
-                    Arguments = arguments,
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                }
+                FileName = File.Exists(schtasksPath) ? schtasksPath : "schtasks.exe",
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
             };
+            foreach (string arg in arguments)
+            {
+                startInfo.ArgumentList.Add(arg);
+            }
+
+            using var proc = new Process { StartInfo = startInfo };
             proc.Start();
             // パイプバッファ満杯によるデッドロックを防ぐため、標準出力・標準エラーを非同期で読み切る
             _ = proc.StandardOutput.ReadToEndAsync();

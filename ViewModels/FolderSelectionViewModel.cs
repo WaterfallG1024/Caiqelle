@@ -262,13 +262,16 @@ namespace Caiqelle.ViewModels
                     {
                         return -1;
                     }
-                    if (File.Exists(fullPath))
+                    try
+                    {
+                        using var fs = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        fs.Write(imageBytes, 0, imageBytes.Length);
+                        return 0;
+                    }
+                    catch (IOException) when (File.Exists(fullPath))
                     {
                         return -2;
                     }
-
-                    File.WriteAllBytes(fullPath, imageBytes);
-                    return 0;
                 });
 
                 if (saved != 0)

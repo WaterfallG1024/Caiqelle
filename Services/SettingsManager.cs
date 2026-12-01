@@ -381,6 +381,22 @@ namespace Caiqelle.Services
 
         public List<ActionFieldMapping> ActionMappings => _data.ActionMappings;
 
+        public ActionFieldMapping[] GetActionMappingsSnapshot()
+        {
+            lock (_saveLock)
+            {
+                return _data.ActionMappings.ToArray();
+            }
+        }
+
+        public string[] GetActionUrlWhitelistSnapshot()
+        {
+            lock (_saveLock)
+            {
+                return _data.ActionUrlWhitelist.ToArray();
+            }
+        }
+
         public ShortcutBinding RewindToggleShortcut
         {
             get => _data.RewindToggleShortcut ??= ShortcutBinding.CreateDefaultRewindToggle();
@@ -441,14 +457,8 @@ namespace Caiqelle.Services
                     var loaded = JsonSerializer.Deserialize<SettingsData>(json);
                     if (loaded != null)
                     {
+                        SanitizeLoadedData(loaded);
                         _data = loaded;
-                        foreach (var item in _data.SavedStickyTexts)
-                        {
-                            if (string.IsNullOrWhiteSpace(item.Id))
-                            {
-                                item.Id = Guid.NewGuid().ToString("N");
-                            }
-                        }
                     }
                 }
                 catch (Exception ex)
@@ -456,6 +466,52 @@ namespace Caiqelle.Services
                     System.Diagnostics.Debug.WriteLine($"Failed to load settings: {ex.Message}");
                 }
             }
+        }
+
+        private static void SanitizeLoadedData(SettingsData data)
+        {
+            data.ImageFolderMappings ??= new List<FolderMapping>();
+            data.ImageFolderMappings.RemoveAll(m => m == null);
+
+            data.SavedStickyTexts ??= new List<StickyTextItemData>();
+            data.SavedStickyTexts.RemoveAll(item => item == null);
+            foreach (var item in data.SavedStickyTexts)
+            {
+                if (string.IsNullOrWhiteSpace(item.Id))
+                {
+                    item.Id = Guid.NewGuid().ToString("N");
+                }
+                item.Text ??= string.Empty;
+                item.ColorHex = string.IsNullOrWhiteSpace(item.ColorHex) ? "#FFFFFFFF" : item.ColorHex;
+                item.FontSize = double.IsFinite(item.FontSize) ? Math.Clamp(item.FontSize, 8.0, 200.0) : 24.0;
+                item.BackgroundMode = Math.Clamp(item.BackgroundMode, 0, 2);
+                item.Width = Math.Clamp(item.Width, 160, 2400);
+                item.Height = Math.Clamp(item.Height, 120, 1800);
+            }
+
+            data.ActionUrlWhitelist ??= new List<string>();
+            data.ActionUrlWhitelist.RemoveAll(u => string.IsNullOrWhiteSpace(u));
+
+            data.ActionMappings ??= new List<ActionFieldMapping>();
+            data.ActionMappings.RemoveAll(m => m == null);
+            foreach (var m in data.ActionMappings)
+            {
+                if (string.IsNullOrWhiteSpace(m.Id)) m.Id = Guid.NewGuid().ToString("N");
+                m.Keywords ??= string.Empty;
+                m.EncryptedValue ??= string.Empty;
+                m.SitePattern ??= string.Empty;
+            }
+
+            data.RewindQuality = string.IsNullOrWhiteSpace(data.RewindQuality) ? "FulHD" : data.RewindQuality;
+            data.ImageFormat = string.IsNullOrWhiteSpace(data.ImageFormat) ? "PNG" : data.ImageFormat;
+            data.JpegQuality = Math.Clamp(data.JpegQuality, 1, 100);
+            data.RewindDurationSeconds = Math.Clamp(data.RewindDurationSeconds, 10, 300);
+            data.AutoSaveRegionFolderName ??= string.Empty;
+            data.AutoSaveWindowFolderName ??= string.Empty;
+            data.AutoSaveFullscreenFolderName ??= string.Empty;
+            data.LastDismissedReleaseTag ??= string.Empty;
+            data.RewindToggleShortcut ??= ShortcutBinding.CreateDefaultRewindToggle();
+            data.AutoCopyToggleShortcut ??= ShortcutBinding.CreateDefaultAutoCopyToggle();
         }
 
         public event Action? MappingsChanged;
@@ -480,8 +536,13 @@ namespace Caiqelle.Services
             if (trimmed == "." || trimmed == ".." || trimmed.EndsWith('.')) return false;
             if (trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
 
-            string baseName = Path.GetFileNameWithoutExtension(trimmed);
-            return !ReservedDeviceNames.Contains(trimmed) && !ReservedDeviceNames.Contains(baseName);
+            // 複数ドット付き予約デバイス名（CON.a.png 等）も確実に検出するため、最初の '.' より前を検査する
+            int firstDot = trimmed.IndexOf('.');
+            string rootName = (firstDot >= 0 ? trimmed[..firstDot] : trimmed).Trim();
+            string baseName = Path.GetFileNameWithoutExtension(trimmed).Trim();
+            return !ReservedDeviceNames.Contains(trimmed)
+                && !ReservedDeviceNames.Contains(rootName)
+                && !ReservedDeviceNames.Contains(baseName);
         }
 
         /// <summary>
@@ -738,9 +799,9 @@ namespace Caiqelle.Services
         {
             try
             {
-                string json = JsonSerializer.Serialize(_data);
                 lock (_saveLock)
                 {
+                    string json = JsonSerializer.Serialize(_data);
                     string tmpPath = _settingsFilePath + ".tmp";
                     File.WriteAllText(tmpPath, json);
                     File.Move(tmpPath, _settingsFilePath, overwrite: true);

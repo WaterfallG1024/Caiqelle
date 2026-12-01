@@ -1052,6 +1052,7 @@ namespace Caiqelle.ViewModels
             var captureManager = GetCaptureManager?.Invoke();
             if (captureManager != null)
             {
+                captureManager.ClearPrefrozenSnapshot();
                 await captureManager.StartCaptureAsync(key);
             }
         }
@@ -1123,6 +1124,7 @@ namespace Caiqelle.ViewModels
         [RelayCommand]
         private void RestartToUpdate()
         {
+            (Microsoft.UI.Xaml.Application.Current as App)?.CleanupBeforeExit();
             if (_updateService?.HasPendingUpdate == true)
             {
                 _updateService.ApplyUpdateAndRestart();

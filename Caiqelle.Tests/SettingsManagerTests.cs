@@ -203,5 +203,52 @@ namespace Caiqelle.Tests
             Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath(@"C:\", out _));
             Assert.False(SettingsManager.TryNormalizeAutoSaveFolderPath("C:\\bad\0path", out _));
         }
+
+        [Fact]
+        public void LoadSettings_RecoversSafelyFromNullCollectionsAndOutOfRangeValues()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleCorrupt_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string json = """
+                {
+                  "ImageFolderMappings": null,
+                  "SavedStickyTexts": null,
+                  "ActionUrlWhitelist": null,
+                  "ActionMappings": null,
+                  "JpegQuality": 999,
+                  "RewindDurationSeconds": -10,
+                  "RewindToggleShortcut": null,
+                  "AutoCopyToggleShortcut": null
+                }
+                """;
+                File.WriteAllText(Path.Combine(tempDir, "settings.json"), json);
+
+                var mgr = new SettingsManager(tempDir);
+                Assert.NotNull(mgr.ImageFolderMappings);
+                Assert.NotEmpty(mgr.ImageFolderMappings);
+                Assert.NotNull(mgr.SavedStickyTexts);
+                Assert.NotNull(mgr.ActionUrlWhitelist);
+                Assert.NotNull(mgr.ActionMappings);
+                Assert.Equal(100, mgr.JpegQuality);
+                Assert.Equal(10, mgr.RewindDurationSeconds);
+                Assert.NotNull(mgr.RewindToggleShortcut);
+                Assert.NotNull(mgr.AutoCopyToggleShortcut);
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void IsSafeEntryName_RejectsMultiDotReservedDeviceNames()
+        {
+            Assert.False(SettingsManager.IsSafeEntryName("CON.a.png"));
+            Assert.False(SettingsManager.IsSafeEntryName("nul.txt.bak"));
+            Assert.False(SettingsManager.IsSafeEntryName("COM1.test.jpg"));
+            Assert.True(SettingsManager.IsSafeEntryName("console_shots"));
+        }
     }
 }

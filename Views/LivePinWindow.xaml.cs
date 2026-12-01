@@ -236,6 +236,7 @@ namespace Caiqelle.Views
             _isClosed = true;
             _toolbarWindow?.SafeClose();
             _cts.Cancel();
+            LiveImage.Source = null;
             if (_frameLock.Wait(0))
             {
                 try

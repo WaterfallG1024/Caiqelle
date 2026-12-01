@@ -36,9 +36,11 @@ namespace Caiqelle.Services
             if (imageBytes == null || imageBytes.Length == 0)
                 return false;
 
-            var (dibBytes, pngBytes) = await Task.Run(() => PrepareClipboardPayloads(imageBytes));
-            if (dibBytes == null && pngBytes == null)
+            // WinRT 優先パスでは PNG のみ使用するため、巨大な 24bpp DIB 変換は Win32 フォールバック時のみ遅延実行する
+            byte[]? pngBytes = await Task.Run(() => PreparePngPayload(imageBytes));
+            if (pngBytes == null)
                 return false;
+            var lazyDib = new Lazy<byte[]?>(() => ConvertImageBytesToDib(pngBytes));
 
             var app = Microsoft.UI.Xaml.Application.Current as App;
             var dispatcher = dispatcherQueue
@@ -55,7 +57,7 @@ namespace Caiqelle.Services
                 // WinRT API（圧縮 PNG 経由で Win+V 履歴の 4MB 制限を回避）を優先し、失敗時のみ Win32 API へフォールバックする
                 for (int attempt = 0; attempt < 3; attempt++)
                 {
-                    bool written = await TryWriteClipboardOnDispatcherAsync(dispatcher, dibBytes, pngBytes);
+                    bool written = await TryWriteClipboardOnDispatcherAsync(dispatcher, lazyDib, pngBytes);
 
                     if (written)
                     {
@@ -105,39 +107,47 @@ namespace Caiqelle.Services
             return IntPtr.Zero;
         }
 
-        private static (byte[]? dibBytes, byte[]? pngBytes) PrepareClipboardPayloads(byte[] imageBytes)
+        private static byte[]? PreparePngPayload(byte[] imageBytes)
         {
             try
             {
-                using var ms = new MemoryStream(imageBytes);
-                using var srcBmp = new Bitmap(ms);
-                byte[] dibBytes = ConvertBitmapToDib(srcBmp);
-
-                byte[] pngBytes;
                 bool isAlreadyPng = imageBytes.Length >= 8 &&
                                     imageBytes[0] == 0x89 && imageBytes[1] == 0x50 &&
                                     imageBytes[2] == 0x4E && imageBytes[3] == 0x47;
                 if (isAlreadyPng)
                 {
-                    pngBytes = imageBytes;
-                }
-                else
-                {
-                    using var pngMs = new MemoryStream();
-                    srcBmp.Save(pngMs, ImageFormat.Png);
-                    pngBytes = pngMs.ToArray();
+                    return imageBytes;
                 }
 
-                return (dibBytes, pngBytes);
+                using var ms = new MemoryStream(imageBytes);
+                using var srcBmp = new Bitmap(ms);
+                using var pngMs = new MemoryStream();
+                srcBmp.Save(pngMs, ImageFormat.Png);
+                return pngMs.ToArray();
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[ClipboardService] Payload prepare error: {ex.Message}");
-                return (null, null);
+                System.Diagnostics.Debug.WriteLine($"[ClipboardService] PNG prepare error: {ex.Message}");
+                return null;
             }
         }
 
-        private static async Task<bool> TryWriteClipboardOnDispatcherAsync(DispatcherQueue? dispatcher, byte[]? dibBytes, byte[]? pngBytes)
+        private static byte[]? ConvertImageBytesToDib(byte[] imageBytes)
+        {
+            try
+            {
+                using var ms = new MemoryStream(imageBytes);
+                using var srcBmp = new Bitmap(ms);
+                return ConvertBitmapToDib(srcBmp);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ClipboardService] DIB prepare error: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static async Task<bool> TryWriteClipboardOnDispatcherAsync(DispatcherQueue? dispatcher, Lazy<byte[]?> lazyDib, byte[]? pngBytes)
         {
             if (dispatcher != null && !dispatcher.HasThreadAccess)
             {
@@ -146,7 +156,7 @@ namespace Caiqelle.Services
                 {
                     try
                     {
-                        tcs.TrySetResult(await WriteClipboardPreferredAsync(dibBytes, pngBytes));
+                        tcs.TrySetResult(await WriteClipboardPreferredAsync(lazyDib, pngBytes));
                     }
                     catch (Exception ex)
                     {
@@ -155,26 +165,27 @@ namespace Caiqelle.Services
                     }
                 }))
                 {
-                    return WriteClipboardAndCheckImmediate(IntPtr.Zero, dibBytes, pngBytes);
+                    return WriteClipboardAndCheckImmediate(IntPtr.Zero, lazyDib.Value, pngBytes);
                 }
                 return await tcs.Task;
             }
 
-            return await WriteClipboardPreferredAsync(dibBytes, pngBytes);
+            return await WriteClipboardPreferredAsync(lazyDib, pngBytes);
         }
 
         /// <summary>
         /// WinRT Clipboard.SetContentWithOptions（圧縮 PNG ストリームベース・Win+V 履歴対応）を優先し、
         /// バックグラウンド制限等で失敗した場合のみ Win32 ネイティブ書き込みへフォールバックする
         /// </summary>
-        private static async Task<bool> WriteClipboardPreferredAsync(byte[]? dibBytes, byte[]? pngBytes)
+        private static async Task<bool> WriteClipboardPreferredAsync(Lazy<byte[]?> lazyDib, byte[]? pngBytes)
         {
             if (pngBytes != null && pngBytes.Length > 0)
             {
                 try
                 {
                     using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-                    using (var writer = new Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
+                    using (var outputStream = stream.GetOutputStreamAt(0))
+                    using (var writer = new Windows.Storage.Streams.DataWriter(outputStream))
                     {
                         writer.WriteBytes(pngBytes);
                         await writer.StoreAsync();
@@ -210,7 +221,7 @@ namespace Caiqelle.Services
                 }
             }
 
-            return WriteClipboardAndCheckImmediate(GetClipboardOwnerHwnd(), dibBytes, pngBytes);
+            return WriteClipboardAndCheckImmediate(GetClipboardOwnerHwnd(), lazyDib.Value, pngBytes);
         }
 
         private static bool HasAnyImageClipboardFormat()
