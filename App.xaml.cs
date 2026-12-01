@@ -76,19 +76,30 @@ namespace Caiqelle
         private Views.ActionPillWindow? _actionPillWindow;
         private Window? _hiddenTrayWindow;
         private EventWaitHandle? _showEvent;
+        private int _floatingShowGeneration = 0;
+        private bool _isPreparingFloating = false;
         public IServiceProvider Services { get; }
+
+        private static void WriteSanitizedCrashLog(string phase, Exception? ex)
+        {
+            try
+            {
+                string logDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Caiqelle");
+                System.IO.Directory.CreateDirectory(logDir);
+                string version = typeof(App).Assembly.GetName().Version?.ToString() ?? "unknown";
+                string typeName = ex?.GetType().FullName ?? "UnknownException";
+                int hresult = ex?.HResult ?? 0;
+                string summary = $"[{DateTime.UtcNow:O}] Phase={phase} Version={version} Exception={typeName} HResult=0x{hresult:X8}";
+                System.IO.File.WriteAllText(System.IO.Path.Combine(logDir, "crash_log.txt"), summary);
+            }
+            catch { }
+        }
 
         public App()
         {
-            this.UnhandledException += (s, e) => 
+            this.UnhandledException += (s, e) =>
             {
-                try
-                {
-                    string logDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Caiqelle");
-                    System.IO.Directory.CreateDirectory(logDir);
-                    System.IO.File.WriteAllText(System.IO.Path.Combine(logDir, "crash_log.txt"), "UnhandledException: " + e.Exception.ToString());
-                }
-                catch { }
+                WriteSanitizedCrashLog("UnhandledException", e.Exception);
             };
 
             Services = ConfigureServices();
@@ -192,7 +203,7 @@ namespace Caiqelle
                     var notificationService = Services.GetRequiredService<NotificationService>();
                     settings.IsAutoCopyToClipboard = !settings.IsAutoCopyToClipboard;
                     settings.SaveSettings();
-                    Services.GetService<ViewModels.MainViewModel>()?.SyncAutoCopyFromSettings();
+                    settings.NotifyAutoCopyChanged();
                     notificationService.ShowNotification(
                         settings.IsAutoCopyToClipboard ? "自動クリップボードコピーを ON にしました" : "自動クリップボードコピーを OFF にしました",
                         "\uE8C8");
@@ -230,7 +241,27 @@ namespace Caiqelle
                     var floating = GetFloatingWindow();
                     if (!floating.IsWindowVisible)
                     {
-                        floating.ShowAnimated();
+                        if (_isPreparingFloating) return;
+                        _isPreparingFloating = true;
+                        int showGen = ++_floatingShowGeneration;
+                        try
+                        {
+                            // クイックアクセス表示でフォーカスが移動してタスクトレイやメニューが閉じる前に画面を事前スナップショットする
+                            if (CaptureManager != null)
+                            {
+                                await CaptureManager.PreparePrefrozenSnapshotAsync();
+                            }
+                            if (showGen != _floatingShowGeneration)
+                            {
+                                CaptureManager?.ClearPrefrozenSnapshot();
+                                return;
+                            }
+                            floating.ShowAnimated();
+                        }
+                        finally
+                        {
+                            _isPreparingFloating = false;
+                        }
                     }
 
                     var hookService = Services.GetRequiredService<HookService>();
@@ -238,6 +269,7 @@ namespace Caiqelle
                 }
                 else if (key == CapturedKey.Esc)
                 {
+                    _floatingShowGeneration++;
                     _floatingWindow?.CloseWithAnimation();
                     CaptureManager?.CancelCapture();
                 }
@@ -251,16 +283,19 @@ namespace Caiqelle
                 }
                 else if (key == CapturedKey.R)
                 {
+                    CaptureManager?.ClearPrefrozenSnapshot();
                     _floatingWindow?.HideInstantlyAndClose();
                     ShowMainWindowAtTab(ViewModels.MainTab.Rewind);
                 }
                 else if (key == CapturedKey.S)
                 {
+                    CaptureManager?.ClearPrefrozenSnapshot();
                     _floatingWindow?.HideInstantlyAndClose();
                     Services.GetRequiredService<StickyTextService>().OpenStickyText();
                 }
                 else if (key == CapturedKey.V)
                 {
+                    CaptureManager?.ClearPrefrozenSnapshot();
                     _floatingWindow?.HideInstantlyAndClose();
                     Services.GetRequiredService<StickyTextService>().OpenStickyTextList();
                 }
@@ -271,16 +306,7 @@ namespace Caiqelle
                     
                     if (CaptureManager != null)
                     {
-                        var hook = Services.GetRequiredService<HookService>();
-                        hook.IsCaptureOverlayActive = true;
-                        try
-                        {
-                            await CaptureManager.StartCaptureAsync(key);
-                        }
-                        finally
-                        {
-                            hook.IsCaptureOverlayActive = false;
-                        }
+                        await CaptureManager.StartCaptureAsync(key);
                     }
                 }
                 }
@@ -437,7 +463,11 @@ namespace Caiqelle
                     {
                         try
                         {
-                            _actionPillWindow ??= new Views.ActionPillWindow(actionService, actionHookService, actionThemeService);
+                            if (_actionPillWindow == null)
+                            {
+                                _actionPillWindow = new Views.ActionPillWindow(actionService, actionHookService, actionThemeService);
+                                _actionPillWindow.Closed += (_, _) => _actionPillWindow = null;
+                            }
                             _actionPillWindow.ShowContext(ctx);
                         }
                         catch { }
@@ -484,7 +514,11 @@ namespace Caiqelle
                             {
                                 try
                                 {
-                                    _actionPillWindow ??= new Views.ActionPillWindow(actionService, actionHookService, actionThemeService);
+                                    if (_actionPillWindow == null)
+                                    {
+                                        _actionPillWindow = new Views.ActionPillWindow(actionService, actionHookService, actionThemeService);
+                                        _actionPillWindow.Closed += (_, _) => _actionPillWindow = null;
+                                    }
                                 }
                                 catch { }
                             });
@@ -494,13 +528,7 @@ namespace Caiqelle
             }
             catch (Exception ex)
             {
-                try
-                {
-                    string logDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Caiqelle");
-                    System.IO.Directory.CreateDirectory(logDir);
-                    System.IO.File.WriteAllText(System.IO.Path.Combine(logDir, "crash_log.txt"), "OnLaunched: " + ex.ToString());
-                }
-                catch { }
+                WriteSanitizedCrashLog("OnLaunched", ex);
                 throw;
             }
         }
@@ -550,14 +578,17 @@ namespace Caiqelle
         }
 
         /// <summary>
-        /// 終了・再起動前に常駐サービスやトレイアイコンのリソースを解放する
+        /// 終了・再起動前に常駐サービスやトレイアイコン・未保存付箋を安全に保存・解放する
         /// </summary>
-        private void CleanupBeforeExit()
+        public void CleanupBeforeExit()
         {
+            try { Services.GetService<StickyTextService>()?.SaveAllStates(); } catch { }
             try { _trayIcon?.Dispose(); } catch { }
             try { Services.GetService<HookService>()?.Stop(); } catch { }
             try { Services.GetService<RewindService>()?.Stop(); } catch { }
             try { Services.GetService<ActionService>()?.Dispose(); } catch { }
+            try { Services.GetService<OcrService>()?.Dispose(); } catch { }
+            try { Services.GetService<ScreenshotService>()?.Dispose(); } catch { }
             try { Services.GetService<UpdateService>()?.Dispose(); } catch { }
         }
 

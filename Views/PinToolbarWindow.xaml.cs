@@ -213,11 +213,9 @@ namespace Caiqelle.Views
 
         private const int GWL_EXSTYLE = -20;
 
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-        private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+        private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex) => NativeMethods.GetWindowLongPtr(hWnd, nIndex);
 
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-        private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+        private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong) => NativeMethods.SetWindowLongPtr(hWnd, nIndex, dwNewLong);
 
         [DllImport("user32.dll")]
         private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);

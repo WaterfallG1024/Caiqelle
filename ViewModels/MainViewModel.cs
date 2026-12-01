@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Windows.System;
@@ -275,7 +276,30 @@ namespace Caiqelle.ViewModels
         public partial bool IsRunAtStartup { get; set; }
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanConfigureAutoSaveFolders))]
         public partial bool IsAutoCopyToClipboard { get; set; }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanConfigureAutoSaveFolders))]
+        public partial bool IsAutoSaveAfterCopyEnabled { get; set; }
+
+        public bool CanConfigureAutoSaveFolders => IsAutoCopyToClipboard && IsAutoSaveAfterCopyEnabled;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(AutoSaveRegionFolderDisplay))]
+        public partial string AutoSaveRegionFolderPath { get; set; } = string.Empty;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(AutoSaveWindowFolderDisplay))]
+        public partial string AutoSaveWindowFolderPath { get; set; } = string.Empty;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(AutoSaveFullscreenFolderDisplay))]
+        public partial string AutoSaveFullscreenFolderPath { get; set; } = string.Empty;
+
+        public string AutoSaveRegionFolderDisplay => string.IsNullOrWhiteSpace(AutoSaveRegionFolderPath) ? "未設定" : AutoSaveRegionFolderPath;
+        public string AutoSaveWindowFolderDisplay => string.IsNullOrWhiteSpace(AutoSaveWindowFolderPath) ? "未設定" : AutoSaveWindowFolderPath;
+        public string AutoSaveFullscreenFolderDisplay => string.IsNullOrWhiteSpace(AutoSaveFullscreenFolderPath) ? "未設定" : AutoSaveFullscreenFolderPath;
 
         [ObservableProperty]
         public partial bool IsIgnoreOutsideSelectionClick { get; set; } = true;
@@ -386,6 +410,7 @@ namespace Caiqelle.ViewModels
 
             _rewindService.StateChanged += RewindService_StateChanged;
             _settings.MappingsChanged += Settings_MappingsChanged;
+            _settings.AutoCopyChanged += Settings_AutoCopyChanged;
             Mappings.CollectionChanged += (_, _) =>
             {
                 OnPropertyChanged(nameof(FolderMappingCountText));
@@ -426,6 +451,8 @@ namespace Caiqelle.ViewModels
             IsRestartToUpdateVisible = true;
         }
 
+        private void Settings_AutoCopyChanged() => SyncAutoCopyFromSettings();
+
         private void Settings_MappingsChanged()
         {
             _dispatcherQueue?.TryEnqueue(() =>
@@ -435,7 +462,48 @@ namespace Caiqelle.ViewModels
                 {
                     Mappings.Add(mapping);
                 }
+                RefreshAutoSaveFolderOptions();
             });
+        }
+
+        private void RefreshAutoSaveFolderOptions()
+        {
+            AutoSaveRegionFolderPath = SettingsManager.TryNormalizeAutoSaveFolderPath(_settings.AutoSaveRegionFolderName, out string regionPath)
+                ? regionPath : string.Empty;
+            AutoSaveWindowFolderPath = SettingsManager.TryNormalizeAutoSaveFolderPath(_settings.AutoSaveWindowFolderName, out string windowPath)
+                ? windowPath : string.Empty;
+            AutoSaveFullscreenFolderPath = SettingsManager.TryNormalizeAutoSaveFolderPath(_settings.AutoSaveFullscreenFolderName, out string fullPath)
+                ? fullPath : string.Empty;
+        }
+
+        public bool SetAutoSaveFolder(string kind, string? rawPath)
+        {
+            string normalized = string.Empty;
+            if (!string.IsNullOrWhiteSpace(rawPath) && !SettingsManager.TryNormalizeAutoSaveFolderPath(rawPath, out normalized))
+            {
+                return false;
+            }
+
+            switch (kind)
+            {
+                case "Region":
+                    _settings.AutoSaveRegionFolderName = normalized;
+                    AutoSaveRegionFolderPath = normalized;
+                    break;
+                case "Window":
+                    _settings.AutoSaveWindowFolderName = normalized;
+                    AutoSaveWindowFolderPath = normalized;
+                    break;
+                case "Fullscreen":
+                    _settings.AutoSaveFullscreenFolderName = normalized;
+                    AutoSaveFullscreenFolderPath = normalized;
+                    break;
+                default:
+                    return false;
+            }
+
+            _settings.SaveSettings();
+            return true;
         }
 
         private void InitializeFromSettings()
@@ -453,6 +521,8 @@ namespace Caiqelle.ViewModels
                 IsHijackWinShiftS = _settings.IsHijackWinShiftS;
                 IsRunAtStartup = _settings.IsRunAtStartup;
                 IsAutoCopyToClipboard = _settings.IsAutoCopyToClipboard;
+                IsAutoSaveAfterCopyEnabled = _settings.IsAutoSaveAfterCopyEnabled;
+                RefreshAutoSaveFolderOptions();
                 IsIgnoreOutsideSelectionClick = _settings.IsIgnoreOutsideSelectionClick;
                 IsStickyTextStealthMode = _settings.IsStickyTextStealthMode;
                 IsStickyTextSaveEnabled = _settings.IsStickyTextSaveEnabled;
@@ -610,6 +680,11 @@ namespace Caiqelle.ViewModels
         [ObservableProperty]
         public partial string NewActionUrlPattern { get; set; } = string.Empty;
 
+        partial void OnNewActionUrlPatternChanged(string value)
+        {
+            IsActionValidationErrorOpen = false;
+        }
+
         public string RewindToggleShortcutText => _settings.RewindToggleShortcut.DisplayText;
         public string AutoCopyToggleShortcutText => _settings.AutoCopyToggleShortcut.DisplayText;
 
@@ -628,6 +703,8 @@ namespace Caiqelle.ViewModels
                 try
                 {
                     IsAutoCopyToClipboard = _settings.IsAutoCopyToClipboard;
+                IsAutoSaveAfterCopyEnabled = _settings.IsAutoSaveAfterCopyEnabled;
+                RefreshAutoSaveFolderOptions();
                 }
                 finally
                 {
@@ -636,17 +713,13 @@ namespace Caiqelle.ViewModels
             });
         }
 
-        [RelayCommand]
-        private void AddActionUrlWhitelist()
+        private static bool TryValidateSitePattern(string pattern, string subjectLabel, out string errorMessage)
         {
-            string pattern = NewActionUrlPattern?.Trim() ?? string.Empty;
-            if (string.IsNullOrEmpty(pattern)) return;
-
+            errorMessage = string.Empty;
             if (pattern.Length > 2048 || System.Linq.Enumerable.Any(pattern, char.IsControl))
             {
-                ActionValidationErrorMessage = "URLパターンが長すぎるか、無効な制御文字が含まれています。";
-                IsActionValidationErrorOpen = true;
-                return;
+                errorMessage = $"{subjectLabel}が長すぎるか、無効な制御文字が含まれています。";
+                return false;
             }
 
             if (pattern.Contains("://", StringComparison.Ordinal))
@@ -656,10 +729,26 @@ namespace Caiqelle.ViewModels
                      !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
                      !string.Equals(uri.Scheme, Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase)))
                 {
-                    ActionValidationErrorMessage = "許可するURLは http://、https://、または file:// 形式で指定してください。";
-                    IsActionValidationErrorOpen = true;
-                    return;
+                    errorMessage = $"{subjectLabel}は http://、https://、または file:// 形式で指定してください。";
+                    return false;
                 }
+            }
+
+            return true;
+        }
+
+        [RelayCommand]
+        private void AddActionUrlWhitelist()
+        {
+            IsActionValidationErrorOpen = false;
+            string pattern = NewActionUrlPattern?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(pattern)) return;
+
+            if (!TryValidateSitePattern(pattern, "許可するURL", out string urlError))
+            {
+                ActionValidationErrorMessage = urlError;
+                IsActionValidationErrorOpen = true;
+                return;
             }
 
             foreach (var existing in ActionUrlWhitelist)
@@ -733,6 +822,14 @@ namespace Caiqelle.ViewModels
         }
 
         [ObservableProperty]
+        public partial string NewActionSitePattern { get; set; } = string.Empty;
+
+        partial void OnNewActionSitePatternChanged(string value)
+        {
+            IsActionValidationErrorOpen = false;
+        }
+
+        [ObservableProperty]
         public partial bool IsActionValidationErrorOpen { get; set; }
 
         [ObservableProperty]
@@ -777,6 +874,7 @@ namespace Caiqelle.ViewModels
 
             string keywords = NewActionKeywords?.Trim() ?? string.Empty;
             string value = NewActionValue?.Trim() ?? string.Empty;
+            string sitePattern = NewActionSitePattern?.Trim() ?? string.Empty;
             if (string.IsNullOrEmpty(keywords) || string.IsNullOrEmpty(value))
             {
                 ActionValidationErrorMessage = "ラベルキーワードと入力値を両方入力してください。";
@@ -795,22 +893,33 @@ namespace Caiqelle.ViewModels
                 IsActionValidationErrorOpen = true;
                 return;
             }
-
-            // 既存項目との完全一致重複をチェック
-            foreach (var existing in ActionMappings)
+            if (!string.IsNullOrEmpty(sitePattern) && !TryValidateSitePattern(sitePattern, "対象サイトパターン", out string siteError))
             {
-                if (string.Equals(existing.Keywords?.Trim(), keywords, StringComparison.OrdinalIgnoreCase))
-                {
-                    ActionValidationErrorMessage = "同じラベルキーワードがすでに登録されています。";
-                    IsActionValidationErrorOpen = true;
-                    return;
-                }
+                ActionValidationErrorMessage = siteError;
+                IsActionValidationErrorOpen = true;
+                return;
+            }
+
+            if (ActionService.ParseNormalizedActionKeywords(keywords).Count == 0)
+            {
+                ActionValidationErrorMessage = "有効なラベルキーワードを入力してください。";
+                IsActionValidationErrorOpen = true;
+                return;
+            }
+
+            // 同一対象サイト内でのキーワード単位の重複をチェック（対象サイトが異なれば同一ラベルでも登録可能）
+            if (ActionService.TryFindDuplicateActionKeyword(ActionMappings, null, keywords, sitePattern, out string dupKeyword))
+            {
+                ActionValidationErrorMessage = $"同じ対象サイトにラベルキーワード「{dupKeyword}」がすでに登録されています。";
+                IsActionValidationErrorOpen = true;
+                return;
             }
 
             var mapping = new ActionFieldMapping
             {
                 Keywords = keywords,
-                PlainValue = value
+                PlainValue = value,
+                SitePattern = sitePattern
             };
 
             _settings.ActionMappings.Add(mapping);
@@ -819,6 +928,7 @@ namespace Caiqelle.ViewModels
 
             NewActionKeywords = string.Empty;
             NewActionValue = string.Empty;
+            NewActionSitePattern = string.Empty;
             _actionService?.ClearCompletedHistory();
         }
 
@@ -831,11 +941,12 @@ namespace Caiqelle.ViewModels
             ActionMappings.Remove(mapping);
         }
 
-        public bool TryUpdateActionMappingDirect(ActionFieldMapping target, string keywordsInput, string valueInput, out string errorMessage)
+        public bool TryUpdateActionMappingDirect(ActionFieldMapping target, string keywordsInput, string valueInput, string sitePatternInput, out string errorMessage)
         {
             errorMessage = string.Empty;
             string keywords = keywordsInput?.Trim() ?? string.Empty;
             string value = valueInput?.Trim() ?? string.Empty;
+            string sitePattern = sitePatternInput?.Trim() ?? string.Empty;
             if (string.IsNullOrEmpty(keywords) || string.IsNullOrEmpty(value))
             {
                 errorMessage = "ラベルキーワードと入力値を両方入力してください。";
@@ -851,19 +962,26 @@ namespace Caiqelle.ViewModels
                 errorMessage = $"入力値は{SettingsManager.MaxActionValueLength}文字以内で入力してください。";
                 return false;
             }
-
-            foreach (var existing in ActionMappings)
+            if (!string.IsNullOrEmpty(sitePattern) && !TryValidateSitePattern(sitePattern, "対象サイトパターン", out errorMessage))
             {
-                if (ReferenceEquals(existing, target)) continue;
-                if (string.Equals(existing.Keywords?.Trim(), keywords, StringComparison.OrdinalIgnoreCase))
-                {
-                    errorMessage = "同じラベルキーワードがすでに登録されています。";
-                    return false;
-                }
+                return false;
+            }
+
+            if (ActionService.ParseNormalizedActionKeywords(keywords).Count == 0)
+            {
+                errorMessage = "有効なラベルキーワードを入力してください。";
+                return false;
+            }
+
+            if (ActionService.TryFindDuplicateActionKeyword(ActionMappings, target, keywords, sitePattern, out string dupKeyword))
+            {
+                errorMessage = $"同じ対象サイトにラベルキーワード「{dupKeyword}」がすでに登録されています。";
+                return false;
             }
 
             target.Keywords = keywords;
             target.PlainValue = value;
+            target.SitePattern = sitePattern;
             int idx = ActionMappings.IndexOf(target);
             if (idx >= 0)
             {
@@ -934,6 +1052,7 @@ namespace Caiqelle.ViewModels
             var captureManager = GetCaptureManager?.Invoke();
             if (captureManager != null)
             {
+                captureManager.ClearPrefrozenSnapshot();
                 await captureManager.StartCaptureAsync(key);
             }
         }
@@ -978,15 +1097,23 @@ namespace Caiqelle.ViewModels
 
             if (_updateService != null)
             {
-                var (hasUpdate, message) = await _updateService.CheckAndDownloadManualAsync(progress =>
+                try
                 {
-                    _dispatcherQueue?.TryEnqueue(() => UpdateStatusText = progress);
-                });
+                    var (hasUpdate, message) = await _updateService.CheckAndDownloadManualAsync(progress =>
+                    {
+                        _dispatcherQueue?.TryEnqueue(() => UpdateStatusText = progress);
+                    });
 
-                UpdateStatusText = message;
-                if (hasUpdate)
+                    UpdateStatusText = message;
+                    if (hasUpdate)
+                    {
+                        IsRestartToUpdateVisible = true;
+                    }
+                }
+                catch (Exception ex)
                 {
-                    IsRestartToUpdateVisible = true;
+                    System.Diagnostics.Debug.WriteLine($"[MainViewModel] CheckUpdateAsync error: {ex.Message}");
+                    UpdateStatusText = "更新の確認中にエラーが発生しました。";
                 }
                 return;
             }
@@ -997,6 +1124,7 @@ namespace Caiqelle.ViewModels
         [RelayCommand]
         private void RestartToUpdate()
         {
+            (Microsoft.UI.Xaml.Application.Current as App)?.CleanupBeforeExit();
             if (_updateService?.HasPendingUpdate == true)
             {
                 _updateService.ApplyUpdateAndRestart();
@@ -1184,6 +1312,13 @@ namespace Caiqelle.ViewModels
         {
             if (_isInitializing) return;
             _settings.IsAutoCopyToClipboard = value;
+            _settings.SaveSettings();
+        }
+
+        partial void OnIsAutoSaveAfterCopyEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsAutoSaveAfterCopyEnabled = value;
             _settings.SaveSettings();
         }
 
@@ -1406,6 +1541,7 @@ namespace Caiqelle.ViewModels
         {
             _rewindService.StateChanged -= RewindService_StateChanged;
             _settings.MappingsChanged -= Settings_MappingsChanged;
+            _settings.AutoCopyChanged -= Settings_AutoCopyChanged;
             if (_updateService != null)
             {
                 _updateService.UpdateDownloaded -= UpdateService_UpdateDownloaded;

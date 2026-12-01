@@ -49,7 +49,11 @@ namespace Caiqelle
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
             var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowId);
-            appWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico"));
+            string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico");
+            if (System.IO.File.Exists(iconPath))
+            {
+                try { appWindow.SetIcon(iconPath); } catch { }
+            }
 
             if (appWindow.Presenter is OverlappedPresenter presenter)
             {
@@ -58,11 +62,12 @@ namespace Caiqelle
                 presenter.IsResizable = false;
                 presenter.SetBorderAndTitleBar(false, false);
             }
-            double dpiScale = Views.NativeMethods.GetDpiForWindow(hwnd) / 96.0;
+            Views.NativeMethods.GetCursorPos(out var cursorPos);
+            double dpiScale = Views.NativeMethods.GetDpiScaleForPoint(cursorPos.X, cursorPos.Y, hwnd);
             var displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(
                 windowId, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
-            int targetW = (int)Math.Round(560 * dpiScale);
-            int targetH = (int)Math.Round(580 * dpiScale);
+            int targetW = (int)Math.Round(720 * dpiScale);
+            int targetH = (int)Math.Round(640 * dpiScale);
             if (displayArea != null)
             {
                 targetW = Math.Min(targetW, (int)(displayArea.WorkArea.Width * 0.90));
@@ -189,6 +194,47 @@ namespace Caiqelle
             if (sender is FrameworkElement fe && fe.Tag is string pattern)
             {
                 ViewModel.RemoveActionUrlWhitelistCommand.Execute(pattern);
+            }
+        }
+
+        private async void PickAutoSaveFolderBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isModalDialogOpen) return;
+            _isModalDialogOpen = true;
+            try
+            {
+                if (sender is not FrameworkElement fe || fe.Tag is not string kind) return;
+                var picker = new Windows.Storage.Pickers.FolderPicker
+                {
+                    SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary
+                };
+                picker.FileTypeFilter.Add("*");
+
+                IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+                var folder = await picker.PickSingleFolderAsync();
+                if (folder != null)
+                {
+                    ViewModel.SetAutoSaveFolder(kind, folder.Path);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] PickAutoSaveFolder error: {ex.Message}");
+            }
+            finally
+            {
+                _isModalDialogOpen = false;
+                this.Activate();
+            }
+        }
+
+        private void ClearAutoSaveFolderBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is string kind)
+            {
+                ViewModel.SetAutoSaveFolder(kind, string.Empty);
             }
         }
 
@@ -562,6 +608,13 @@ namespace Caiqelle
                         MaxLength = SettingsManager.MaxActionValueLength,
                         PlaceholderText = "入力値"
                     };
+                    var siteBox = new TextBox
+                    {
+                        Header = "対象サイト（任意: 空欄で全サイト共通）",
+                        Text = mapping.SitePattern,
+                        MaxLength = 2048,
+                        PlaceholderText = "例: docs.google.com"
+                    };
                     var errorText = new TextBlock
                     {
                         Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
@@ -573,6 +626,7 @@ namespace Caiqelle
                     var panel = new StackPanel { Spacing = 12, MinWidth = 340 };
                     panel.Children.Add(keywordsBox);
                     panel.Children.Add(valueBox);
+                    panel.Children.Add(siteBox);
                     panel.Children.Add(errorText);
 
                     var dialog = new ContentDialog
@@ -588,7 +642,7 @@ namespace Caiqelle
 
                     dialog.PrimaryButtonClick += (_, args) =>
                     {
-                        if (!ViewModel.TryUpdateActionMappingDirect(mapping, keywordsBox.Text, valueBox.Text, out string err))
+                        if (!ViewModel.TryUpdateActionMappingDirect(mapping, keywordsBox.Text, valueBox.Text, siteBox.Text, out string err))
                         {
                             errorText.Text = err;
                             errorText.Visibility = Visibility.Visible;
@@ -600,7 +654,7 @@ namespace Caiqelle
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"[MainWindow] EditFolderMapping error: {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"[MainWindow] EditActionMapping error: {ex.Message}");
                 }
                 finally
                 {

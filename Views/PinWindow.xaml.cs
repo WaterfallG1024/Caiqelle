@@ -130,8 +130,11 @@ namespace Caiqelle.Views
             {
                 if (_imageBytes != null && _imageBytes.Length > 0)
                 {
-                    var folderWindow = new FolderSelectionWindow((App)Application.Current);
-                    await folderWindow.ShowAsync(_imageBytes);
+                    var app = (App)Application.Current;
+                    if (app.CaptureManager != null)
+                    {
+                        await app.CaptureManager.ShowFolderSelectionAsync(_imageBytes);
+                    }
                 }
             }
             catch (Exception ex)

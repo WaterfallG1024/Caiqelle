@@ -56,11 +56,14 @@ namespace Caiqelle.Services
             if (string.IsNullOrEmpty(plainText)) return string.Empty;
 
             byte[] plainBytes = Encoding.UTF8.GetBytes(plainText);
-            IntPtr inputPtr = Marshal.AllocHGlobal(plainBytes.Length);
-            IntPtr entropyPtr = Marshal.AllocHGlobal(AppEntropy.Length);
-            IntPtr entropyBlobPtr = Marshal.AllocHGlobal(Marshal.SizeOf<DATA_BLOB>());
+            IntPtr inputPtr = IntPtr.Zero;
+            IntPtr entropyPtr = IntPtr.Zero;
+            IntPtr entropyBlobPtr = IntPtr.Zero;
             try
             {
+                inputPtr = Marshal.AllocHGlobal(plainBytes.Length);
+                entropyPtr = Marshal.AllocHGlobal(AppEntropy.Length);
+                entropyBlobPtr = Marshal.AllocHGlobal(Marshal.SizeOf<DATA_BLOB>());
                 Marshal.Copy(plainBytes, 0, inputPtr, plainBytes.Length);
                 Marshal.Copy(AppEntropy, 0, entropyPtr, AppEntropy.Length);
                 var entropyBlob = new DATA_BLOB { cbData = AppEntropy.Length, pbData = entropyPtr };
@@ -86,9 +89,13 @@ namespace Caiqelle.Services
             finally
             {
                 Array.Clear(plainBytes, 0, plainBytes.Length);
-                Marshal.FreeHGlobal(inputPtr);
-                Marshal.FreeHGlobal(entropyPtr);
-                Marshal.FreeHGlobal(entropyBlobPtr);
+                if (inputPtr != IntPtr.Zero)
+                {
+                    ZeroUnmanagedMemory(inputPtr, plainBytes.Length);
+                    Marshal.FreeHGlobal(inputPtr);
+                }
+                if (entropyPtr != IntPtr.Zero) Marshal.FreeHGlobal(entropyPtr);
+                if (entropyBlobPtr != IntPtr.Zero) Marshal.FreeHGlobal(entropyBlobPtr);
             }
         }
 
@@ -150,7 +157,11 @@ namespace Caiqelle.Services
                     }
                     finally
                     {
-                        if (outBlob.pbData != IntPtr.Zero) LocalFree(outBlob.pbData);
+                        if (outBlob.pbData != IntPtr.Zero)
+                        {
+                            ZeroUnmanagedMemory(outBlob.pbData, outBlob.cbData);
+                            LocalFree(outBlob.pbData);
+                        }
                     }
                 }
                 finally
@@ -164,6 +175,12 @@ namespace Caiqelle.Services
             {
                 return string.Empty;
             }
+        }
+
+        private static unsafe void ZeroUnmanagedMemory(IntPtr ptr, int length)
+        {
+            if (ptr == IntPtr.Zero || length <= 0) return;
+            new Span<byte>(ptr.ToPointer(), length).Clear();
         }
 
         /// <summary>

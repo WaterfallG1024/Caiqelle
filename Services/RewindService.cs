@@ -11,6 +11,8 @@ namespace Caiqelle.Services
         public byte[]?[]? Tiles { get; set; }
         public int Width { get; set; }
         public int Height { get; set; }
+        public System.Drawing.Rectangle VirtualBounds { get; set; }
+        public System.Drawing.Rectangle[] MonitorRects { get; set; } = Array.Empty<System.Drawing.Rectangle>();
         public bool IsTiled => Tiles != null;
         public DateTime Timestamp { get; set; }
     }
@@ -32,6 +34,8 @@ namespace Caiqelle.Services
         private int _prevWidth;
         private int _prevHeight;
         private byte[]?[]? _prevTiles;
+        private int _diffSessionId = 0;
+        private Microsoft.UI.Dispatching.DispatcherQueue? _uiDispatcher;
 
         public event EventHandler? StateChanged;
         public bool IsRunning => _isRunning;
@@ -46,6 +50,7 @@ namespace Caiqelle.Services
 
         public void Pause()
         {
+            CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
                 _isPaused = true;
@@ -55,6 +60,7 @@ namespace Caiqelle.Services
 
         public void Resume()
         {
+            CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
                 _isPaused = false;
@@ -69,6 +75,7 @@ namespace Caiqelle.Services
 
         public void Start(bool clearBuffer = true)
         {
+            CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
                 if (_isRunning) return;
@@ -93,6 +100,7 @@ namespace Caiqelle.Services
 
         public void Stop()
         {
+            CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
                 if (!_isRunning) return;
@@ -109,12 +117,38 @@ namespace Caiqelle.Services
             NotifyStateChangedOnUi();
         }
 
+        private void CaptureUiDispatcherIfAvailable()
+        {
+            if (_uiDispatcher != null) return;
+            var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            if (dq != null)
+            {
+                _uiDispatcher = dq;
+            }
+        }
+
         private void NotifyStateChangedOnUi()
         {
-            var dq = Microsoft.UI.Xaml.Application.Current?.Resources?.DispatcherQueue;
-            if (dq != null && !dq.HasThreadAccess)
+            var dq = _uiDispatcher;
+            if (dq == null)
             {
-                dq.TryEnqueue(() => StateChanged?.Invoke(this, EventArgs.Empty));
+                dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+                if (dq != null)
+                {
+                    _uiDispatcher = dq;
+                }
+            }
+
+            if (dq != null)
+            {
+                if (!dq.HasThreadAccess)
+                {
+                    dq.TryEnqueue(() => StateChanged?.Invoke(this, EventArgs.Empty));
+                }
+                else
+                {
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                }
             }
             else
             {
@@ -130,6 +164,7 @@ namespace Caiqelle.Services
 
         private void ClearDiffCache()
         {
+            _diffSessionId++;
             _prevRawPixels = null;
             _prevTiles = null;
             _prevWidth = 0;
@@ -137,15 +172,24 @@ namespace Caiqelle.Services
         }
 
         /// <summary>
-        /// フレームから1枚の画像データ（JPEGバイト列）を取得・合成する
+        /// フレームから1枚の画像データ（JPEGバイト列）を取得・合成する（monitorIndex >= 0 の場合は該当モニター領域のみ切り出す）
         /// </summary>
-        public byte[] GetFrameImageBytes(RewindFrame frame)
+        public byte[] GetFrameImageBytes(RewindFrame frame, int monitorIndex = -1)
         {
-            if (frame.IsTiled && frame.Tiles != null)
+            byte[] fullBytes = (frame.IsTiled && frame.Tiles != null)
+                ? _screenshotService.ComposeTilesToJpegBytes(frame.Tiles, frame.Width, frame.Height)
+                : frame.JpegBytes;
+
+            if (monitorIndex >= 0 &&
+                frame.MonitorRects != null &&
+                monitorIndex < frame.MonitorRects.Length &&
+                frame.MonitorRects.Length > 1 &&
+                fullBytes.Length > 0)
             {
-                return _screenshotService.ComposeTilesToJpegBytes(frame.Tiles, frame.Width, frame.Height);
+                return _screenshotService.CropJpegBytes(fullBytes, frame.VirtualBounds, frame.MonitorRects[monitorIndex]);
             }
-            return frame.JpegBytes;
+
+            return fullBytes;
         }
 
         /// <summary>
@@ -201,29 +245,61 @@ namespace Caiqelle.Services
                 if (targetHeight > bounds.Height) targetHeight = bounds.Height;
 
                 RewindFrame? frame = null;
+                var monitorRects = _screenshotService.GetMonitorBoundsRelativeToVirtualScreen(bounds);
 
                 if (_settingsManager.IsRewindTileCompressionEnabled)
                 {
+                    byte[]? prevRawPixels;
+                    int prevWidth;
+                    int prevHeight;
+                    byte[]?[]? prevTiles;
+                    int sessionId;
+                    lock (_syncLock)
+                    {
+                        sessionId = _diffSessionId;
+                        prevRawPixels = _prevRawPixels;
+                        prevWidth = _prevWidth;
+                        prevHeight = _prevHeight;
+                        prevTiles = _prevTiles;
+                    }
+
                     var tiles = _screenshotService.CaptureTiledDiffJpegBytes(
                         bounds,
                         targetHeight,
                         quality,
-                        ref _prevRawPixels,
-                        ref _prevWidth,
-                        ref _prevHeight,
-                        _prevTiles,
+                        ref prevRawPixels,
+                        ref prevWidth,
+                        ref prevHeight,
+                        prevTiles,
                         out int outW,
                         out int outH,
                         out int changedCount);
 
-                    if (tiles.Length == ScreenshotService.RewindTileCount && _isRunning && !_isPaused)
+                    bool committed = false;
+                    lock (_syncLock)
                     {
-                        _prevTiles = tiles;
+                        if (tiles.Length == ScreenshotService.RewindTileCount &&
+                            _isRunning &&
+                            !_isPaused &&
+                            sessionId == _diffSessionId)
+                        {
+                            _prevRawPixels = prevRawPixels;
+                            _prevWidth = prevWidth;
+                            _prevHeight = prevHeight;
+                            _prevTiles = tiles;
+                            committed = true;
+                        }
+                    }
+
+                    if (committed)
+                    {
                         frame = new RewindFrame
                         {
                             Tiles = tiles,
                             Width = outW,
                             Height = outH,
+                            VirtualBounds = bounds,
+                            MonitorRects = monitorRects,
                             Timestamp = DateTime.Now
                         };
                         System.Diagnostics.Debug.WriteLine($"[RewindService] Tiled frame captured. Changed={changedCount}/16");
@@ -231,12 +307,24 @@ namespace Caiqelle.Services
                 }
                 else
                 {
+                    int sessionId;
+                    lock (_syncLock)
+                    {
+                        sessionId = _diffSessionId;
+                    }
                     byte[] bytes = _screenshotService.CaptureRegionToJpegBytes(bounds, targetHeight, quality);
-                    if (bytes != null && bytes.Length > 0 && _isRunning && !_isPaused)
+                    bool stillSameSession;
+                    lock (_syncLock)
+                    {
+                        stillSameSession = sessionId == _diffSessionId;
+                    }
+                    if (bytes != null && bytes.Length > 0 && _isRunning && !_isPaused && stillSameSession)
                     {
                         frame = new RewindFrame
                         {
                             JpegBytes = bytes,
+                            VirtualBounds = bounds,
+                            MonitorRects = monitorRects,
                             Timestamp = DateTime.Now
                         };
                     }

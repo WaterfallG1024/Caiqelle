@@ -13,6 +13,7 @@ namespace Caiqelle.ViewModels
     /// </summary>
     public enum EditorTool
     {
+        Move,
         Pen,
         Line,
         DashedLine,
@@ -33,8 +34,13 @@ namespace Caiqelle.ViewModels
         public Action? RequestClear { get; set; }
         public Func<Task>? RequestCopyAsync { get; set; }
         public Func<Task>? RequestSaveAsync { get; set; }
+        public Action? RequestBackToRewind { get; set; }
 
         [ObservableProperty]
+        public partial bool CanBackToRewind { get; set; }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsMoveSelected))]
         [NotifyPropertyChangedFor(nameof(IsPenSelected))]
         [NotifyPropertyChangedFor(nameof(IsLineSelected))]
         [NotifyPropertyChangedFor(nameof(IsDashedLineSelected))]
@@ -49,6 +55,7 @@ namespace Caiqelle.ViewModels
 
         private EditorTool _lastShapeTool = EditorTool.Rect;
 
+        public bool IsMoveSelected => CurrentTool == EditorTool.Move;
         public bool IsPenSelected => CurrentTool == EditorTool.Pen;
         public bool IsLineSelected => CurrentTool == EditorTool.Line;
         public bool IsDashedLineSelected => CurrentTool == EditorTool.DashedLine;
@@ -116,5 +123,8 @@ namespace Caiqelle.ViewModels
 
         [RelayCommand]
         private Task SaveAsync() => RequestSaveAsync?.Invoke() ?? Task.CompletedTask;
+
+        [RelayCommand]
+        private void BackToRewind() => RequestBackToRewind?.Invoke();
     }
 }

@@ -25,9 +25,9 @@
         </Grid.RowDefinitions>
 
         <!-- Custom Fluent Title Bar -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0" Height="36" Background="Transparent" Padding="16,0">
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Height="40" Background="Transparent" Padding="20,0,12,0">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE722;" FontSize="14" Foreground="{StaticResource FluentPrimaryBrush}" VerticalAlignment="Center" />
+                <Image Source="ms-appx:///Assets/Square44x44Logo.scale-200.png" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" />
                 <TextBlock Text="Caiqelle" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
             </StackPanel>
         </Grid>
@@ -70,7 +70,7 @@
             </NavigationView.MenuItems>
 
             <ScrollViewer x:Name="ContentScrollViewer" VerticalScrollBarVisibility="Auto">
-                <Grid Margin="16,8,16,16">
+                <Grid Margin="24,14,24,24">
                     <!-- Home Tab (3-Group Fluent Layout) -->
                     <Grid x:Name="HomeTab" Visibility="{x:Bind ViewModel.IsHomeTabVisible, Mode=OneWay}">
                         <StackPanel Spacing="14">
@@ -116,7 +116,7 @@
 
                             <!-- Group 1: キャプチャ (2x2 Grid) -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="キャプチャ" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
+                                <TextBlock Text="キャプチャ" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="6">
                                     <Grid>
                                         <Grid.RowDefinitions>
@@ -181,7 +181,7 @@
 
                             <!-- Group 2: ピン・リワインド (3 Columns) -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="ピン・リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
+                                <TextBlock Text="ピン・リワインド" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="6">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -231,7 +231,7 @@
 
                             <!-- Group 3: Sticky Text (2 Columns) -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Sticky Text" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
+                                <TextBlock Text="Sticky Text" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="6">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -494,13 +494,12 @@
                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
                                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                             <TextBlock Text="省メモリ差分録画 (16分割)" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                            <Border Background="{StaticResource FluentPrimaryContainerGlassBrush}"
-                                                    BorderBrush="{StaticResource FluentPrimaryBrush}"
-                                                    BorderThickness="1"
+                                            <Border Background="{StaticResource FluentPrimaryBrush}"
+                                                    BorderThickness="0"
                                                     CornerRadius="4"
-                                                    Padding="6,1"
+                                                    Padding="7,2"
                                                     VerticalAlignment="Center">
-                                                <TextBlock Text="Beta" FontSize="11" FontWeight="Bold" Foreground="{StaticResource FluentPrimaryBrush}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Preview" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource FluentOnPrimaryBrush}" VerticalAlignment="Center"/>
                                             </Border>
                                         </StackPanel>
                                         <TextBlock Text="画面を16分割し、変化した部分のみ記録します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
@@ -555,14 +554,13 @@
 
                             <StackPanel Spacing="6">
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="フォーム自動認識 (Action)" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                                    <Border Background="{StaticResource FluentPrimaryContainerGlassBrush}"
-                                            BorderBrush="{StaticResource FluentPrimaryBrush}"
-                                            BorderThickness="1"
+                                    <TextBlock Text="フォーム自動認識 (Action)" Style="{StaticResource FluentSectionHeaderStyle}" VerticalAlignment="Center"/>
+                                    <Border Background="{StaticResource FluentPrimaryBrush}"
+                                            BorderThickness="0"
                                             CornerRadius="4"
-                                            Padding="6,1"
+                                            Padding="7,2"
                                             VerticalAlignment="Center">
-                                        <TextBlock Text="Beta" FontSize="11" FontWeight="Bold" Foreground="{StaticResource FluentPrimaryBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Preview" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource FluentOnPrimaryBrush}" VerticalAlignment="Center"/>
                                     </Border>
                                 </StackPanel>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
@@ -607,7 +605,7 @@
                             </StackPanel>
 
                             <StackPanel Spacing="6">
-                                <TextBlock Text="URL ホワイトリスト設定" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
+                                <TextBlock Text="URL ホワイトリスト設定" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
                                     <StackPanel Spacing="10">
                                         <Grid>
@@ -677,7 +675,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="自動入力する項目の登録" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="0" Text="自動入力する項目の登録" Style="{StaticResource FluentSectionHeaderStyle}" VerticalAlignment="Center" />
                                     <Border Grid.Column="1"
                                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                             CornerRadius="6"
@@ -695,32 +693,46 @@
                                                  IsOpen="{x:Bind ViewModel.IsActionValidationErrorOpen, Mode=TwoWay}"
                                                  Message="{x:Bind ViewModel.ActionValidationErrorMessage, Mode=OneWay}"
                                                  Severity="Warning" />
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBox Grid.Column="0"
-                                                     PlaceholderText="ラベル (例: 名前,氏名,お名前)"
-                                                     ToolTipService.ToolTip="半角カンマ(,)または全角カンマ(，)区切りで1つの入力値に複数キーワードを設定できます（最大200文字）"
-                                                     MaxLength="200"
-                                                     IsEnabled="{x:Bind ViewModel.CanAddActionMapping, Mode=OneWay}"
-                                                     Text="{x:Bind ViewModel.NewActionKeywords, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                     KeyDown="ActionInput_KeyDown" />
-                                            <TextBox Grid.Column="1"
-                                                     PlaceholderText="入力値"
-                                                     ToolTipService.ToolTip="最大300文字まで登録できます"
-                                                     MaxLength="300"
-                                                     IsEnabled="{x:Bind ViewModel.CanAddActionMapping, Mode=OneWay}"
-                                                     Text="{x:Bind ViewModel.NewActionValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                     KeyDown="ActionInput_KeyDown" />
-                                            <Button Grid.Column="2"
-                                                    Content="追加"
-                                                    Style="{StaticResource FluentFilledPrimaryButtonStyle}"
-                                                    IsEnabled="{x:Bind ViewModel.CanAddActionMapping, Mode=OneWay}"
-                                                    Command="{x:Bind ViewModel.AddActionMappingCommand}" />
-                                        </Grid>
+                                        <StackPanel Spacing="8">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0"
+                                                         PlaceholderText="ラベル (例: 名前,氏名)"
+                                                         ToolTipService.ToolTip="半角カンマ(,)または全角カンマ(，)区切りで1つの入力値に複数キーワードを設定できます（最大200文字）"
+                                                         MaxLength="200"
+                                                         IsEnabled="{x:Bind ViewModel.CanAddActionMapping, Mode=OneWay}"
+                                                         Text="{x:Bind ViewModel.NewActionKeywords, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         KeyDown="ActionInput_KeyDown" />
+                                                <TextBox Grid.Column="1"
+                                                         PlaceholderText="入力値"
+                                                         ToolTipService.ToolTip="最大300文字まで登録できます"
+                                                         MaxLength="300"
+                                                         IsEnabled="{x:Bind ViewModel.CanAddActionMapping, Mode=OneWay}"
+                                                         Text="{x:Bind ViewModel.NewActionValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         KeyDown="ActionInput_KeyDown" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0"
+                                                         PlaceholderText="対象サイト (任意: 空欄で全サイト共通)"
+                                                         ToolTipService.ToolTip="指定したURL/ドメイン上でのみ有効になり、全サイト共通項目より優先されます"
+                                                         MaxLength="2048"
+                                                         IsEnabled="{x:Bind ViewModel.CanAddActionMapping, Mode=OneWay}"
+                                                         Text="{x:Bind ViewModel.NewActionSitePattern, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         KeyDown="ActionInput_KeyDown" />
+                                                <Button Grid.Column="1"
+                                                        Content="追加"
+                                                        Style="{StaticResource FluentFilledPrimaryButtonStyle}"
+                                                        IsEnabled="{x:Bind ViewModel.CanAddActionMapping, Mode=OneWay}"
+                                                        Command="{x:Bind ViewModel.AddActionMappingCommand}" />
+                                            </Grid>
+                                        </StackPanel>
                                         <TextBlock Text="登録上限（50件）に達しています。新しく追加するには不要な項目を削除してください。"
                                                    Visibility="{x:Bind ViewModel.IsActionLimitReached, Mode=OneWay}"
                                                    FontSize="12"
@@ -742,10 +754,14 @@
                                                                 <ColumnDefinition Width="Auto" />
                                                                 <ColumnDefinition Width="Auto" />
                                                                 <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="Auto" />
                                                             </Grid.ColumnDefinitions>
                                                             <TextBlock Grid.Column="0" Text="{x:Bind Keywords}" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Grid.Column="1" Text="{x:Bind MaskedValue}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="12,0" />
-                                                            <Button Grid.Column="2"
+                                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                                <TextBlock Text="{x:Bind SiteDisplayText}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" MaxWidth="140" TextTrimming="CharacterEllipsis" />
+                                                            </Border>
+                                                            <TextBlock Grid.Column="2" Text="{x:Bind MaskedValue}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="12,0" />
+                                                            <Button Grid.Column="3"
                                                                     Style="{StaticResource FluentIconButtonStyle}"
                                                                     Width="28" Height="28"
                                                                     Margin="0,0,2,0"
@@ -754,7 +770,7 @@
                                                                     ToolTipService.ToolTip="編集">
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE70F;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                             </Button>
-                                                            <Button Grid.Column="3"
+                                                            <Button Grid.Column="4"
                                                                     Style="{StaticResource FluentIconButtonStyle}"
                                                                     Width="28" Height="28"
                                                                     Tag="{x:Bind}"
@@ -791,7 +807,7 @@
                         <StackPanel Spacing="14">
                             <!-- 外観 -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="外観" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
+                                <TextBlock Text="外観" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">
@@ -831,7 +847,7 @@
 
                             <!-- キャプチャ・保存 -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="キャプチャ・保存" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
+                                <TextBlock Text="キャプチャ・保存" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">
@@ -873,6 +889,58 @@
                                             <ToggleSwitch Grid.Column="1" x:Name="AutoCopyToClipboardSwitch" IsOn="{x:Bind ViewModel.IsAutoCopyToClipboard, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
                                         </Grid>
                                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
+                                        <StackPanel Padding="16,12" Spacing="10">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                    <TextBlock Text="自動コピー後に指定フォルダへ自動保存" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="自動クリップボードコピーが ON のとき、種別ごとに設定したフォルダへ自動で画像保存します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoSaveAfterCopyEnabled, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.IsAutoCopyToClipboard, Mode=OneWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
+                                            </Grid>
+                                            <StackPanel Spacing="8">
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="84"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="範囲選択" FontSize="13" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.AutoSaveRegionFolderDisplay, Mode=OneWay}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="{x:Bind ViewModel.AutoSaveRegionFolderDisplay, Mode=OneWay}"/>
+                                                    <Button Grid.Column="2" Content="選択 / 変更" Style="{StaticResource FluentPillTonalButtonStyle}" Tag="Region" Click="PickAutoSaveFolderBtn_Click" IsEnabled="{x:Bind ViewModel.CanConfigureAutoSaveFolders, Mode=OneWay}"/>
+                                                    <Button Grid.Column="3" Content="解除" Style="{StaticResource FluentPillTonalButtonStyle}" Tag="Region" Click="ClearAutoSaveFolderBtn_Click" IsEnabled="{x:Bind ViewModel.CanConfigureAutoSaveFolders, Mode=OneWay}"/>
+                                                </Grid>
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="84"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="ウィンドウ" FontSize="13" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.AutoSaveWindowFolderDisplay, Mode=OneWay}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="{x:Bind ViewModel.AutoSaveWindowFolderDisplay, Mode=OneWay}"/>
+                                                    <Button Grid.Column="2" Content="選択 / 変更" Style="{StaticResource FluentPillTonalButtonStyle}" Tag="Window" Click="PickAutoSaveFolderBtn_Click" IsEnabled="{x:Bind ViewModel.CanConfigureAutoSaveFolders, Mode=OneWay}"/>
+                                                    <Button Grid.Column="3" Content="解除" Style="{StaticResource FluentPillTonalButtonStyle}" Tag="Window" Click="ClearAutoSaveFolderBtn_Click" IsEnabled="{x:Bind ViewModel.CanConfigureAutoSaveFolders, Mode=OneWay}"/>
+                                                </Grid>
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="84"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="全画面" FontSize="13" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.AutoSaveFullscreenFolderDisplay, Mode=OneWay}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="{x:Bind ViewModel.AutoSaveFullscreenFolderDisplay, Mode=OneWay}"/>
+                                                    <Button Grid.Column="2" Content="選択 / 変更" Style="{StaticResource FluentPillTonalButtonStyle}" Tag="Fullscreen" Click="PickAutoSaveFolderBtn_Click" IsEnabled="{x:Bind ViewModel.CanConfigureAutoSaveFolders, Mode=OneWay}"/>
+                                                    <Button Grid.Column="3" Content="解除" Style="{StaticResource FluentPillTonalButtonStyle}" Tag="Fullscreen" Click="ClearAutoSaveFolderBtn_Click" IsEnabled="{x:Bind ViewModel.CanConfigureAutoSaveFolders, Mode=OneWay}"/>
+                                                </Grid>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
                                         <Grid Padding="16,12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
@@ -890,7 +958,7 @@
 
                             <!-- Sticky Text -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Sticky Text" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
+                                <TextBlock Text="Sticky Text" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">
@@ -934,7 +1002,7 @@
 
                             <!-- ショートカット -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="ショートカット" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
+                                <TextBlock Text="ショートカット" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">
@@ -987,8 +1055,8 @@
                                             <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
                                                 <TextBlock Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                                             </Border>
-                                            <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAutoCopyShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsAutoCopyToClipboard, Mode=OneWay}" VerticalAlignment="Center"/>
-                                            <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetAutoCopyToggleShortcutCommand}" IsEnabled="{x:Bind ViewModel.IsAutoCopyToClipboard, Mode=OneWay}" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAutoCopyShortcutBtn_Click" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetAutoCopyToggleShortcutCommand}" VerticalAlignment="Center"/>
                                         </Grid>
                                     </StackPanel>
                                 </Border>
@@ -996,7 +1064,7 @@
 
                             <!-- システム・アプリ情報 -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="システム・アプリ情報" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
+                                <TextBlock Text="システム・アプリ情報" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
                                         <Grid Padding="16,12">

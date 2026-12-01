@@ -12,10 +12,38 @@ using System.Runtime.InteropServices.WindowsRuntime;
 
 namespace Caiqelle.Services
 {
-    public class ScreenshotService
+    public class ScreenshotService : IDisposable
     {
         [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int nIndex);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+        private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
+        }
 
         [DllImport("gdi32.dll")]
         private static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight, IntPtr hdcSrc, int nXSrc, int nYSrc, uint dwRop);
@@ -81,6 +109,7 @@ namespace Caiqelle.Services
         private SoftwareBitmap? _fullScreenReusableBitmap;
         private readonly object _fullScreenLock = new();
         private readonly System.Threading.SemaphoreSlim _fullScreenSemaphore = new(1, 1);
+        private int _disposedState = 0;
 
         public Rectangle GetVirtualScreenBounds()
         {
@@ -92,14 +121,144 @@ namespace Caiqelle.Services
             );
         }
 
-        public async Task<SoftwareBitmapSource?> CaptureFullScreenAsync()
+        /// <summary>
+        /// 各モニターの仮想スクリーン基準での相対矩形一覧を取得する
+        /// </summary>
+        public Rectangle[] GetMonitorBoundsRelativeToVirtualScreen(Rectangle virtualBounds)
         {
+            var list = new List<Rectangle>();
+            try
+            {
+                EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr _, ref RECT _, IntPtr _) =>
+                {
+                    var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                    if (GetMonitorInfo(hMon, ref mi))
+                    {
+                        int x = mi.rcMonitor.Left - virtualBounds.X;
+                        int y = mi.rcMonitor.Top - virtualBounds.Y;
+                        int w = mi.rcMonitor.Right - mi.rcMonitor.Left;
+                        int h = mi.rcMonitor.Bottom - mi.rcMonitor.Top;
+                        if (w > 0 && h > 0)
+                        {
+                            list.Add(new Rectangle(x, y, w, h));
+                        }
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+
+            return list
+                .OrderBy(r => r.X)
+                .ThenBy(r => r.Y)
+                .ToArray();
+        }
+
+        /// <summary>
+        /// 仮想スクリーン全体のJPEG画像から、指定したモニター領域を切り出してJPEGバイト列を返す
+        /// </summary>
+        public byte[] CropJpegBytes(byte[] fullJpegBytes, Rectangle virtualBounds, Rectangle monitorRelativeBounds, long quality = 90L)
+        {
+            if (fullJpegBytes == null || fullJpegBytes.Length == 0 || virtualBounds.Width <= 0 || virtualBounds.Height <= 0)
+                return fullJpegBytes ?? Array.Empty<byte>();
+
+            try
+            {
+                using var ms = new MemoryStream(fullJpegBytes);
+                using var srcBmp = new Bitmap(ms);
+
+                double scaleX = (double)srcBmp.Width / virtualBounds.Width;
+                double scaleY = (double)srcBmp.Height / virtualBounds.Height;
+
+                int x = Math.Clamp((int)Math.Round(monitorRelativeBounds.X * scaleX), 0, Math.Max(0, srcBmp.Width - 1));
+                int y = Math.Clamp((int)Math.Round(monitorRelativeBounds.Y * scaleY), 0, Math.Max(0, srcBmp.Height - 1));
+                int w = Math.Clamp((int)Math.Round(monitorRelativeBounds.Width * scaleX), 1, srcBmp.Width - x);
+                int h = Math.Clamp((int)Math.Round(monitorRelativeBounds.Height * scaleY), 1, srcBmp.Height - y);
+
+                using var cropped = srcBmp.Clone(new Rectangle(x, y, w, h), PixelFormat.Format32bppArgb);
+                return SaveJpeg(cropped, Math.Clamp(quality, 1L, 100L));
+            }
+            catch
+            {
+                return fullJpegBytes;
+            }
+        }
+
+        /// <summary>
+        /// 仮想スクリーン全体を BitBlt で再利用バッファへ取り込む（GPU 転送を行わないためクイックアクセス表示前の待ち時間を最小化できる）
+        /// </summary>
+        public async Task<Rectangle?> CaptureFullScreenToBufferAsync()
+        {
+            if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
             var bounds = GetVirtualScreenBounds();
             if (bounds.Width <= 0 || bounds.Height <= 0) return null;
 
             await _fullScreenSemaphore.WaitAsync();
             try
             {
+                if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
+                var softwareBitmap = await Task.Run(() =>
+                {
+                    lock (_fullScreenLock)
+                    {
+                        if (_fullScreenReusableBitmap != null &&
+                            (_fullScreenReusableBitmap.PixelWidth != bounds.Width || _fullScreenReusableBitmap.PixelHeight != bounds.Height))
+                        {
+                            _fullScreenReusableBitmap.Dispose();
+                            _fullScreenReusableBitmap = null;
+                        }
+                        _fullScreenReusableBitmap = CaptureBoundsToSoftwareBitmap(bounds, _fullScreenReusableBitmap);
+                        return _fullScreenReusableBitmap;
+                    }
+                });
+                return softwareBitmap != null ? bounds : null;
+            }
+            finally
+            {
+                _fullScreenSemaphore.Release();
+                TryDisposeFullScreenReusableBitmapIfDisposed();
+            }
+        }
+
+        /// <summary>
+        /// 直前に CaptureFullScreenToBufferAsync で取り込んだバッファから SoftwareBitmapSource を生成する
+        /// </summary>
+        public async Task<SoftwareBitmapSource?> CreateSourceFromReusableFullScreenAsync()
+        {
+            if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
+
+            await _fullScreenSemaphore.WaitAsync();
+            try
+            {
+                if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
+                SoftwareBitmap? softwareBitmap;
+                lock (_fullScreenLock)
+                {
+                    softwareBitmap = _fullScreenReusableBitmap;
+                }
+                if (softwareBitmap == null) return null;
+
+                var source = new SoftwareBitmapSource();
+                await source.SetBitmapAsync(softwareBitmap);
+                return source;
+            }
+            finally
+            {
+                _fullScreenSemaphore.Release();
+                TryDisposeFullScreenReusableBitmapIfDisposed();
+            }
+        }
+
+        public async Task<SoftwareBitmapSource?> CaptureFullScreenAsync()
+        {
+            if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
+            var bounds = GetVirtualScreenBounds();
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+
+            await _fullScreenSemaphore.WaitAsync();
+            try
+            {
+                if (System.Threading.Volatile.Read(ref _disposedState) != 0) return null;
                 // BitBlt と SoftwareBitmap への直接転送をバックグラウンドスレッドで実行し、同解像度ならバッファを再利用
                 var softwareBitmap = await Task.Run(() =>
                 {
@@ -124,7 +283,99 @@ namespace Caiqelle.Services
             finally
             {
                 _fullScreenSemaphore.Release();
+                TryDisposeFullScreenReusableBitmapIfDisposed();
             }
+        }
+
+        /// <summary>
+        /// 直前に CaptureFullScreenAsync で取得したフリーズ済み全画面バッファから指定領域を切り出し、PNG/JPEG バイト列へエンコードする
+        /// （オーバーレイ閉鎖後の再 BitBlt による動画フレームズレ・残像・Alpha 欠落を防止）
+        /// </summary>
+        public async Task<byte[]> CropReusableFullScreenToBytesAsync(Rectangle relativeRegion)
+        {
+            if (System.Threading.Volatile.Read(ref _disposedState) != 0) return Array.Empty<byte>();
+            if (relativeRegion.Width <= 0 || relativeRegion.Height <= 0) return Array.Empty<byte>();
+
+            var settings = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SettingsManager>(((App)Microsoft.UI.Xaml.Application.Current).Services);
+            string format = settings.ImageFormat;
+            int jpegQuality = settings.JpegQuality;
+
+            await _fullScreenSemaphore.WaitAsync();
+            try
+            {
+                if (System.Threading.Volatile.Read(ref _disposedState) != 0) return Array.Empty<byte>();
+
+                return await Task.Run(() =>
+                {
+                    lock (_fullScreenLock)
+                    {
+                        if (_fullScreenReusableBitmap == null) return Array.Empty<byte>();
+
+                        int fullW = _fullScreenReusableBitmap.PixelWidth;
+                        int fullH = _fullScreenReusableBitmap.PixelHeight;
+                        if (fullW <= 0 || fullH <= 0) return Array.Empty<byte>();
+
+                        int x = Math.Clamp(relativeRegion.X, 0, fullW - 1);
+                        int y = Math.Clamp(relativeRegion.Y, 0, fullH - 1);
+                        int w = Math.Clamp(relativeRegion.Width, 1, fullW - x);
+                        int h = Math.Clamp(relativeRegion.Height, 1, fullH - y);
+
+                        return CropSoftwareBitmapToBytes(_fullScreenReusableBitmap, new Rectangle(x, y, w, h), format, jpegQuality);
+                    }
+                });
+            }
+            finally
+            {
+                _fullScreenSemaphore.Release();
+                TryDisposeFullScreenReusableBitmapIfDisposed();
+            }
+        }
+
+        private unsafe byte[] CropSoftwareBitmapToBytes(SoftwareBitmap source, Rectangle region, string format, int jpegQuality)
+        {
+            using var bitmap = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppRgb);
+            var dstRect = new Rectangle(0, 0, region.Width, region.Height);
+            var dstData = bitmap.LockBits(dstRect, ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                using var buffer = source.LockBuffer(BitmapBufferAccessMode.Read);
+                using var reference = buffer.CreateReference();
+                var byteAccess = WinRT.CastExtensions.As<IMemoryBufferByteAccess>(reference);
+                byteAccess.GetBuffer(out byte* srcPtr, out uint capacity);
+
+                var plane = buffer.GetPlaneDescription(0);
+                int copyBytes = region.Width * 4;
+                long maxReadEnd = (long)plane.StartIndex
+                    + (long)(region.Y + region.Height - 1) * plane.Stride
+                    + (long)(region.X + region.Width) * 4;
+                if (srcPtr == null || plane.StartIndex < 0 || plane.Stride < copyBytes || dstData.Stride < copyBytes || maxReadEnd > capacity)
+                {
+                    return Array.Empty<byte>();
+                }
+
+                byte* srcBase = srcPtr + plane.StartIndex;
+                byte* dstBase = (byte*)dstData.Scan0.ToPointer();
+
+                for (int row = 0; row < region.Height; row++)
+                {
+                    byte* s = srcBase + (long)(region.Y + row) * plane.Stride + (long)region.X * 4;
+                    byte* d = dstBase + (long)row * dstData.Stride;
+                    Buffer.MemoryCopy(s, d, copyBytes, copyBytes);
+                }
+            }
+            finally
+            {
+                bitmap.UnlockBits(dstData);
+            }
+
+            if (format == "JPEG")
+            {
+                return SaveJpeg(bitmap, jpegQuality);
+            }
+
+            using var ms = new MemoryStream();
+            bitmap.Save(ms, ImageFormat.Png);
+            return ms.ToArray();
         }
 
         /// <summary>
@@ -225,9 +476,11 @@ namespace Caiqelle.Services
             int jpegQuality = settings.JpegQuality;
 
             // BitBlt と画像エンコードをバックグラウンドスレッドで実行し、UIスレッドのブロックを防ぐ
+            // GDI の BitBlt はハードウェアアクセラレーション領域（YouTube 動画等）で Alpha=0 を返す場合があるため、
+            // Alpha チャンネルを持たない Format32bppRgb で受け取り、PNG 透明化・クリップボード消失を防止する
             return Task.Run(() =>
             {
-                using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+                using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppRgb);
                 using Graphics graphics = Graphics.FromImage(bitmap);
 
                 IntPtr hdcDest = IntPtr.Zero;
@@ -262,7 +515,7 @@ namespace Caiqelle.Services
         {
             if (bounds.Width <= 0 || bounds.Height <= 0) return Array.Empty<byte>();
 
-            using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+            using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppRgb);
             using Graphics graphics = Graphics.FromImage(bitmap);
             
             IntPtr hdcDest = IntPtr.Zero;
@@ -288,8 +541,9 @@ namespace Caiqelle.Services
             if (targetHeight > 0 && targetHeight < currentHeight)
             {
                 int targetWidth = Math.Max(1, (int)((double)bounds.Width / bounds.Height * targetHeight));
-                using Bitmap resized = new Bitmap(targetWidth, targetHeight);
+                using Bitmap resized = new Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppRgb);
                 using Graphics g = Graphics.FromImage(resized);
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
                 g.DrawImage(bitmap, 0, 0, targetWidth, targetHeight);
                 
@@ -306,7 +560,7 @@ namespace Caiqelle.Services
         public const int RewindTileCount = RewindTileCols * RewindTileRows;
 
         private static readonly ImageCodecInfo? _jpegEncoder =
-            ImageCodecInfo.GetImageDecoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+            ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
 
         /// <summary>
         /// フレーム解像度・比率に応じて16分割(4x4)のタイル矩形を動的に算出する（端数隙間なし）
@@ -343,7 +597,7 @@ namespace Caiqelle.Services
 
             if (bounds.Width <= 0 || bounds.Height <= 0) return Array.Empty<byte[]?>();
 
-            using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+            using Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppRgb);
             using (Graphics graphics = Graphics.FromImage(bitmap))
             {
                 IntPtr hdcDest = IntPtr.Zero;
@@ -373,8 +627,9 @@ namespace Caiqelle.Services
                 if (targetHeight > 0 && targetHeight < bounds.Height)
                 {
                     int targetWidth = Math.Max(1, (int)((double)bounds.Width / bounds.Height * targetHeight));
-                    resizedBmp = new Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppArgb);
+                    resizedBmp = new Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppRgb);
                     using Graphics g = Graphics.FromImage(resizedBmp);
+                    g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
                     g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
                     g.DrawImage(bitmap, 0, 0, targetWidth, targetHeight);
                     workingBmp = resizedBmp;
@@ -384,7 +639,7 @@ namespace Caiqelle.Services
                 outHeight = workingBmp.Height;
 
                 var rect = new Rectangle(0, 0, outWidth, outHeight);
-                var bmpData = workingBmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                var bmpData = workingBmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
                 int stride = bmpData.Stride;
                 int totalBytes = stride * outHeight;
 
@@ -465,7 +720,7 @@ namespace Caiqelle.Services
                     var tileRect = GetTileRect(i, outWidth, outHeight);
                     if (tileRect.Width <= 0 || tileRect.Height <= 0) continue;
 
-                    using var tileBmp = workingBmp.Clone(tileRect, PixelFormat.Format32bppArgb);
+                    using var tileBmp = workingBmp.Clone(tileRect, PixelFormat.Format32bppRgb);
                     resultTiles[i] = SaveJpeg(tileBmp, qualityParam);
                     changedTileCount++;
                 }
@@ -486,7 +741,7 @@ namespace Caiqelle.Services
             if (tiles == null || tiles.Length != RewindTileCount || width <= 0 || height <= 0)
                 return Array.Empty<byte>();
 
-            using var canvas = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+            using var canvas = new Bitmap(width, height, PixelFormat.Format32bppRgb);
             using (var g = Graphics.FromImage(canvas))
             {
                 g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
@@ -522,11 +777,38 @@ namespace Caiqelle.Services
             }
 
             using var encoderParameters = new EncoderParameters(1);
-            encoderParameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+            using var qualityParameter = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+            encoderParameters.Param[0] = qualityParameter;
 
             using MemoryStream ms2 = new MemoryStream();
             bmp.Save(ms2, _jpegEncoder, encoderParameters);
             return ms2.ToArray();
+        }
+
+        private void TryDisposeFullScreenReusableBitmapIfDisposed()
+        {
+            if (System.Threading.Volatile.Read(ref _disposedState) == 0) return;
+            if (_fullScreenSemaphore.Wait(0))
+            {
+                try
+                {
+                    lock (_fullScreenLock)
+                    {
+                        _fullScreenReusableBitmap?.Dispose();
+                        _fullScreenReusableBitmap = null;
+                    }
+                }
+                finally
+                {
+                    _fullScreenSemaphore.Release();
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _disposedState, 1) != 0) return;
+            TryDisposeFullScreenReusableBitmapIfDisposed();
         }
     }
 }

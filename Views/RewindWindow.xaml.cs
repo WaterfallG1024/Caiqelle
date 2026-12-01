@@ -13,6 +13,12 @@ namespace Caiqelle.Views
     public sealed partial class RewindWindow : Window
     {
         private readonly RewindService _rewindService;
+        private bool _isHiddenForEditor = false;
+        private double _zoomScale = 1.0;
+        private bool _isPanning = false;
+        private Windows.Foundation.Point _panStartPoint;
+        private double _panStartTranslateX;
+        private double _panStartTranslateY;
         public RewindViewModel ViewModel { get; }
 
         public RewindWindow(RewindService rewindService, EditorWindow editorWindow)
@@ -20,6 +26,19 @@ namespace Caiqelle.Views
             _rewindService = rewindService;
             ViewModel = new RewindViewModel(rewindService, editorWindow);
             ViewModel.RequestClose = () => this.Close();
+            var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            ViewModel.RequestHideForEditor = () =>
+            {
+                _isHiddenForEditor = true;
+                this.Hide();
+            };
+            ViewModel.RequestShowFromEditor = () =>
+            {
+                _isHiddenForEditor = false;
+                this.Show();
+                BringToForeground(hWnd);
+                RootGrid.Focus(FocusState.Programmatic);
+            };
 
             this.InitializeComponent();
             this.SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop
@@ -32,14 +51,20 @@ namespace Caiqelle.Views
             }
             ExtendsContentIntoTitleBar = true;
 
-            // プレビュー表示中はリワインド録画を一時停止（映り込み防止）
-            _rewindService.Pause();
+            // プレビュー表示前に録画中だった場合のみ一時停止・復帰を制御する（手動一時停止を解除しない）
+            bool wasRewindActive = _rewindService is { IsRunning: true, IsPaused: false };
+            if (wasRewindActive)
+            {
+                _rewindService.Pause();
+            }
 
-            var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hWnd);
             var appWindow = AppWindow.GetFromWindowId(windowId);
-            // TODO: Caiqelle用アイコンを用意したら設定する
-            appWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico"));
+            string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico");
+            if (System.IO.File.Exists(iconPath))
+            {
+                try { appWindow.SetIcon(iconPath); } catch { }
+            }
 
             if (appWindow.Presenter is OverlappedPresenter presenter)
             {
@@ -54,7 +79,7 @@ namespace Caiqelle.Views
 
             appWindow.Changed += (s, args) =>
             {
-                if (isClosing) return;
+                if (isClosing || !wasRewindActive) return;
 
                 if ((args.DidPresenterChange || args.DidSizeChange || args.DidVisibilityChange)
                     && s.Presenter is OverlappedPresenter op)
@@ -72,7 +97,7 @@ namespace Caiqelle.Views
 
             this.VisibilityChanged += (s, args) =>
             {
-                if (isClosing) return;
+                if (isClosing || _isHiddenForEditor || !wasRewindActive) return;
 
                 if (!args.Visible) _rewindService.Resume();
                 else _rewindService.Pause();
@@ -81,7 +106,10 @@ namespace Caiqelle.Views
             this.Closed += (s, e) =>
             {
                 isClosing = true;
-                _rewindService.Resume();
+                if (wasRewindActive)
+                {
+                    _rewindService.Resume();
+                }
                 ViewModel.ClearFrames();
             };
 
@@ -93,8 +121,61 @@ namespace Caiqelle.Views
 
         private void Window_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
+            var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
+            bool isCtrl = (ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down
+                       || e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control);
             var properties = e.GetCurrentPoint(this.Content).Properties;
+
+            if (isCtrl)
+            {
+                double delta = properties.MouseWheelDelta > 0 ? 0.25 : -0.25;
+                ApplyZoomScale(_zoomScale + delta);
+                e.Handled = true;
+                return;
+            }
+
+            if (_zoomScale > 1.01 && properties.IsHorizontalMouseWheel)
+            {
+                PreviewTransform.TranslateX -= properties.MouseWheelDelta * 0.5;
+                ClampPreviewTranslation();
+                e.Handled = true;
+                return;
+            }
+
             ViewModel.Navigate(properties.MouseWheelDelta > 0 ? -1 : 1);
+            e.Handled = true;
+        }
+
+        private void PreviewViewport_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
+        {
+            if (Math.Abs(e.Delta.Scale - 1.0f) > 0.001f)
+            {
+                ApplyZoomScale(_zoomScale * e.Delta.Scale);
+            }
+            if (_zoomScale > 1.01 && (Math.Abs(e.Delta.Translation.X) > 0.1 || Math.Abs(e.Delta.Translation.Y) > 0.1))
+            {
+                PreviewTransform.TranslateX += e.Delta.Translation.X;
+                PreviewTransform.TranslateY += e.Delta.Translation.Y;
+                ClampPreviewTranslation();
+            }
+            e.Handled = true;
+        }
+
+        private void ApplyZoomScale(double newScale)
+        {
+            _zoomScale = Math.Clamp(newScale, 1.0, 5.0);
+            PreviewTransform.ScaleX = _zoomScale;
+            PreviewTransform.ScaleY = _zoomScale;
+            if (_zoomScale <= 1.01)
+            {
+                PreviewTransform.TranslateX = 0;
+                PreviewTransform.TranslateY = 0;
+            }
+            else
+            {
+                ClampPreviewTranslation();
+            }
+            ZoomResetBtn.Content = $"{(int)Math.Round(_zoomScale * 100)}%";
         }
 
         private void Grid_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -112,15 +193,81 @@ namespace Caiqelle.Views
                 ViewModel.SaveCommand.Execute(null);
                 e.Handled = true;
             }
-            else if (e.Key == Windows.System.VirtualKey.Left) ViewModel.Navigate(1);
-            else if (e.Key == Windows.System.VirtualKey.Right) ViewModel.Navigate(-1);
-            else if (e.Key == Windows.System.VirtualKey.Enter) ViewModel.OpenInEditorCommand.Execute(null);
-            else if (e.Key == Windows.System.VirtualKey.Escape) ViewModel.CloseCommand.Execute(null);
+            else if (e.Key == Windows.System.VirtualKey.Left) { ViewModel.Navigate(1); e.Handled = true; }
+            else if (e.Key == Windows.System.VirtualKey.Right) { ViewModel.Navigate(-1); e.Handled = true; }
+            else if (e.Key == Windows.System.VirtualKey.Enter) { ViewModel.OpenInEditorCommand.Execute(null); e.Handled = true; }
+            else if (e.Key == Windows.System.VirtualKey.Escape) { ViewModel.CloseCommand.Execute(null); e.Handled = true; }
         }
 
-        private void PreviewImage_Tapped(object sender, TappedRoutedEventArgs e)
+        private void PreviewViewport_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            ViewModel.OpenInEditorCommand.Execute(null);
+            PreviewViewport.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry
+            {
+                Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height)
+            };
+            ClampPreviewTranslation();
+        }
+
+        private void ZoomResetBtn_Click(object sender, RoutedEventArgs e)
+        {
+            _zoomScale = 1.0;
+            PreviewTransform.ScaleX = 1.0;
+            PreviewTransform.ScaleY = 1.0;
+            PreviewTransform.TranslateX = 0;
+            PreviewTransform.TranslateY = 0;
+            ZoomResetBtn.Content = "100%";
+        }
+
+        private void PreviewViewport_PointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            // タッチ・タッチパッドのピンチ／パンは ManipulationDelta に委ね、マウスのみ自前ドラッグでパンする
+            if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+            var ptr = e.GetCurrentPoint(PreviewViewport);
+            if (!ptr.Properties.IsLeftButtonPressed) return;
+
+            _isPanning = true;
+            _panStartPoint = ptr.Position;
+            _panStartTranslateX = PreviewTransform.TranslateX;
+            _panStartTranslateY = PreviewTransform.TranslateY;
+            PreviewViewport.CapturePointer(e.Pointer);
+            e.Handled = true;
+        }
+
+        private void PreviewViewport_PointerMoved(object sender, PointerRoutedEventArgs e)
+        {
+            if (!_isPanning || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+            var pos = e.GetCurrentPoint(PreviewViewport).Position;
+            PreviewTransform.TranslateX = _panStartTranslateX + (pos.X - _panStartPoint.X);
+            PreviewTransform.TranslateY = _panStartTranslateY + (pos.Y - _panStartPoint.Y);
+            ClampPreviewTranslation();
+            e.Handled = true;
+        }
+
+        private void PreviewViewport_PointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            if (!_isPanning || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+            _isPanning = false;
+            PreviewViewport.ReleasePointerCapture(e.Pointer);
+            e.Handled = true;
+        }
+
+        private void PreviewViewport_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+        {
+            _isPanning = false;
+        }
+
+        private void ClampPreviewTranslation()
+        {
+            if (_zoomScale <= 1.01)
+            {
+                PreviewTransform.TranslateX = 0;
+                PreviewTransform.TranslateY = 0;
+                return;
+            }
+            double maxX = Math.Max(0, PreviewViewport.ActualWidth * (_zoomScale - 1.0) * 0.5);
+            double maxY = Math.Max(0, PreviewViewport.ActualHeight * (_zoomScale - 1.0) * 0.5);
+            PreviewTransform.TranslateX = Math.Clamp(PreviewTransform.TranslateX, -maxX, maxX);
+            PreviewTransform.TranslateY = Math.Clamp(PreviewTransform.TranslateY, -maxY, maxY);
         }
 
         private void ActionBtn_PointerEntered(object sender, PointerRoutedEventArgs e)

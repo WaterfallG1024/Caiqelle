@@ -42,6 +42,7 @@ namespace Caiqelle.ViewModels
         [RelayCommand]
         private void OpenRewind()
         {
+            GetCaptureManager?.Invoke()?.ClearPrefrozenSnapshot();
             RequestHideWindow?.Invoke();
             ((App)Microsoft.UI.Xaml.Application.Current).ShowMainWindowAtTab(MainTab.Rewind);
         }
@@ -49,6 +50,7 @@ namespace Caiqelle.ViewModels
         [RelayCommand]
         private void OpenStickyText()
         {
+            GetCaptureManager?.Invoke()?.ClearPrefrozenSnapshot();
             RequestHideWindow?.Invoke();
             ((StickyTextService)((App)Microsoft.UI.Xaml.Application.Current).Services.GetService(typeof(StickyTextService))!).OpenStickyText();
         }
@@ -56,12 +58,17 @@ namespace Caiqelle.ViewModels
         [RelayCommand]
         private void OpenStickyTextList()
         {
+            GetCaptureManager?.Invoke()?.ClearPrefrozenSnapshot();
             RequestHideWindow?.Invoke();
             ((StickyTextService)((App)Microsoft.UI.Xaml.Application.Current).Services.GetService(typeof(StickyTextService))!).OpenStickyTextList();
         }
 
         [RelayCommand]
-        private void Hide() => RequestHideWindow?.Invoke();
+        private void Hide()
+        {
+            GetCaptureManager?.Invoke()?.ClearPrefrozenSnapshot();
+            RequestHideWindow?.Invoke();
+        }
 
         private async Task ExecuteCaptureAsync(CapturedKey key)
         {

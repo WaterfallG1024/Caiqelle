@@ -14,6 +14,10 @@ namespace Caiqelle.Services
         private OverlayWindow? _overlayWindow;
         private WindowSelectionOverlay? _windowSelectionOverlay;
         private FolderSelectionWindow? _folderSelectionWindow;
+        private int _isCapturing = 0;
+        private bool _hasPrefrozenBuffer = false;
+        private Rectangle _prefrozenBounds = Rectangle.Empty;
+        private int _prefrozenGeneration = 0;
 
         public CaptureManager(ScreenshotService screenshotService, EditorWindow? editorWindow = null)
         {
@@ -62,31 +66,98 @@ namespace Caiqelle.Services
 
         public void CancelCapture()
         {
+            ClearPrefrozenSnapshot();
             _overlayWindow?.Cancel();
             _windowSelectionOverlay?.Cancel();
         }
 
+        /// <summary>
+        /// フローティングUI表示によるフォーカス移動でタスクトレイやメニューが閉じる前に、
+        /// BitBlt によるメモリ取り込みのみ先行実行して待ち時間を最小化する
+        /// </summary>
+        public async Task PreparePrefrozenSnapshotAsync()
+        {
+            if (System.Threading.Volatile.Read(ref _isCapturing) != 0)
+            {
+                return;
+            }
+
+            int gen = System.Threading.Interlocked.Increment(ref _prefrozenGeneration);
+            var capturedBounds = await _screenshotService.CaptureFullScreenToBufferAsync();
+            // 待機中にキャンセル・再要求・キャプチャ開始が起きた場合は古い結果を破棄する
+            if (capturedBounds.HasValue &&
+                System.Threading.Volatile.Read(ref _prefrozenGeneration) == gen &&
+                System.Threading.Volatile.Read(ref _isCapturing) == 0)
+            {
+                _prefrozenBounds = capturedBounds.Value;
+                _hasPrefrozenBuffer = true;
+            }
+            else if (System.Threading.Volatile.Read(ref _prefrozenGeneration) == gen)
+            {
+                ClearPrefrozenSnapshot();
+            }
+        }
+
+        /// <summary>
+        /// 保持中の事前スナップショット状態を破棄する
+        /// </summary>
+        public void ClearPrefrozenSnapshot()
+        {
+            System.Threading.Interlocked.Increment(ref _prefrozenGeneration);
+            _hasPrefrozenBuffer = false;
+            _prefrozenBounds = Rectangle.Empty;
+        }
+
         public async Task StartCaptureAsync(CapturedKey key)
         {
-            var rewindService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<RewindService>(((App)Application.Current).Services);
-            rewindService?.Pause();
+            if (System.Threading.Interlocked.CompareExchange(ref _isCapturing, 1, 0) != 0)
+            {
+                return;
+            }
+
+            // 事前スナップショットは 1 回のキャプチャで使い切る
+            bool hasPrefrozen = _hasPrefrozenBuffer && _prefrozenBounds.Width > 0 && _prefrozenBounds.Height > 0;
+            var prefrozenBounds = _prefrozenBounds;
+            ClearPrefrozenSnapshot();
+
+            var appServices = ((App)Application.Current).Services;
+            var hookService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<HookService>(appServices);
+            if (hookService != null)
+            {
+                hookService.IsCaptureOverlayActive = true;
+            }
+
+            var rewindService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<RewindService>(appServices);
+            bool wasRewindActive = rewindService is { IsRunning: true, IsPaused: false };
+            if (wasRewindActive)
+            {
+                rewindService!.Pause();
+            }
 
             try
             {
                 // FloatingWindow・NotificationWindow は WDA_EXCLUDEFROMCAPTURE で除外済みのため即時画面取得へ進む
-                var bounds = _screenshotService.GetVirtualScreenBounds();
+                var bounds = hasPrefrozen ? prefrozenBounds : _screenshotService.GetVirtualScreenBounds();
 
                 if (key == CapturedKey.F)
                 {
-                    // Full screen capture directly
-                    byte[]? imageBytes = await _screenshotService.CaptureRegionToBytesAsync(bounds);
+                    // タスクトレイ等のフォーカス喪失で閉じるUIを保持するため、事前スナップショットがあればそこから全画面を生成（GPU 転送不要）
+                    byte[]? imageBytes = hasPrefrozen
+                        ? await _screenshotService.CropReusableFullScreenToBytesAsync(new Rectangle(0, 0, bounds.Width, bounds.Height))
+                        : null;
+                    if (imageBytes == null || imageBytes.Length == 0)
+                    {
+                        imageBytes = await _screenshotService.CaptureRegionToBytesAsync(bounds);
+                    }
                     if (imageBytes == null || imageBytes.Length == 0) return;
                     
                     var settings = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SettingsManager>(((App)Microsoft.UI.Xaml.Application.Current).Services);
                     if (settings.IsAutoCopyToClipboard)
                     {
-                        // 自動クリップボードコピーON時はフォルダ選択画面を出さず直接コピー＋通知のみ行う
-                        await CopyToClipboardAsync(imageBytes, true);
+                        // フローティングUI閉鎖・フォーカス復帰直後の OS クリップボード監視競合を避けるためわずかに待機
+                        await Task.Delay(40);
+                        // 自動クリップボードコピーON時はフォルダ選択画面を出さず直接コピー（設定時は統合通知付きで自動保存）
+                        await ExecuteAutoCopyAndOptionalSaveAsync(imageBytes, CapturedKey.F, settings, allowAutoSave: true);
                         return;
                     }
 
@@ -94,7 +165,10 @@ namespace Caiqelle.Services
                     return;
                 }
 
-                var frozenImage = await _screenshotService.CaptureFullScreenAsync();
+                // オーバーレイ表示が必要な場合のみ、事前取り込み済みバッファから GPU 転送（SoftwareBitmapSource 生成）を実行
+                var frozenImage = hasPrefrozen
+                    ? (await _screenshotService.CreateSourceFromReusableFullScreenAsync() ?? await _screenshotService.CaptureFullScreenAsync())
+                    : await _screenshotService.CaptureFullScreenAsync();
                 if (frozenImage == null) return;
 
                 Rectangle? selectedRegion = null;
@@ -114,18 +188,24 @@ namespace Caiqelle.Services
                         {
                             overlayCapturedBytes = overlay.CapturedBytes;
                             overlayAction = overlay.ActionTaken;
-                            tcs.SetResult(overlay.SelectedRegion);
+                            tcs.TrySetResult(overlay.SelectedRegion);
                         }
                         else
                         {
-                            tcs.SetResult(null);
+                            tcs.TrySetResult(null);
                         }
                     };
                     
                     overlay.CaptureCompleted += handler;
-                    overlay.UpdateAndShow(frozenImage, bounds, key == CapturedKey.E, key == CapturedKey.P, key == CapturedKey.L);
-                    
-                    selectedRegion = await tcs.Task;
+                    try
+                    {
+                        overlay.UpdateAndShow(frozenImage, bounds, key == CapturedKey.E, key == CapturedKey.P, key == CapturedKey.L);
+                        selectedRegion = await tcs.Task;
+                    }
+                    finally
+                    {
+                        if (handler != null) overlay.CaptureCompleted -= handler;
+                    }
                 }
                 else if (key == CapturedKey.W)
                 {
@@ -139,18 +219,24 @@ namespace Caiqelle.Services
                         if (windowOverlay.IsSelected)
                         {
                             overlayAction = windowOverlay.ActionTaken;
-                            tcs.SetResult(windowOverlay.SelectedRegion);
+                            tcs.TrySetResult(windowOverlay.SelectedRegion);
                         }
                         else
                         {
-                            tcs.SetResult(null);
+                            tcs.TrySetResult(null);
                         }
                     };
                     
                     windowOverlay.CaptureCompleted += handler;
-                    windowOverlay.UpdateAndShow(frozenImage, bounds);
-                    
-                    selectedRegion = await tcs.Task;
+                    try
+                    {
+                        windowOverlay.UpdateAndShow(frozenImage, bounds);
+                        selectedRegion = await tcs.Task;
+                    }
+                    finally
+                    {
+                        if (handler != null) windowOverlay.CaptureCompleted -= handler;
+                    }
                 }
 
                 if (selectedRegion.HasValue)
@@ -169,6 +255,13 @@ namespace Caiqelle.Services
                     }
 
                     byte[]? finalBytes = overlayCapturedBytes;
+
+                    if (finalBytes == null || finalBytes.Length == 0)
+                    {
+                        // オーバーレイ表示に使用したフリーズ済み全画面バッファから直接切り抜くことで、
+                        // 動画フレームのズレ・オーバーレイ残像・再 BitBlt 時の描画欠落を防ぐ
+                        finalBytes = await _screenshotService.CropReusableFullScreenToBytesAsync(selectedRegion.Value);
+                    }
 
                     if (finalBytes == null || finalBytes.Length == 0)
                     {
@@ -201,7 +294,7 @@ namespace Caiqelle.Services
                         {
                             // オーバーレイ閉鎖・フォーカス復帰直後の OS クリップボード監視競合を避けるためわずかに待機
                             await Task.Delay(40);
-                            await CopyToClipboardAsync(finalBytes, true);
+                            await ExecuteAutoCopyAndOptionalSaveAsync(finalBytes, key, settings, allowAutoSave: settings.IsAutoCopyToClipboard);
                         }
                         else if (overlayAction == OverlayWindow.CaptureAction.Save)
                         {
@@ -212,15 +305,116 @@ namespace Caiqelle.Services
             }
             finally
             {
-                rewindService?.Resume();
+                if (hookService != null)
+                {
+                    hookService.IsCaptureOverlayActive = false;
+                }
+                if (wasRewindActive)
+                {
+                    rewindService?.Resume();
+                }
+                System.Threading.Interlocked.Exchange(ref _isCapturing, 0);
             }
         }
 
-        private Task CopyToClipboardAsync(byte[] imageBytes, bool showNotification)
+        private async Task ExecuteAutoCopyAndOptionalSaveAsync(byte[] imageBytes, CapturedKey captureKey, SettingsManager settings, bool allowAutoSave)
+        {
+            string rawFolderPath = captureKey switch
+            {
+                CapturedKey.F => settings.AutoSaveFullscreenFolderName,
+                CapturedKey.W => settings.AutoSaveWindowFolderName,
+                CapturedKey.C or CapturedKey.E => settings.AutoSaveRegionFolderName,
+                _ => string.Empty
+            };
+
+            string targetDir = string.Empty;
+            bool shouldAutoSave = allowAutoSave
+                && settings.IsAutoSaveAfterCopyEnabled
+                && imageBytes.Length > 0
+                && SettingsManager.TryNormalizeAutoSaveFolderPath(rawFolderPath, out targetDir);
+
+            if (!shouldAutoSave)
+            {
+                await CopyToClipboardAsync(imageBytes, true);
+                return;
+            }
+
+            // コピー通知と保存通知が重複・上書きされないよう、コピー単体通知を抑止して統合通知を 1 回だけ出す
+            bool copied = await CopyToClipboardAsync(imageBytes, false);
+            bool saved = await TryAutoSaveToDirectoryAsync(imageBytes, targetDir);
+
+            var app = (App)Microsoft.UI.Xaml.Application.Current;
+            var notificationService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<NotificationService>(app.Services);
+            if (notificationService == null) return;
+
+            string folderDisplay = Path.GetFileName(targetDir);
+            if (string.IsNullOrEmpty(folderDisplay)) folderDisplay = targetDir;
+
+            if (copied && saved)
+            {
+                notificationService.ShowNotification($"クリップボードにコピーし、{folderDisplay} に保存しました", "\uE8D5");
+            }
+            else if (copied)
+            {
+                notificationService.ShowNotification("クリップボードにコピーしました（自動保存に失敗しました）", "\uE8C8");
+            }
+            else if (saved)
+            {
+                notificationService.ShowNotification($"{folderDisplay} に保存しました", "\uE8D5");
+            }
+        }
+
+        private static async Task<bool> TryAutoSaveToDirectoryAsync(byte[] imageBytes, string targetDir)
+        {
+            try
+            {
+                return await Task.Run(() =>
+                {
+                    if (!Directory.Exists(targetDir))
+                    {
+                        Directory.CreateDirectory(targetDir);
+                    }
+
+                    bool isJpeg = imageBytes.Length >= 2 && imageBytes[0] == 0xFF && imageBytes[1] == 0xD8;
+                    string ext = isJpeg ? ".jpg" : ".png";
+                    string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                    for (int suffix = 0; suffix < 100; suffix++)
+                    {
+                        string fileName = suffix == 0
+                            ? $"Caiqelle_{timestamp}{ext}"
+                            : $"Caiqelle_{timestamp}_{suffix}{ext}";
+                        string filePath = Path.Combine(targetDir, fileName);
+                        if (!SettingsManager.IsPathWithinDirectory(targetDir, filePath)) return false;
+
+                        try
+                        {
+                            using var fs = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                            fs.Write(imageBytes, 0, imageBytes.Length);
+                            return true;
+                        }
+                        catch (IOException) when (File.Exists(filePath))
+                        {
+                            // 同名ファイルが先に存在する場合はサフィックスを進めて再試行
+                        }
+                    }
+                    return false;
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CaptureManager] AutoSave failed: {ex.Message}");
+                return false;
+            }
+        }
+
+        private Task<bool> CopyToClipboardAsync(byte[] imageBytes, bool showNotification)
         {
             var app = (App)Microsoft.UI.Xaml.Application.Current;
             var clipboardService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<ClipboardService>(app.Services);
-            var dispatcher = app.MainWindow?.DispatcherQueue ?? _editorWindow?.DispatcherQueue ?? Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            var dispatcher = app.ClipboardOwnerWindow?.DispatcherQueue
+                ?? app.MainWindow?.DispatcherQueue
+                ?? _editorWindow?.DispatcherQueue
+                ?? Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             return clipboardService.CopyImageAsync(imageBytes, showNotification, dispatcher);
         }
 

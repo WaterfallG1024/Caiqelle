@@ -16,7 +16,8 @@ namespace Caiqelle.Services
         string MaskedValue,
         string PlainValue,
         Point TargetScreenPoint,
-        bool HasPlaceholder = false);
+        bool HasPlaceholder = false,
+        string SitePattern = "");
 
     public record ActionDetectionContext(
         IntPtr WindowHwnd,
@@ -96,13 +97,20 @@ namespace Caiqelle.Services
 
         public void StartMonitoring()
         {
-            _monitorTimer ??= new Timer(MonitorTick, null, 250, 160);
+            lock (_stateLock)
+            {
+                if (_disposed) return;
+                _monitorTimer ??= new Timer(MonitorTick, null, 250, 160);
+            }
         }
 
         public void StopMonitoring()
         {
-            _monitorTimer?.Dispose();
-            _monitorTimer = null;
+            lock (_stateLock)
+            {
+                _monitorTimer?.Dispose();
+                _monitorTimer = null;
+            }
         }
 
         public void ClearCompletedHistory()
@@ -145,8 +153,9 @@ namespace Caiqelle.Services
 
         private void MonitorTick(object? state)
         {
+            if (_disposed) return;
             if (!_settingsManager.IsActionAutoDetectEnabled) return;
-            if (_settingsManager.ActionMappings.Count == 0) return;
+            if (_settingsManager.GetActionMappingsSnapshot().Length == 0) return;
             if (Volatile.Read(ref _isExecuting) == 1) return;
             if (IsPillCurrentlyVisible?.Invoke() == true) return;
 
@@ -212,10 +221,15 @@ namespace Caiqelle.Services
                 return null;
             }
 
+            string? activeUrl = null;
+            if (_settingsManager.IsActionUrlWhitelistEnabled || IsBrowserProcess(pid))
+            {
+                activeUrl = TryGetActiveBrowserUrl(hwnd);
+            }
+
             if (_settingsManager.IsActionUrlWhitelistEnabled)
             {
-                string? activeUrl = TryGetActiveBrowserUrl(hwnd);
-                if (!IsUrlAllowedByWhitelist(activeUrl, _settingsManager.ActionUrlWhitelist))
+                if (!IsUrlAllowedByWhitelist(activeUrl, _settingsManager.GetActionUrlWhitelistSnapshot()))
                 {
                     NotifyContextChangedIfNeeded(string.Empty);
                     return null;
@@ -230,21 +244,26 @@ namespace Caiqelle.Services
 
             if (!force)
             {
-                if (DateTime.UtcNow < _suppressScanUntilUtc)
-                {
-                    return null;
-                }
-
+                DateTime nowUtc = DateTime.UtcNow;
+                bool isSuppressed;
+                bool isUnstable;
                 lock (_stateLock)
                 {
-                    if (_dismissedContextKeys.Contains(contextKey))
+                    isSuppressed = nowUtc < _suppressScanUntilUtc;
+                    isUnstable = (nowUtc - _contextStableSinceUtc).TotalMilliseconds < 80;
+                    if (!isSuppressed && _dismissedContextKeys.Contains(contextKey))
                     {
                         return null;
                     }
                 }
 
+                if (isSuppressed)
+                {
+                    return null;
+                }
+
                 // タブ切り替え直後はページ描画が落ち着くまで約 80ms 待機
-                if (contextChanged || (DateTime.UtcNow - _contextStableSinceUtc).TotalMilliseconds < 80)
+                if (contextChanged || isUnstable)
                 {
                     return null;
                 }
@@ -283,25 +302,27 @@ namespace Caiqelle.Services
             }
             finally
             {
-                if (_disposed)
-                {
-                    _reuseOcrBitmap?.Dispose();
-                    _reuseOcrBitmap = null;
-                }
                 _ocrBitmapSemaphore.Release();
+                TryDisposeReuseOcrBitmapIfDisposed();
             }
             if (lines.Count == 0) return null;
 
             // OCR 解析中に自動入力が開始／完了していた場合は古い結果を破棄（2重検知・2重入力防止）
+            bool suppressedAfterOcr;
+            lock (_stateLock)
+            {
+                suppressedAfterOcr = DateTime.UtcNow < _suppressScanUntilUtc;
+            }
             if (!force && (Volatile.Read(ref _isExecuting) == 1 ||
-                           DateTime.UtcNow < _suppressScanUntilUtc ||
+                           suppressedAfterOcr ||
                            IsPillCurrentlyVisible?.Invoke() == true ||
                            GetForegroundWindow() != hwnd))
             {
                 return null;
             }
 
-            var detected = DetectFormFields(lines, title, bounds.Location, _settingsManager.ActionMappings);
+            var mappingSnapshot = _settingsManager.GetActionMappingsSnapshot();
+            var detected = DetectFormFields(lines, title, bounds.Location, mappingSnapshot, activeUrl);
 
             // 同一コンテキストで既に自動入力済みの項目は、カーソル点滅や OCR 誤認識で再検知・重複入力されないよう除外
             // （フォーム送信後などで一時的にフォーム外画面へ遷移した場合は履歴を自動クリア）
@@ -431,7 +452,8 @@ namespace Caiqelle.Services
         private sealed record ParsedActionMapping(
             ActionFieldMapping Mapping,
             string PlainValue,
-            string[] Keywords);
+            string[] Keywords,
+            bool IsSiteSpecific);
 
         private sealed record FieldMatchCandidate(
             ParsedActionMapping ParsedMapping,
@@ -449,7 +471,8 @@ namespace Caiqelle.Services
             IReadOnlyList<OcrLineBox> lines,
             string windowTitle,
             Point windowOrigin,
-            IReadOnlyList<ActionFieldMapping> mappings)
+            IReadOnlyList<ActionFieldMapping> mappings,
+            string? currentUrl = null)
         {
             if (lines == null || lines.Count == 0 || mappings == null || mappings.Count == 0)
                 return Array.Empty<DetectedActionField>();
@@ -476,6 +499,13 @@ namespace Caiqelle.Services
             foreach (var m in mappings)
             {
                 if (m == null || string.IsNullOrWhiteSpace(m.Id) || !seenMappingIds.Add(m.Id)) continue;
+                string sitePattern = m.SitePattern?.Trim() ?? string.Empty;
+                bool isSiteSpecific = !string.IsNullOrEmpty(sitePattern);
+                if (isSiteSpecific && !IsUrlAllowedByWhitelist(currentUrl, new[] { sitePattern }))
+                {
+                    continue;
+                }
+
                 string plain = m.PlainValue;
                 if (string.IsNullOrWhiteSpace(m.Keywords) || string.IsNullOrEmpty(plain)) continue;
 
@@ -483,7 +513,7 @@ namespace Caiqelle.Services
                     .Split(KeywordSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 if (kws.Length == 0) continue;
 
-                parsedMappings.Add(new ParsedActionMapping(m, plain, kws));
+                parsedMappings.Add(new ParsedActionMapping(m, plain, kws, isSiteSpecific));
             }
 
             if (parsedMappings.Count == 0)
@@ -576,10 +606,12 @@ namespace Caiqelle.Services
                     }
 
                     // スコア計算：
-                    // - 直下に「回答を入力」プレースホルダーが存在する質問カードを最優先 (+1000)
+                    // - サイト別指定の一致項目を最優先 (+5000)
+                    // - 直下に「回答を入力」プレースホルダーが存在する質問カードを優先 (+1000)
                     // - 完全一致 (300) > 先頭/装飾除去一致 (200) > 部分一致 (100)
                     // - 余計な説明文より短い純粋なラベルを優先 (-cleanLabel.Length)
-                    int score = (placeholderLine != null ? 1000 : 0)
+                    int score = (pm.IsSiteSpecific ? 5000 : 0)
+                                + (placeholderLine != null ? 1000 : 0)
                                 + (matchQuality * 100)
                                 - cleanLabel.Length;
 
@@ -635,7 +667,8 @@ namespace Caiqelle.Services
                     DpapiHelper.MaskValue(cand.ParsedMapping.PlainValue),
                     cand.ParsedMapping.PlainValue,
                     screenPoint,
-                    HasPlaceholder: ph != null));
+                    HasPlaceholder: ph != null,
+                    SitePattern: cand.ParsedMapping.Mapping.SitePattern?.Trim() ?? string.Empty));
 
                 usedFieldIds.Add(mappingId);
                 usedLabelLines.Add(cand.LabelLine);
@@ -715,8 +748,8 @@ namespace Caiqelle.Services
                                    targetUri.Host.EndsWith("." + patUri.Host, StringComparison.OrdinalIgnoreCase);
                 if (!hostMatched) continue;
 
-                // パターン側にポートが明示されている場合はポートも一致させる
-                if (!patUri.IsDefaultPort && targetUri.Port != patUri.Port)
+                // パターン側にスキームまたはポートが明示されている場合はポートも一致させる（https://example.com で :8443 等を許可しない）
+                if ((!patUri.IsDefaultPort || patHasExplicitScheme) && targetUri.Port != patUri.Port)
                 {
                     continue;
                 }
@@ -849,6 +882,88 @@ namespace Caiqelle.Services
             }
         }
 
+        private static readonly string[] AddressBarNameHints =
+        {
+            "address and search bar", "アドレスと検索バー", "アドレス バー", "アドレスバー",
+            "search with google or enter address", "google で検索、または url を入力",
+            "検索または url を入力", "search or enter address", "url"
+        };
+
+        private static bool IsLikelyBrowserAddressBar(IUIAutomationElement elem, RECT windowRect, bool hasWindowRect)
+        {
+            string? className = null;
+            string? automationId = null;
+            string? name = null;
+            string? ariaRole = null;
+            try
+            {
+                // UIA_ClassNamePropertyId = 30012
+                elem.GetCurrentPropertyValue(30012, out object? cn);
+                className = cn as string;
+            }
+            catch { }
+            try
+            {
+                // UIA_AutomationIdPropertyId = 30011
+                elem.GetCurrentPropertyValue(30011, out object? aid);
+                automationId = aid as string;
+            }
+            catch { }
+
+            // Chromium 系（Chrome / Edge / Brave / Vivaldi / Opera / Arc）および Firefox のアドレスバー固有識別子
+            if (string.Equals(className, "OmniboxViewViews", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(automationId, "urlbar-input", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(automationId, "addressEditBox", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            try
+            {
+                // UIA_NamePropertyId = 30005
+                elem.GetCurrentPropertyValue(30005, out object? nm);
+                name = nm as string;
+            }
+            catch { }
+            try
+            {
+                // UIA_AriaRolePropertyId = 30101（Web ページ内 DOM 要素は AriaRole や HTML クラスを持つことが多い）
+                elem.GetCurrentPropertyValue(30101, out object? ar);
+                ariaRole = ar as string;
+            }
+            catch { }
+
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            if (!string.IsNullOrWhiteSpace(ariaRole) && !string.Equals(ariaRole, "combobox", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            bool nameMatched = AddressBarNameHints.Any(h => name.Contains(h, StringComparison.OrdinalIgnoreCase));
+            if (!nameMatched) return false;
+
+            // Web ページ内 <input> の偽装を防ぐため、ブラウザ上部ツールバー帯（上端 200px 以内）に限定する
+            if (hasWindowRect)
+            {
+                try
+                {
+                    // UIA_BoundingRectanglePropertyId = 30001 (double[4]: left, top, width, height)
+                    elem.GetCurrentPropertyValue(30001, out object? rectObj);
+                    if (rectObj is double[] r && r.Length >= 4)
+                    {
+                        double relTop = r[1] - windowRect.Top;
+                        if (relTop < -10 || relTop > 200)
+                        {
+                            return false;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            return true;
+        }
+
         private static string? TryGetActiveBrowserUrl(IntPtr hwnd)
         {
             IUIAutomation? automation = null;
@@ -865,6 +980,8 @@ namespace Caiqelle.Services
                 root = automation.ElementFromHandle(hwnd);
                 if (root == null) return null;
 
+                bool hasWindowRect = GetWindowRect(hwnd, out RECT winRect);
+
                 // UIA_ControlTypePropertyId = 30003, UIA_EditControlTypeId = 50004
                 editCond = automation.CreatePropertyCondition(30003, 50004);
                 // TreeScope_Subtree = 7
@@ -880,6 +997,8 @@ namespace Caiqelle.Services
                     {
                         elem = edits.GetElement(i);
                         if (elem == null) continue;
+                        // ページ内 <input> による URL ホワイトリスト偽装を防ぐため、ブラウザのアドレスバーのみを対象とする
+                        if (!IsLikelyBrowserAddressBar(elem, winRect, hasWindowRect)) continue;
 
                         string? val = null;
                         try
@@ -1146,16 +1265,23 @@ namespace Caiqelle.Services
                 {
                     quality = 3;
                 }
-                else if (coreLabel.Equals(compactK, StringComparison.OrdinalIgnoreCase) ||
-                         compactLabel.StartsWith(compactK, StringComparison.OrdinalIgnoreCase) ||
-                         coreLabel.StartsWith(compactK, StringComparison.OrdinalIgnoreCase))
+                else if (coreLabel.Equals(compactK, StringComparison.OrdinalIgnoreCase))
                 {
                     quality = 2;
                 }
-                else if (cleanLabel.Contains(trimK, StringComparison.OrdinalIgnoreCase) ||
-                         compactLabel.Contains(compactK, StringComparison.OrdinalIgnoreCase))
+                else if (compactK.Length >= 2)
                 {
-                    quality = 1;
+                    // 1文字キーワード（例: "国"）は OCR 誤認識（"国plan"）や別語句（"全国" 等）への誤爆を防ぐため部分一致を許可しない
+                    if (compactLabel.StartsWith(compactK, StringComparison.OrdinalIgnoreCase) ||
+                        coreLabel.StartsWith(compactK, StringComparison.OrdinalIgnoreCase))
+                    {
+                        quality = 2;
+                    }
+                    else if (cleanLabel.Contains(trimK, StringComparison.OrdinalIgnoreCase) ||
+                             compactLabel.Contains(compactK, StringComparison.OrdinalIgnoreCase))
+                    {
+                        quality = 1;
+                    }
                 }
 
                 if (quality > bestQuality)
@@ -1216,6 +1342,71 @@ namespace Caiqelle.Services
         }
 
         /// <summary>
+        /// カンマ区切りキーワード文字列から比較用に正規化した個別キーワード一覧を抽出する
+        /// </summary>
+        public static List<(string Display, string Normalized)> ParseNormalizedActionKeywords(string? keywordsInput)
+        {
+            var result = new List<(string Display, string Normalized)>();
+            if (string.IsNullOrWhiteSpace(keywordsInput)) return result;
+
+            foreach (string rawPart in keywordsInput.Split(KeywordSeparators, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string display = rawPart.Trim();
+                string normalized = display.Replace(" ", string.Empty).Replace("　", string.Empty);
+                if (normalized.Length > 0)
+                {
+                    result.Add((display, normalized));
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 同一対象サイト（空欄同士を含む）内で、既存マッピングと重複するラベルキーワードがないか検査する
+        /// </summary>
+        public static bool TryFindDuplicateActionKeyword(
+            IEnumerable<ActionFieldMapping> existingMappings,
+            ActionFieldMapping? excludingTarget,
+            string keywordsInput,
+            string? sitePatternInput,
+            out string duplicateKeyword)
+        {
+            duplicateKeyword = string.Empty;
+            var candidateKeywords = ParseNormalizedActionKeywords(keywordsInput);
+            if (candidateKeywords.Count == 0) return false;
+
+            string normalizedSite = NormalizeSitePatternForDuplicateCheck(sitePatternInput);
+
+            foreach (var existing in existingMappings)
+            {
+                if (ReferenceEquals(existing, excludingTarget)) continue;
+                string existingSite = NormalizeSitePatternForDuplicateCheck(existing.SitePattern);
+                if (!string.Equals(existingSite, normalizedSite, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var existingKeywords = ParseNormalizedActionKeywords(existing.Keywords);
+                foreach (var cand in candidateKeywords)
+                {
+                    if (existingKeywords.Any(ek => string.Equals(ek.Normalized, cand.Normalized, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        duplicateKeyword = cand.Display;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static string NormalizeSitePatternForDuplicateCheck(string? sitePattern)
+        {
+            string trimmed = sitePattern?.Trim() ?? string.Empty;
+            return trimmed.TrimEnd('/');
+        }
+
+        /// <summary>
         /// ユーザーの承認後に、対象ウィンドウの同一性を再検証したうえで自動入力を実行する
         /// </summary>
         public async Task<bool> ExecuteFillAsync(ActionDetectionContext context)
@@ -1271,9 +1462,9 @@ namespace Caiqelle.Services
                 for (int i = 0; i < context.Fields.Count; i++)
                 {
                     var field = context.Fields[i];
-                    if (!IsTargetContextStillValid(context.WindowHwnd))
+                    if (!IsTargetContextStillValid(context.WindowHwnd, context.WindowTitle, field.SitePattern))
                     {
-                        fillLog.AppendLine($"[{i}] Abort: Foreground or URL changed before field");
+                        fillLog.AppendLine($"[{i}] Abort: Foreground, title, or URL changed before field");
                         return false;
                     }
 
@@ -1289,9 +1480,9 @@ namespace Caiqelle.Services
                             targetPoint = refreshed.Value;
                         }
 
-                        if (!IsTargetContextStillValid(context.WindowHwnd))
+                        if (!IsTargetContextStillValid(context.WindowHwnd, context.WindowTitle, field.SitePattern))
                         {
-                            fillLog.AppendLine($"[{i}] Abort: Foreground or URL changed after refresh");
+                            fillLog.AppendLine($"[{i}] Abort: Foreground, title, or URL changed after refresh");
                             return false;
                         }
                     }
@@ -1306,17 +1497,17 @@ namespace Caiqelle.Services
                     SetCursorPos(targetPoint.X, targetPoint.Y);
                     SendMouseMoveNudge();
                     await Task.Delay(15);
-                    if (!IsTargetContextStillValid(context.WindowHwnd))
+                    if (!IsTargetContextStillValid(context.WindowHwnd, context.WindowTitle, field.SitePattern))
                     {
-                        fillLog.AppendLine($"[{i}] Abort: Foreground or URL changed before click");
+                        fillLog.AppendLine($"[{i}] Abort: Foreground, title, or URL changed before click");
                         return false;
                     }
                     await SendMouseLeftClickAsync();
                     await Task.Delay(70);
 
-                    if (!IsTargetContextStillValid(context.WindowHwnd))
+                    if (!IsTargetContextStillValid(context.WindowHwnd, context.WindowTitle, field.SitePattern))
                     {
-                        fillLog.AppendLine($"[{i}] Abort: Foreground or URL changed before paste");
+                        fillLog.AppendLine($"[{i}] Abort: Foreground, title, or URL changed before paste");
                         return false;
                     }
                     await SendCtrlVAsync();
@@ -1326,10 +1517,10 @@ namespace Caiqelle.Services
                 }
 
                 // 入力直後の再描画を短時間だけ抑制し、同じ項目が再検知されないよう直近コンテキストと入力済み項目を維持
-                _suppressScanUntilUtc = DateTime.UtcNow.AddMilliseconds(1000);
                 string filledContextKey = BuildContextKey(context.WindowHwnd, context.WindowTitle);
                 lock (_stateLock)
                 {
+                    _suppressScanUntilUtc = DateTime.UtcNow.AddMilliseconds(1000);
                     _lastScannedScreenHash = 0;
                     _lastNotifiedContextKey = filledContextKey;
                     _lastNotifiedFieldSignature = string.Join("|", context.Fields.Select(f => f.FieldId).OrderBy(id => id, StringComparer.Ordinal));
@@ -1359,35 +1550,51 @@ namespace Caiqelle.Services
 #if DEBUG
                 WriteFillDiagnosticLog(fillLog.ToString());
 #endif
-                IntPtr ownHwnd = GetOwnOwnerHwnd();
-                if (_settingsManager.ActionRestoreClipboardAfterFill)
+                // 機密値を実際にクリップボードへコピーした場合のみ復元・クリアを行い、早期中断時に既存クリップボードを誤消去しない
+                if (copiedSensitiveValue)
                 {
-                    bool restored = hadPreviousText && previousClipboardText != null &&
-                                    SetClipboardTextProtected(ownHwnd, previousClipboardText, excludeFromHistory: false);
-                    if (!restored)
+                    IntPtr ownHwnd = GetOwnOwnerHwnd();
+                    if (_settingsManager.ActionRestoreClipboardAfterFill)
                     {
+                        bool restored = hadPreviousText && previousClipboardText != null &&
+                                        SetClipboardTextProtected(ownHwnd, previousClipboardText, excludeFromHistory: false);
+                        if (!restored)
+                        {
+                            ClearClipboard(ownHwnd);
+                        }
+                    }
+                    else
+                    {
+                        // 復元無効時でも自動入力に使用した機密値がクリップボードに残留しないよう必ずクリア
                         ClearClipboard(ownHwnd);
                     }
-                }
-                else if (copiedSensitiveValue)
-                {
-                    // 復元無効時でも自動入力に使用した機密値がクリップボードに残留しないよう必ずクリア
-                    ClearClipboard(ownHwnd);
                 }
                 Interlocked.Exchange(ref _isExecuting, 0);
             }
         }
 
-        private bool IsTargetContextStillValid(IntPtr expectedHwnd)
+        private bool IsTargetContextStillValid(IntPtr expectedHwnd, string expectedTitle, string? fieldSitePattern)
         {
             if (GetForegroundWindow() != expectedHwnd)
             {
                 return false;
             }
-            if (_settingsManager.IsActionUrlWhitelistEnabled)
+            if (!string.Equals(GetWindowTitle(expectedHwnd), expectedTitle, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            bool hasSitePattern = !string.IsNullOrWhiteSpace(fieldSitePattern);
+            if (_settingsManager.IsActionUrlWhitelistEnabled || hasSitePattern)
             {
                 string? activeUrl = TryGetActiveBrowserUrl(expectedHwnd);
-                if (!IsUrlAllowedByWhitelist(activeUrl, _settingsManager.ActionUrlWhitelist))
+                if (_settingsManager.IsActionUrlWhitelistEnabled &&
+                    !IsUrlAllowedByWhitelist(activeUrl, _settingsManager.GetActionUrlWhitelistSnapshot()))
+                {
+                    return false;
+                }
+                if (hasSitePattern &&
+                    !IsUrlAllowedByWhitelist(activeUrl, new[] { fieldSitePattern!.Trim() }))
                 {
                     return false;
                 }
@@ -1418,16 +1625,13 @@ namespace Caiqelle.Services
                 }
                 finally
                 {
-                    if (_disposed)
-                    {
-                        _reuseOcrBitmap?.Dispose();
-                        _reuseOcrBitmap = null;
-                    }
                     _ocrBitmapSemaphore.Release();
+                    TryDisposeReuseOcrBitmapIfDisposed();
                 }
                 if (lines.Count == 0) return null;
 
-                var detected = DetectFormFields(lines, windowTitle, bounds.Location, _settingsManager.ActionMappings);
+                string? activeUrl = TryGetActiveBrowserUrl(hwnd);
+                var detected = DetectFormFields(lines, windowTitle, bounds.Location, _settingsManager.GetActionMappingsSnapshot(), activeUrl);
                 var match = detected.FirstOrDefault(f => string.Equals(f.FieldId, fieldId, StringComparison.Ordinal));
                 return match?.TargetScreenPoint;
             }
@@ -1786,10 +1990,9 @@ namespace Caiqelle.Services
 
         #endregion
 
-        public void Dispose()
+        private void TryDisposeReuseOcrBitmapIfDisposed()
         {
-            if (Interlocked.Exchange(ref _disposedState, 1) != 0) return;
-            StopMonitoring();
+            if (!_disposed) return;
             if (_ocrBitmapSemaphore.Wait(0))
             {
                 try
@@ -1802,6 +2005,13 @@ namespace Caiqelle.Services
                     _ocrBitmapSemaphore.Release();
                 }
             }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposedState, 1) != 0) return;
+            StopMonitoring();
+            TryDisposeReuseOcrBitmapIfDisposed();
         }
     }
 }

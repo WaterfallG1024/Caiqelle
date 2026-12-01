@@ -140,6 +140,7 @@ namespace Caiqelle.Views
 
         public void ShowContext(ActionDetectionContext context)
         {
+            if (_isClosed) return;
             _currentContext = context;
             _isClosingAnim = false;
 
@@ -161,14 +162,22 @@ namespace Caiqelle.Views
             _autoHideTimer.Start();
         }
 
-        public void TriggerApplyFromShortcut() => ApplyButton_Click(this, new RoutedEventArgs());
+        public void TriggerApplyFromShortcut()
+        {
+            if (_isClosed || !_isPillVisible || _currentContext == null) return;
+            ApplyButton_Click(this, new RoutedEventArgs());
+        }
 
-        public void TriggerDismissFromShortcut() => DismissButton_Click(this, new RoutedEventArgs());
+        public void TriggerDismissFromShortcut()
+        {
+            if (_isClosed || !_isPillVisible) return;
+            DismissButton_Click(this, new RoutedEventArgs());
+        }
 
         private void OnThemeChanged(AccentTheme _)
         {
             if (_isClosed) return;
-            DispatcherQueue.TryEnqueue(() =>
+            DispatcherQueue?.TryEnqueue(() =>
             {
                 if (!_isClosed) UpdateThemeBrushes();
             });
@@ -192,6 +201,7 @@ namespace Caiqelle.Views
             _autoHideTimer.Stop();
             _isClosingAnim = false;
             _isPillVisible = false;
+            _currentContext = null;
             ShowCapsuleStoryboard.Stop();
             HideCapsuleStoryboard.Stop();
             _appWindow.Hide();
@@ -275,11 +285,18 @@ namespace Caiqelle.Views
 
         private async void ApplyButton_Click(object sender, RoutedEventArgs e)
         {
-            var ctx = _currentContext;
-            HideImmediately();
-            if (ctx != null)
+            try
             {
-                await _actionService.ExecuteFillAsync(ctx);
+                var ctx = _currentContext;
+                HideImmediately();
+                if (ctx != null)
+                {
+                    await _actionService.ExecuteFillAsync(ctx);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ActionPillWindow] ApplyButton_Click error: {ex.Message}");
             }
         }
 
@@ -312,11 +329,9 @@ namespace Caiqelle.Views
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+        private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex) => NativeMethods.GetWindowLongPtr(hWnd, nIndex);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+        private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong) => NativeMethods.SetWindowLongPtr(hWnd, nIndex, dwNewLong);
 
         [DllImport("gdi32.dll")]
         private static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);

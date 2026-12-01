@@ -54,6 +54,16 @@ namespace Caiqelle.Services
 
                 string json = await response.Content.ReadAsStringAsync();
                 var release = JsonSerializer.Deserialize<ReleaseInfo>(json);
+                if (release != null && !string.IsNullOrWhiteSpace(release.HtmlUrl))
+                {
+                    string expectedPrefix = $"https://github.com/{RepoOwner}/{RepoName}/";
+                    if (!Uri.TryCreate(release.HtmlUrl, UriKind.Absolute, out var parsedUri) ||
+                        !string.Equals(parsedUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                        !parsedUri.AbsoluteUri.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        release.HtmlUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases";
+                    }
+                }
                 return release;
             }
             catch

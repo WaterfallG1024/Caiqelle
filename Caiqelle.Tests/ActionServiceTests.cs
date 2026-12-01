@@ -452,6 +452,9 @@ namespace Caiqelle.Tests
             Assert.True(ActionService.IsUrlAllowedByWhitelist("https://example.org/app/sub", httpsOnlyWhitelist));
             // file:// でドメイン名を含むローカル偽装パスを拒否
             Assert.False(ActionService.IsUrlAllowedByWhitelist("file:///C:/evil/docs.google.com/fake.html", httpsOnlyWhitelist));
+            // スキーム明示＋ポート未指定のパターンで非標準ポート（:8443 等）を拒否
+            Assert.False(ActionService.IsUrlAllowedByWhitelist("https://example.org:8443/app", httpsOnlyWhitelist));
+            Assert.True(ActionService.IsUrlAllowedByWhitelist("https://example.org:443/app", httpsOnlyWhitelist));
         }
 
         [Fact]
@@ -463,6 +466,111 @@ namespace Caiqelle.Tests
             Assert.Equal("Ctrl + Shift + C", binding.DisplayText);
             Assert.True(binding.Matches(ctrl: true, shift: true, alt: false, win: false, vk: 0x43));
             Assert.False(binding.Matches(ctrl: true, shift: false, alt: false, win: false, vk: 0x43));
+        }
+
+        [Fact]
+        public void DetectFormFields_PrefersSiteSpecificMappingOverGeneralMapping()
+        {
+            var lines = new List<OcrLineBox>
+            {
+                new("名前 *", new Rectangle(100, 120, 70, 22)),
+                new("回答を入力", new Rectangle(100, 160, 90, 20)),
+                new("送信", new Rectangle(100, 300, 50, 26))
+            };
+            var mappings = new List<ActionFieldMapping>
+            {
+                new() { Id = "gen1", Keywords = "名前", PlainValue = "共通 太郎", SitePattern = "" },
+                new() { Id = "site1", Keywords = "名前", PlainValue = "学校用 花子", SitePattern = "docs.google.com/forms" },
+                new() { Id = "other1", Keywords = "名前", PlainValue = "別サイト 次郎", SitePattern = "example.org" }
+            };
+
+            var googleFormResult = ActionService.DetectFormFields(
+                lines,
+                "申込 - Google フォーム - Google Chrome",
+                Point.Empty,
+                mappings,
+                "https://docs.google.com/forms/d/e/123/viewform");
+
+            Assert.Single(googleFormResult);
+            Assert.Equal("学校用 花子", googleFormResult[0].PlainValue);
+
+            var otherFormResult = ActionService.DetectFormFields(
+                lines,
+                "申込 - Google フォーム - Google Chrome",
+                Point.Empty,
+                mappings,
+                "https://forms.office.com/r/abc");
+
+            Assert.Single(otherFormResult);
+            Assert.Equal("共通 太郎", otherFormResult[0].PlainValue);
+        }
+
+        [Fact]
+        public void DetectFormFields_SingleCharKeyword_DoesNotFalseMatchPartialTextLikeKuniPlan()
+        {
+            var mappings = new List<ActionFieldMapping>
+            {
+                new() { Id = "country", Keywords = "国", PlainValue = "日本" }
+            };
+
+            // アイコン誤認識 "国plan" や別語句 "全国" には誤検知しないこと
+            var falsePositiveLines = new List<OcrLineBox>
+            {
+                new("出力してください", new Rectangle(100, 100, 160, 22)),
+                new("国plan", new Rectangle(100, 140, 80, 22)),
+                new("全国", new Rectangle(100, 180, 50, 22)),
+                new("送信", new Rectangle(100, 260, 50, 26))
+            };
+            var falseResult = ActionService.DetectFormFields(
+                falsePositiveLines,
+                "チャット - Google Chrome",
+                Point.Empty,
+                mappings);
+            Assert.Empty(falseResult);
+
+            // 完全一致や装飾付き（"国 *" / "1. 国（必須）"）は引き続き正しく検知されること
+            var validLines = new List<OcrLineBox>
+            {
+                new("1. 国（必須） *", new Rectangle(100, 100, 110, 22)),
+                new("回答を入力", new Rectangle(100, 145, 90, 20)),
+                new("送信", new Rectangle(100, 240, 50, 26))
+            };
+            var validResult = ActionService.DetectFormFields(
+                validLines,
+                "登録フォーム - Google Chrome",
+                Point.Empty,
+                mappings);
+            Assert.Single(validResult);
+            Assert.Equal("日本", validResult[0].PlainValue);
+        }
+
+        [Fact]
+        public void TryFindDuplicateActionKeyword_BlocksSameSiteKeywordOverlapAndAllowsDifferentSite()
+        {
+            var existing = new List<ActionFieldMapping>
+            {
+                new() { Id = "1", Keywords = "氏名, 名前", PlainValue = "山田 太郎", SitePattern = "" },
+                new() { Id = "2", Keywords = "メール", PlainValue = "a@example.com", SitePattern = "https://example.com" }
+            };
+
+            // 同一サイト（全サイト）で順序違い・スペース違いを検出
+            Assert.True(ActionService.TryFindDuplicateActionKeyword(existing, null, "名前,氏名", "", out string dup1));
+            Assert.Equal("名前", dup1);
+
+            // 同一サイト（全サイト）で一部キーワード重複を検出
+            Assert.True(ActionService.TryFindDuplicateActionKeyword(existing, null, "フルネーム, 氏名", "", out string dup2));
+            Assert.Equal("氏名", dup2);
+
+            // 末尾スラッシュ違いの同一サイトでも重複検出
+            Assert.True(ActionService.TryFindDuplicateActionKeyword(existing, null, "メール", "https://example.com/", out string dup3));
+            Assert.Equal("メール", dup3);
+
+            // 対象サイトが異なれば同一キーワードでも許可
+            Assert.False(ActionService.TryFindDuplicateActionKeyword(existing, null, "氏名", "docs.google.com/forms", out _));
+            Assert.False(ActionService.TryFindDuplicateActionKeyword(existing, null, "メール", "", out _));
+
+            // 編集対象自身は除外されること
+            Assert.False(ActionService.TryFindDuplicateActionKeyword(existing, existing[0], "名前, 氏名", "", out _));
         }
     }
 }

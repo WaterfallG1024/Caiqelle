@@ -45,6 +45,31 @@ namespace Caiqelle.Views
         private static extern bool SetForegroundWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr lpdwProcessId);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
 
         public FloatingWindow()
@@ -120,7 +145,8 @@ namespace Caiqelle.Views
 
         private void UpdatePositionAndSize()
         {
-            double dpiScale = GetDpiForWindow(_hwnd) / 96.0;
+            GetCursorPos(out POINT cursorPos);
+            double dpiScale = NativeMethods.GetDpiScaleForPoint(cursorPos.X, cursorPos.Y, _hwnd);
             int targetWidth = (int)(592 * dpiScale);
             int targetHeight = (int)(320 * dpiScale);
             if (targetWidth != _lastTargetWidth || targetHeight != _lastTargetHeight)
@@ -130,7 +156,6 @@ namespace Caiqelle.Views
                 _lastTargetHeight = targetHeight;
             }
 
-            GetCursorPos(out POINT cursorPos);
             var displayArea = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(cursorPos.X, cursorPos.Y), DisplayAreaFallback.Primary);
             if (displayArea != null)
             {
@@ -185,13 +210,44 @@ namespace Caiqelle.Views
 
         public bool IsWindowVisible => _appWindow.IsVisible;
 
+        private void ForceForegroundWindow()
+        {
+            IntPtr fgHwnd = GetForegroundWindow();
+            uint curThreadId = GetCurrentThreadId();
+            uint fgThreadId = fgHwnd != IntPtr.Zero ? GetWindowThreadProcessId(fgHwnd, IntPtr.Zero) : 0;
+
+            bool attached = false;
+            if (fgThreadId != 0 && fgThreadId != curThreadId)
+            {
+                attached = AttachThreadInput(curThreadId, fgThreadId, true);
+            }
+
+            try
+            {
+                // 最前面 Z オーダーを強制再適用し、バックグラウンドからの起動でも確実に前面表示・フォーカス取得させる
+                ShowWindow(_hwnd, 5 /* SW_SHOW */);
+                SetWindowPos(_hwnd, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
+                    0x0001 /* SWP_NOMOVE */ | 0x0002 /* SWP_NOSIZE */ | 0x0040 /* SWP_SHOWWINDOW */);
+                BringWindowToTop(_hwnd);
+                SetForegroundWindow(_hwnd);
+            }
+            finally
+            {
+                if (attached)
+                {
+                    AttachThreadInput(curThreadId, fgThreadId, false);
+                }
+            }
+        }
+
         public void ShowAnimated()
         {
             _animGeneration++;
             if (_appWindow.IsVisible)
             {
                 // 既に表示中の場合は連打による再アニメーション・再表示を防ぐ
-                SetForegroundWindow(_hwnd);
+                ForceForegroundWindow();
+                this.Activate();
                 return;
             }
 
@@ -200,7 +256,7 @@ namespace Caiqelle.Views
             // 前回のフェードアウトで Visual.Opacity が 0 のままの場合に備えて即時リセット＆アニメーション開始
             ContentBorder.Opacity = 1;
             _appWindow.Show();
-            SetForegroundWindow(_hwnd);
+            ForceForegroundWindow();
             this.Activate();
 
             if (!_isLoaded) _isLoaded = true;
