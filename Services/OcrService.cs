@@ -339,8 +339,16 @@ namespace Caiqelle.Services
 
         private static readonly HashSet<string> GraphicConfusableTokens = new(StringComparer.Ordinal)
         {
-            "国", "口", "田", "日", "回", "目", "四", "品", "凸", "凹",
-            "○", "◯", "□", "■", "△", "▲", "▽", "▼", "◇", "◆", "☆", "★"
+            "国", "口", "田", "日", "回", "目", "四", "品", "凸", "凹", "皿", "囲", "園", "図", "団",
+            "Δ", "Λ", "ム",
+            "○", "●", "◯", "◎", "〇", "□", "■", "△", "▲", "▽", "▼", "◁", "◀", "▷", "▶",
+            "◇", "◆", "◈", "☆", "★", "⬠", "⬟", "⬡", "⬢", "⬣"
+        };
+
+        // フォント文字としても頻出する英数字は、正円・正多角形に近い縦横比かつ図形ピクセル分布のときのみ除外する
+        private static readonly HashSet<string> AsciiShapeConfusableTokens = new(StringComparer.Ordinal)
+        {
+            "O", "o", "0", "Q", "A", "V"
         };
 
         private sealed record FilteredOcrLine(IReadOnlyList<OcrWord> Words, double FirstWordX, double FirstWordY);
@@ -397,38 +405,38 @@ namespace Caiqelle.Services
 
                     if (line.Words.Count == 1)
                     {
-                        var word = line.Words[0];
-                        string token = word.Text.Trim();
-                        if (GraphicConfusableTokens.Contains(token))
+                        if (ShouldDropGraphicWord(line.Words[0], isStandaloneLine: true, medianHeight, basePtr, stride, bmpW, bmpH))
                         {
-                            var r = word.BoundingRect;
-                            if (medianHeight > 0 && r.Height > medianHeight * 2.5)
-                            {
-                                continue;
-                            }
-                            if (r.Width > 0 && r.Height > 0)
-                            {
-                                double aspect = r.Width / r.Height;
-                                if (aspect > 4.5 || aspect < 0.22) continue;
-                            }
-                            if (basePtr != null && bmpW > 0 && bmpH > 0)
-                            {
-                                int rx = Math.Clamp((int)Math.Floor(r.X), 0, bmpW - 1);
-                                int ry = Math.Clamp((int)Math.Floor(r.Y), 0, bmpH - 1);
-                                int rw = Math.Clamp((int)Math.Ceiling(r.Width), 1, bmpW - rx);
-                                int rh = Math.Clamp((int)Math.Ceiling(r.Height), 1, bmpH - ry);
-                                byte* regionPtr = basePtr + (long)ry * stride + rx * 4L;
-                                int requiredBytes = (rh - 1) * stride + rw * 4;
-                                if (requiredBytes > 0 && IsLikelyGraphicNoisePixels(new ReadOnlySpan<byte>(regionPtr, requiredBytes), rw, rh, stride))
-                                {
-                                    continue;
-                                }
-                            }
+                            continue;
                         }
+
+                        var firstRect = line.Words[0].BoundingRect;
+                        result.Add(new FilteredOcrLine(line.Words, firstRect.X, firstRect.Y));
+                        continue;
                     }
 
-                    var firstRect = line.Words[0].BoundingRect;
-                    result.Add(new FilteredOcrLine(line.Words, firstRect.X, firstRect.Y));
+                    // 複数単語行では、行頭・行末にある図形アイコン（丸・ひし形・三角形・五角形・四角形等）の誤認識単語のみ除外する
+                    int startIdx = 0;
+                    int endIdx = line.Words.Count - 1;
+                    while (startIdx <= endIdx &&
+                           ShouldDropGraphicWord(line.Words[startIdx], isStandaloneLine: false, medianHeight, basePtr, stride, bmpW, bmpH))
+                    {
+                        startIdx++;
+                    }
+                    while (endIdx >= startIdx &&
+                           ShouldDropGraphicWord(line.Words[endIdx], isStandaloneLine: false, medianHeight, basePtr, stride, bmpW, bmpH))
+                    {
+                        endIdx--;
+                    }
+
+                    if (startIdx > endIdx) continue;
+
+                    IReadOnlyList<OcrWord> keptWords = (startIdx == 0 && endIdx == line.Words.Count - 1)
+                        ? line.Words
+                        : line.Words.Skip(startIdx).Take(endIdx - startIdx + 1).ToList();
+
+                    var keptFirstRect = keptWords[0].BoundingRect;
+                    result.Add(new FilteredOcrLine(keptWords, keptFirstRect.X, keptFirstRect.Y));
                 }
             }
             finally
@@ -440,8 +448,63 @@ namespace Caiqelle.Services
             return result;
         }
 
+        private static unsafe bool ShouldDropGraphicWord(
+            OcrWord word,
+            bool isStandaloneLine,
+            double medianHeight,
+            byte* basePtr,
+            int stride,
+            int bmpW,
+            int bmpH)
+        {
+            string token = word.Text.Trim();
+            if (string.IsNullOrEmpty(token)) return false;
+
+            bool isGraphicToken = GraphicConfusableTokens.Contains(token);
+            bool isAsciiShapeToken = !isGraphicToken && AsciiShapeConfusableTokens.Contains(token);
+            if (!isGraphicToken && !isAsciiShapeToken) return false;
+
+            var r = word.BoundingRect;
+            if (isStandaloneLine)
+            {
+                if (medianHeight > 0 && r.Height > medianHeight * 2.5)
+                {
+                    return true;
+                }
+                if (isGraphicToken && r.Width > 0 && r.Height > 0)
+                {
+                    double aspect = r.Width / r.Height;
+                    if (aspect > 4.5 || aspect < 0.22) return true;
+                }
+            }
+
+            if (isAsciiShapeToken)
+            {
+                // 通常の英数字フォント（縦長）を誤って消さないよう、正円・正多角形に近い縦横比のみ対象にする
+                if (r.Width <= 0 || r.Height <= 0) return false;
+                double aspect = r.Width / r.Height;
+                if (aspect < 0.85 || aspect > 1.20) return false;
+            }
+
+            if (basePtr != null && bmpW > 0 && bmpH > 0)
+            {
+                int rx = Math.Clamp((int)Math.Floor(r.X), 0, bmpW - 1);
+                int ry = Math.Clamp((int)Math.Floor(r.Y), 0, bmpH - 1);
+                int rw = Math.Clamp((int)Math.Ceiling(r.Width), 1, bmpW - rx);
+                int rh = Math.Clamp((int)Math.Ceiling(r.Height), 1, bmpH - ry);
+                byte* regionPtr = basePtr + (long)ry * stride + rx * 4L;
+                int requiredBytes = (rh - 1) * stride + rw * 4;
+                if (requiredBytes > 0 && IsLikelyGraphicNoisePixels(new ReadOnlySpan<byte>(regionPtr, requiredBytes), rw, rh, stride))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
-        /// 単語領域のBGRAピクセル分布から、文字ではなく中抜き枠線やベタ塗り図形である可能性が高いか判定する
+        /// 単語領域のBGRAピクセル分布から、文字ではなく中抜き枠線やベタ塗り図形（丸・ひし形・三角形・五角形・四角形等）である可能性が高いか判定する
         /// </summary>
         public static bool IsLikelyGraphicNoisePixels(ReadOnlySpan<byte> bgraPixels, int width, int height, int stride)
         {
@@ -469,13 +532,29 @@ namespace Caiqelle.Services
             int yMinCenter = height / 4;
             int yMaxCenter = height - height / 4;
 
+            int xMinCore = width / 3;
+            int xMaxCore = width - width / 3;
+            int yMinCore = height / 3;
+            int yMaxCore = height - height / 3;
+
+            int yMinUpperCore = height / 4;
+            int yMaxUpperCore = height / 2;
+            int yMinLowerCore = height / 2;
+            int yMaxLowerCore = height - height / 4;
+
             int borderTotal = 0, borderFg = 0;
             int centerTotal = 0, centerFg = 0;
+            int coreTotal = 0, coreFg = 0;
+            int upperCoreTotal = 0, upperCoreFg = 0;
+            int lowerCoreTotal = 0, lowerCoreFg = 0;
 
             for (int y = 0; y < height; y++)
             {
                 int rowOff = y * stride;
                 bool inYCenter = y >= yMinCenter && y < yMaxCenter;
+                bool inYCore = y >= yMinCore && y < yMaxCore;
+                bool inYUpperCore = y >= yMinUpperCore && y < yMaxUpperCore;
+                bool inYLowerCore = y >= yMinLowerCore && y < yMaxLowerCore;
                 for (int x = 0; x < width; x++)
                 {
                     int off = rowOff + x * 4;
@@ -494,16 +573,47 @@ namespace Caiqelle.Services
                         borderTotal++;
                         if (isFg) borderFg++;
                     }
+
+                    if (inYCore && x >= xMinCore && x < xMaxCore)
+                    {
+                        coreTotal++;
+                        if (isFg) coreFg++;
+                    }
+
+                    if (inYUpperCore && x >= xMinCore && x < xMaxCore)
+                    {
+                        upperCoreTotal++;
+                        if (isFg) upperCoreFg++;
+                    }
+
+                    if (inYLowerCore && x >= xMinCore && x < xMaxCore)
+                    {
+                        lowerCoreTotal++;
+                        if (isFg) lowerCoreFg++;
+                    }
                 }
             }
 
-            if (centerTotal == 0 || borderTotal == 0) return false;
+            if (centerTotal == 0 || borderTotal == 0 || coreTotal == 0) return false;
             double centerRatio = (double)centerFg / centerTotal;
             double borderRatio = (double)borderFg / borderTotal;
+            double coreRatio = (double)coreFg / coreTotal;
+            double upperCoreRatio = upperCoreTotal > 0 ? (double)upperCoreFg / upperCoreTotal : 1.0;
+            double lowerCoreRatio = lowerCoreTotal > 0 ? (double)lowerCoreFg / lowerCoreTotal : 1.0;
 
-            // 中抜き枠線（外周に線があり中央がほぼ空）または大きいベタ塗り図形を弾く
-            if (borderRatio >= 0.12 && centerRatio < 0.08) return true;
-            if (width >= 18 && height >= 18 && centerRatio > 0.85) return true;
+            // 1. 中抜き図形（四角形・丸・ひし形・三角形△/▽・五角形など、外周に輪郭線があり内部が空）
+            if (borderRatio >= 0.06 && centerRatio < 0.08) return true;
+            if (borderRatio >= 0.06 && coreRatio < 0.05 && centerRatio < 0.14) return true;
+            if (borderRatio >= 0.06 && (lowerCoreRatio < 0.05 || upperCoreRatio < 0.05) && centerRatio < 0.28) return true;
+
+            // 2. ベタ塗り図形（丸・ひし形・三角形・五角形・四角形など、中心コアが高密度に塗りつぶされている）
+            if (width >= 12 && height >= 12)
+            {
+                if (coreRatio >= 0.85 && centerRatio >= 0.60) return true;
+                if (lowerCoreTotal > 0 && lowerCoreRatio >= 0.85 && centerRatio >= 0.55) return true;
+                if (upperCoreTotal > 0 && upperCoreRatio >= 0.85 && centerRatio >= 0.55) return true;
+            }
+
             return false;
         }
 

@@ -1,3 +1,7 @@
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using Caiqelle.Services;
 using Xunit;
 
@@ -78,6 +82,92 @@ namespace Caiqelle.Tests
                 }
             }
             Assert.False(OcrService.IsLikelyGraphicNoisePixels(charLike, w, h, stride));
+        }
+
+        [Theory]
+        [InlineData("circle", false)]
+        [InlineData("circle", true)]
+        [InlineData("diamond", false)]
+        [InlineData("diamond", true)]
+        [InlineData("triangle", false)]
+        [InlineData("triangle", true)]
+        [InlineData("inverted_triangle", false)]
+        [InlineData("inverted_triangle", true)]
+        [InlineData("pentagon", false)]
+        [InlineData("pentagon", true)]
+        public void IsLikelyGraphicNoisePixels_DetectsCircleDiamondTrianglePentagon(string shape, bool filled)
+        {
+            const int w = 32;
+            const int h = 32;
+            using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.White);
+                using var brush = new SolidBrush(Color.Black);
+                using var pen = new Pen(Color.Black, 2f);
+
+                if (shape == "circle")
+                {
+                    if (filled) g.FillEllipse(brush, 3, 3, w - 6, h - 6);
+                    else g.DrawEllipse(pen, 3, 3, w - 6, h - 6);
+                }
+                else
+                {
+                    PointF[] pts = shape switch
+                    {
+                        "diamond" => new[]
+                        {
+                            new PointF(w / 2f, 2),
+                            new PointF(w - 2, h / 2f),
+                            new PointF(w / 2f, h - 2),
+                            new PointF(2, h / 2f)
+                        },
+                        "triangle" => new[]
+                        {
+                            new PointF(w / 2f, 2),
+                            new PointF(w - 2, h - 2),
+                            new PointF(2, h - 2)
+                        },
+                        "inverted_triangle" => new[]
+                        {
+                            new PointF(2, 2),
+                            new PointF(w - 2, 2),
+                            new PointF(w / 2f, h - 2)
+                        },
+                        "pentagon" => CreateRegularPolygon(w / 2f, h / 2f, 13f, 5),
+                        _ => throw new ArgumentOutOfRangeException(nameof(shape))
+                    };
+
+                    if (filled) g.FillPolygon(brush, pts);
+                    else g.DrawPolygon(pen, pts);
+                }
+            }
+
+            var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int totalBytes = data.Stride * h;
+                byte[] pixels = new byte[totalBytes];
+                Marshal.Copy(data.Scan0, pixels, 0, totalBytes);
+                Assert.True(OcrService.IsLikelyGraphicNoisePixels(pixels, w, h, data.Stride));
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
+        }
+
+        private static PointF[] CreateRegularPolygon(float cx, float cy, float radius, int sides)
+        {
+            var pts = new PointF[sides];
+            for (int i = 0; i < sides; i++)
+            {
+                double angle = -Math.PI / 2.0 + 2.0 * Math.PI * i / sides;
+                pts[i] = new PointF(
+                    cx + (float)(radius * Math.Cos(angle)),
+                    cy + (float)(radius * Math.Sin(angle)));
+            }
+            return pts;
         }
 
         private static void FillSolid(byte[] buf, int w, int h, int stride, byte b, byte g, byte r)

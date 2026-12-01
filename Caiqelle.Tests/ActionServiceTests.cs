@@ -504,5 +504,73 @@ namespace Caiqelle.Tests
             Assert.Single(otherFormResult);
             Assert.Equal("共通 太郎", otherFormResult[0].PlainValue);
         }
+
+        [Fact]
+        public void DetectFormFields_SingleCharKeyword_DoesNotFalseMatchPartialTextLikeKuniPlan()
+        {
+            var mappings = new List<ActionFieldMapping>
+            {
+                new() { Id = "country", Keywords = "国", PlainValue = "日本" }
+            };
+
+            // アイコン誤認識 "国plan" や別語句 "全国" には誤検知しないこと
+            var falsePositiveLines = new List<OcrLineBox>
+            {
+                new("出力してください", new Rectangle(100, 100, 160, 22)),
+                new("国plan", new Rectangle(100, 140, 80, 22)),
+                new("全国", new Rectangle(100, 180, 50, 22)),
+                new("送信", new Rectangle(100, 260, 50, 26))
+            };
+            var falseResult = ActionService.DetectFormFields(
+                falsePositiveLines,
+                "チャット - Google Chrome",
+                Point.Empty,
+                mappings);
+            Assert.Empty(falseResult);
+
+            // 完全一致や装飾付き（"国 *" / "1. 国（必須）"）は引き続き正しく検知されること
+            var validLines = new List<OcrLineBox>
+            {
+                new("1. 国（必須） *", new Rectangle(100, 100, 110, 22)),
+                new("回答を入力", new Rectangle(100, 145, 90, 20)),
+                new("送信", new Rectangle(100, 240, 50, 26))
+            };
+            var validResult = ActionService.DetectFormFields(
+                validLines,
+                "登録フォーム - Google Chrome",
+                Point.Empty,
+                mappings);
+            Assert.Single(validResult);
+            Assert.Equal("日本", validResult[0].PlainValue);
+        }
+
+        [Fact]
+        public void TryFindDuplicateActionKeyword_BlocksSameSiteKeywordOverlapAndAllowsDifferentSite()
+        {
+            var existing = new List<ActionFieldMapping>
+            {
+                new() { Id = "1", Keywords = "氏名, 名前", PlainValue = "山田 太郎", SitePattern = "" },
+                new() { Id = "2", Keywords = "メール", PlainValue = "a@example.com", SitePattern = "https://example.com" }
+            };
+
+            // 同一サイト（全サイト）で順序違い・スペース違いを検出
+            Assert.True(ActionService.TryFindDuplicateActionKeyword(existing, null, "名前,氏名", "", out string dup1));
+            Assert.Equal("名前", dup1);
+
+            // 同一サイト（全サイト）で一部キーワード重複を検出
+            Assert.True(ActionService.TryFindDuplicateActionKeyword(existing, null, "フルネーム, 氏名", "", out string dup2));
+            Assert.Equal("氏名", dup2);
+
+            // 末尾スラッシュ違いの同一サイトでも重複検出
+            Assert.True(ActionService.TryFindDuplicateActionKeyword(existing, null, "メール", "https://example.com/", out string dup3));
+            Assert.Equal("メール", dup3);
+
+            // 対象サイトが異なれば同一キーワードでも許可
+            Assert.False(ActionService.TryFindDuplicateActionKeyword(existing, null, "氏名", "docs.google.com/forms", out _));
+            Assert.False(ActionService.TryFindDuplicateActionKeyword(existing, null, "メール", "", out _));
+
+            // 編集対象自身は除外されること
+            Assert.False(ActionService.TryFindDuplicateActionKeyword(existing, existing[0], "名前, 氏名", "", out _));
+        }
     }
 }

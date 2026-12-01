@@ -900,16 +900,19 @@ namespace Caiqelle.ViewModels
                 return;
             }
 
-            // 既存項目との完全一致重複をチェック（同じラベルでも対象サイトが異なれば登録可能）
-            foreach (var existing in ActionMappings)
+            if (ActionService.ParseNormalizedActionKeywords(keywords).Count == 0)
             {
-                if (string.Equals(existing.Keywords?.Trim(), keywords, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(existing.SitePattern?.Trim() ?? string.Empty, sitePattern, StringComparison.OrdinalIgnoreCase))
-                {
-                    ActionValidationErrorMessage = "同じラベルキーワードと対象サイトの組み合わせがすでに登録されています。";
-                    IsActionValidationErrorOpen = true;
-                    return;
-                }
+                ActionValidationErrorMessage = "有効なラベルキーワードを入力してください。";
+                IsActionValidationErrorOpen = true;
+                return;
+            }
+
+            // 同一対象サイト内でのキーワード単位の重複をチェック（対象サイトが異なれば同一ラベルでも登録可能）
+            if (ActionService.TryFindDuplicateActionKeyword(ActionMappings, null, keywords, sitePattern, out string dupKeyword))
+            {
+                ActionValidationErrorMessage = $"同じ対象サイトにラベルキーワード「{dupKeyword}」がすでに登録されています。";
+                IsActionValidationErrorOpen = true;
+                return;
             }
 
             var mapping = new ActionFieldMapping
@@ -964,15 +967,16 @@ namespace Caiqelle.ViewModels
                 return false;
             }
 
-            foreach (var existing in ActionMappings)
+            if (ActionService.ParseNormalizedActionKeywords(keywords).Count == 0)
             {
-                if (ReferenceEquals(existing, target)) continue;
-                if (string.Equals(existing.Keywords?.Trim(), keywords, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(existing.SitePattern?.Trim() ?? string.Empty, sitePattern, StringComparison.OrdinalIgnoreCase))
-                {
-                    errorMessage = "同じラベルキーワードと対象サイトの組み合わせがすでに登録されています。";
-                    return false;
-                }
+                errorMessage = "有効なラベルキーワードを入力してください。";
+                return false;
+            }
+
+            if (ActionService.TryFindDuplicateActionKeyword(ActionMappings, target, keywords, sitePattern, out string dupKeyword))
+            {
+                errorMessage = $"同じ対象サイトにラベルキーワード「{dupKeyword}」がすでに登録されています。";
+                return false;
             }
 
             target.Keywords = keywords;

@@ -1182,16 +1182,23 @@ namespace Caiqelle.Services
                 {
                     quality = 3;
                 }
-                else if (coreLabel.Equals(compactK, StringComparison.OrdinalIgnoreCase) ||
-                         compactLabel.StartsWith(compactK, StringComparison.OrdinalIgnoreCase) ||
-                         coreLabel.StartsWith(compactK, StringComparison.OrdinalIgnoreCase))
+                else if (coreLabel.Equals(compactK, StringComparison.OrdinalIgnoreCase))
                 {
                     quality = 2;
                 }
-                else if (cleanLabel.Contains(trimK, StringComparison.OrdinalIgnoreCase) ||
-                         compactLabel.Contains(compactK, StringComparison.OrdinalIgnoreCase))
+                else if (compactK.Length >= 2)
                 {
-                    quality = 1;
+                    // 1文字キーワード（例: "国"）は OCR 誤認識（"国plan"）や別語句（"全国" 等）への誤爆を防ぐため部分一致を許可しない
+                    if (compactLabel.StartsWith(compactK, StringComparison.OrdinalIgnoreCase) ||
+                        coreLabel.StartsWith(compactK, StringComparison.OrdinalIgnoreCase))
+                    {
+                        quality = 2;
+                    }
+                    else if (cleanLabel.Contains(trimK, StringComparison.OrdinalIgnoreCase) ||
+                             compactLabel.Contains(compactK, StringComparison.OrdinalIgnoreCase))
+                    {
+                        quality = 1;
+                    }
                 }
 
                 if (quality > bestQuality)
@@ -1249,6 +1256,71 @@ namespace Caiqelle.Services
             string s = raw.Trim();
             s = s.TrimEnd('*', '＊', ':', '：', ' ');
             return s.Trim();
+        }
+
+        /// <summary>
+        /// カンマ区切りキーワード文字列から比較用に正規化した個別キーワード一覧を抽出する
+        /// </summary>
+        public static List<(string Display, string Normalized)> ParseNormalizedActionKeywords(string? keywordsInput)
+        {
+            var result = new List<(string Display, string Normalized)>();
+            if (string.IsNullOrWhiteSpace(keywordsInput)) return result;
+
+            foreach (string rawPart in keywordsInput.Split(KeywordSeparators, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string display = rawPart.Trim();
+                string normalized = display.Replace(" ", string.Empty).Replace("　", string.Empty);
+                if (normalized.Length > 0)
+                {
+                    result.Add((display, normalized));
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 同一対象サイト（空欄同士を含む）内で、既存マッピングと重複するラベルキーワードがないか検査する
+        /// </summary>
+        public static bool TryFindDuplicateActionKeyword(
+            IEnumerable<ActionFieldMapping> existingMappings,
+            ActionFieldMapping? excludingTarget,
+            string keywordsInput,
+            string? sitePatternInput,
+            out string duplicateKeyword)
+        {
+            duplicateKeyword = string.Empty;
+            var candidateKeywords = ParseNormalizedActionKeywords(keywordsInput);
+            if (candidateKeywords.Count == 0) return false;
+
+            string normalizedSite = NormalizeSitePatternForDuplicateCheck(sitePatternInput);
+
+            foreach (var existing in existingMappings)
+            {
+                if (ReferenceEquals(existing, excludingTarget)) continue;
+                string existingSite = NormalizeSitePatternForDuplicateCheck(existing.SitePattern);
+                if (!string.Equals(existingSite, normalizedSite, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var existingKeywords = ParseNormalizedActionKeywords(existing.Keywords);
+                foreach (var cand in candidateKeywords)
+                {
+                    if (existingKeywords.Any(ek => string.Equals(ek.Normalized, cand.Normalized, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        duplicateKeyword = cand.Display;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static string NormalizeSitePatternForDuplicateCheck(string? sitePattern)
+        {
+            string trimmed = sitePattern?.Trim() ?? string.Empty;
+            return trimmed.TrimEnd('/');
         }
 
         /// <summary>
