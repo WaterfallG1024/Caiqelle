@@ -266,6 +266,15 @@ namespace Caiqelle.Views
 
         private void RootGrid_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
         {
+            // Win+Shift+S 等の修飾キー付きショートカットで 1 キーアクセラレータ（S＝Sticky Text 等）が誤発火しないよう除外する
+            bool hasModifier =
+                IsVirtualKeyDown(Windows.System.VirtualKey.Control) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.Shift) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.Menu) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.LeftWindows) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.RightWindows);
+            if (hasModifier) return;
+
             switch (e.Key)
             {
                 case Windows.System.VirtualKey.C:
@@ -309,6 +318,12 @@ namespace Caiqelle.Views
                     e.Handled = true;
                     break;
             }
+        }
+
+        private static bool IsVirtualKeyDown(Windows.System.VirtualKey key)
+        {
+            var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key);
+            return (state & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
         }
 
         private void Card_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)

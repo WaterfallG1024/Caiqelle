@@ -20,6 +20,7 @@ namespace Caiqelle.Services
 
         private const uint CF_BITMAP = 2;
         private const uint CF_DIB = 8;
+        private const uint CF_UNICODETEXT = 13;
         private const uint GMEM_MOVEABLE = 0x0002;
         private static readonly uint CF_PNG = RegisterClipboardFormat("PNG");
 
@@ -90,6 +91,168 @@ namespace Caiqelle.Services
             }
 
             return ok;
+        }
+
+        /// <summary>
+        /// テキストをクリップボードへ確実にコピーする（WinRT 優先・失敗時は Win32 CF_UNICODETEXT へフォールバック）
+        /// </summary>
+        public async Task<bool> CopyTextAsync(string text, bool showNotification = true, DispatcherQueue? dispatcherQueue = null, string notificationMessage = "テキストをクリップボードにコピーしました")
+        {
+            if (string.IsNullOrEmpty(text))
+                return false;
+
+            var app = Microsoft.UI.Xaml.Application.Current as App;
+            var dispatcher = dispatcherQueue
+                ?? app?.ClipboardOwnerWindow?.DispatcherQueue
+                ?? app?.MainWindow?.DispatcherQueue
+                ?? DispatcherQueue.GetForCurrentThread();
+
+            bool ok = false;
+            await _clipboardLock.WaitAsync();
+            try
+            {
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    bool written = await TryWriteTextOnDispatcherAsync(dispatcher, text);
+                    if (written)
+                    {
+                        await Task.Delay(50);
+                        if (await VerifyTextClipboardFormatOnDispatcherAsync(dispatcher))
+                        {
+                            ok = true;
+                            break;
+                        }
+                    }
+                    await Task.Delay(40);
+                }
+            }
+            finally
+            {
+                _clipboardLock.Release();
+            }
+
+            if (ok && showNotification)
+            {
+                if (dispatcher != null && !dispatcher.HasThreadAccess)
+                {
+                    dispatcher.TryEnqueue(() =>
+                        _notificationService.ShowNotification(notificationMessage, "\uE8C8"));
+                }
+                else
+                {
+                    _notificationService.ShowNotification(notificationMessage, "\uE8C8");
+                }
+            }
+
+            return ok;
+        }
+
+        private static async Task<bool> TryWriteTextOnDispatcherAsync(DispatcherQueue? dispatcher, string text)
+        {
+            if (dispatcher != null && !dispatcher.HasThreadAccess)
+            {
+                var tcs = new TaskCompletionSource<bool>();
+                if (!dispatcher.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        tcs.TrySetResult(WriteTextPreferred(text));
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[ClipboardService] Text dispatcher write error: {ex.Message}");
+                        tcs.TrySetResult(false);
+                    }
+                }))
+                {
+                    return WriteTextNative(IntPtr.Zero, text);
+                }
+                return await tcs.Task;
+            }
+
+            return WriteTextPreferred(text);
+        }
+
+        private static bool WriteTextPreferred(string text)
+        {
+            try
+            {
+                var dataPackage = new Windows.ApplicationModel.DataTransfer.DataPackage
+                {
+                    RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy
+                };
+                dataPackage.SetText(text);
+                var options = new Windows.ApplicationModel.DataTransfer.ClipboardContentOptions
+                {
+                    IsAllowedInHistory = true,
+                    IsRoamable = false
+                };
+                if (Windows.ApplicationModel.DataTransfer.Clipboard.SetContentWithOptions(dataPackage, options))
+                {
+                    try { Windows.ApplicationModel.DataTransfer.Clipboard.Flush(); } catch { }
+                    if (IsClipboardFormatAvailable(CF_UNICODETEXT))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ClipboardService] WinRT text clipboard fallback to Win32: {ex.Message}");
+            }
+
+            return WriteTextNative(GetClipboardOwnerHwnd(), text);
+        }
+
+        private static bool WriteTextNative(IntPtr ownerHwnd, string text)
+        {
+            try
+            {
+                byte[] utf16Bytes = System.Text.Encoding.Unicode.GetBytes(text + "\0");
+                bool opened = false;
+                for (int i = 0; i < 15; i++)
+                {
+                    if (OpenClipboard(ownerHwnd))
+                    {
+                        opened = true;
+                        break;
+                    }
+                    Thread.Sleep(20);
+                }
+                if (!opened) return false;
+
+                try
+                {
+                    if (!EmptyClipboard()) return false;
+                    return SetClipboardBytes(CF_UNICODETEXT, utf16Bytes);
+                }
+                finally
+                {
+                    CloseClipboard();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ClipboardService] Text copy error: {ex.Message}");
+                return false;
+            }
+        }
+
+        private static async Task<bool> VerifyTextClipboardFormatOnDispatcherAsync(DispatcherQueue? dispatcher)
+        {
+            if (dispatcher != null && !dispatcher.HasThreadAccess)
+            {
+                var tcs = new TaskCompletionSource<bool>();
+                if (dispatcher.TryEnqueue(() =>
+                {
+                    try { tcs.TrySetResult(IsClipboardFormatAvailable(CF_UNICODETEXT)); }
+                    catch { tcs.TrySetResult(false); }
+                }))
+                {
+                    return await tcs.Task;
+                }
+            }
+            return IsClipboardFormatAvailable(CF_UNICODETEXT);
         }
 
         private static IntPtr GetClipboardOwnerHwnd()

@@ -68,6 +68,7 @@ namespace Caiqelle.Views
 
             if (appWindow.Presenter is OverlappedPresenter presenter)
             {
+                presenter.IsAlwaysOnTop = true;
                 presenter.Maximize();
             }
 
@@ -284,11 +285,55 @@ namespace Caiqelle.Views
 
         private static void BringToForeground(IntPtr hWnd)
         {
-            ShowWindow(hWnd, SW_SHOWMAXIMIZED);
-            SetForegroundWindow(hWnd);
+            IntPtr fgHwnd = GetForegroundWindow();
+            uint curThreadId = GetCurrentThreadId();
+            uint fgThreadId = fgHwnd != IntPtr.Zero ? GetWindowThreadProcessId(fgHwnd, IntPtr.Zero) : 0;
+
+            bool attached = false;
+            if (fgThreadId != 0 && fgThreadId != curThreadId)
+            {
+                attached = AttachThreadInput(curThreadId, fgThreadId, true);
+            }
+
+            try
+            {
+                ShowWindow(hWnd, SW_SHOWMAXIMIZED);
+                SetWindowPos(hWnd, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
+                    0x0001 /* SWP_NOMOVE */ | 0x0002 /* SWP_NOSIZE */ | 0x0040 /* SWP_SHOWWINDOW */);
+                BringWindowToTop(hWnd);
+                SetForegroundWindow(hWnd);
+            }
+            finally
+            {
+                if (attached)
+                {
+                    AttachThreadInput(curThreadId, fgThreadId, false);
+                }
+            }
         }
 
         private const int SW_SHOWMAXIMIZED = 3;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr lpdwProcessId);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
         [DllImport("user32.dll")]
         private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);

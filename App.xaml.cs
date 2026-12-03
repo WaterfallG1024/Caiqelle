@@ -651,14 +651,69 @@ namespace Caiqelle
             appWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, width, height));
             
             Caiqelle.Views.WindowExtensions.Show(_window);
-            SetForegroundWindow(hwnd);
+            ForceForegroundTopMost(hwnd);
             _window.Activate();
+        }
+
+        private static void ForceForegroundTopMost(IntPtr hwnd)
+        {
+            IntPtr fgHwnd = GetForegroundWindow();
+            uint curThreadId = GetCurrentThreadId();
+            uint fgThreadId = fgHwnd != IntPtr.Zero ? GetWindowThreadProcessId(fgHwnd, IntPtr.Zero) : 0;
+
+            bool attached = false;
+            if (fgThreadId != 0 && fgThreadId != curThreadId)
+            {
+                attached = AttachThreadInput(curThreadId, fgThreadId, true);
+            }
+
+            try
+            {
+                // 他のウィンドウがある場合でも必ず最前面へ表示しフォーカスを取得する
+                ShowWindow(hwnd, 5 /* SW_SHOW */);
+                SetWindowPos(hwnd, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
+                    0x0001 /* SWP_NOMOVE */ | 0x0002 /* SWP_NOSIZE */ | 0x0040 /* SWP_SHOWWINDOW */);
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+            }
+            finally
+            {
+                if (attached)
+                {
+                    AttachThreadInput(curThreadId, fgThreadId, false);
+                }
+            }
         }
 
         // Win32 P/Invoke宣言
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr lpdwProcessId);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] bool fAttach);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern IntPtr CreatePopupMenu();

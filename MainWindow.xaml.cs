@@ -60,6 +60,7 @@ namespace Caiqelle
                 presenter.IsMaximizable = false;
                 presenter.IsMinimizable = false;
                 presenter.IsResizable = false;
+                presenter.IsAlwaysOnTop = true;
                 presenter.SetBorderAndTitleBar(false, false);
             }
             Views.NativeMethods.GetCursorPos(out var cursorPos);
