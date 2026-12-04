@@ -481,7 +481,7 @@ namespace Caiqelle
             if (sender is Button btn)
             {
                 btn.CenterPoint = new Vector3((float)(btn.ActualWidth / 2), (float)(btn.ActualHeight / 2), 0f);
-                btn.Scale = new Vector3(1.04f, 1.04f, 1.0f);
+                btn.Scale = new Vector3(1.015f, 1.015f, 1.0f);
             }
         }
 

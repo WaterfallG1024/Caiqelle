@@ -382,7 +382,8 @@ namespace Caiqelle
             try
             {
                 var settings = Services.GetRequiredService<SettingsManager>();
-                Services.GetRequiredService<ThemeService>().ApplyTheme(settings.AccentTheme, settings.AppThemeMode);
+                // ブランドカラーをクリムゾンレッドへ統一（テーマカラー選択コードは保持）
+                Services.GetRequiredService<ThemeService>().ApplyTheme(AccentTheme.Red, settings.AppThemeMode);
 
                 // Instantiate a hidden window to provide a XamlRoot and DispatcherQueue for the background logic
                 _hiddenTrayWindow = new Views.HiddenTrayWindow();
@@ -641,8 +642,8 @@ namespace Caiqelle
 
             var workArea = displayArea.WorkArea;
             double dpiScale = Views.NativeMethods.GetDpiForWindow(hwnd) / 96.0;
-            int width = Math.Min((int)Math.Round(560 * dpiScale), (int)(workArea.Width * 0.90));
-            int height = Math.Min((int)Math.Round(580 * dpiScale), (int)(workArea.Height * 0.85));
+            int width = Math.Min((int)Math.Round(580 * dpiScale), (int)(workArea.Width * 0.90));
+            int height = Math.Min((int)Math.Round(670 * dpiScale), (int)(workArea.Height * 0.88));
             int margin = (int)Math.Round(12 * dpiScale);
 
             int x = Math.Max(workArea.X, workArea.X + workArea.Width - width - margin);

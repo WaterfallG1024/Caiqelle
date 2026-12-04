@@ -62,14 +62,15 @@ namespace Caiqelle.Services
 
                     if (written)
                     {
-                        await Task.Delay(80);
+                        // 1回目は WinRT Flush 完了直後の確認を高速化（25ms）、リトライ時のみ余裕を持って待機（60ms）
+                        await Task.Delay(attempt == 0 ? 25 : 60);
                         if (await VerifyClipboardFormatOnDispatcherAsync(dispatcher))
                         {
                             ok = true;
                             break;
                         }
                     }
-                    await Task.Delay(50);
+                    await Task.Delay(40);
                 }
             }
             finally
@@ -116,14 +117,14 @@ namespace Caiqelle.Services
                     bool written = await TryWriteTextOnDispatcherAsync(dispatcher, text);
                     if (written)
                     {
-                        await Task.Delay(50);
+                        await Task.Delay(attempt == 0 ? 20 : 50);
                         if (await VerifyTextClipboardFormatOnDispatcherAsync(dispatcher))
                         {
                             ok = true;
                             break;
                         }
                     }
-                    await Task.Delay(40);
+                    await Task.Delay(35);
                 }
             }
             finally

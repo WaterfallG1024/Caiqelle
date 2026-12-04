@@ -60,7 +60,7 @@ namespace Caiqelle.Services
             new(AccentTheme.Purple,  "バイオレットパープル", "#A855F7", Color.FromArgb(255, 168, 85, 247)),
             new(AccentTheme.Orange,  "サンセットオレンジ", "#FF8C00", Color.FromArgb(255, 255, 140, 0)),
             new(AccentTheme.Pink,    "ホットピンク",       "#FF1493", Color.FromArgb(255, 255, 20, 147)),
-            new(AccentTheme.Red,     "クリムゾンレッド",   "#FF3B30", Color.FromArgb(255, 255, 59, 48)),
+            new(AccentTheme.Red,     "クリムゾンレッド",   "#E11D48", Color.FromArgb(255, 225, 29, 72)),
             new(AccentTheme.Gold,    "アンバーゴールド",   "#FFCC00", Color.FromArgb(255, 255, 204, 0)),
             new(AccentTheme.Lime,    "ライムネオン",       "#76FF03", Color.FromArgb(255, 118, 255, 3)),
             new(AccentTheme.Blue,    "ディープアズール",   "#3B82F6", Color.FromArgb(255, 59, 130, 246)),
@@ -74,7 +74,7 @@ namespace Caiqelle.Services
             AccentTheme.Purple => Color.FromArgb(255, 168, 85, 247),
             AccentTheme.Orange => Color.FromArgb(255, 255, 140, 0),
             AccentTheme.Pink   => Color.FromArgb(255, 255, 20, 147),
-            AccentTheme.Red    => Color.FromArgb(255, 255, 59, 48),
+            AccentTheme.Red    => Color.FromArgb(255, 225, 29, 72),
             AccentTheme.Gold   => Color.FromArgb(255, 255, 204, 0),
             AccentTheme.Lime   => Color.FromArgb(255, 118, 255, 3),
             AccentTheme.Blue   => Color.FromArgb(255, 59, 130, 246),
@@ -171,10 +171,12 @@ namespace Caiqelle.Services
             bool isDark = IsDarkActive;
             Color rawPrimary = GetAccentColor(theme);
 
-            // ライトモードでは白背景上での視認性（コントラスト比）を確保するためトーンを落ち着かせる
+            // ライトモードでは白背景上での視認性（WCAG AA コントラスト比）を確保するため深みのあるクリムゾンへ調整
             Color effectivePrimary = isDark
                 ? rawPrimary
-                : (theme == AccentTheme.White ? Color.FromArgb(255, 71, 85, 105) : ScaleColor(rawPrimary, 0.56, 255));
+                : (theme == AccentTheme.Red
+                    ? Color.FromArgb(255, 190, 18, 60)
+                    : (theme == AccentTheme.White ? Color.FromArgb(255, 71, 85, 105) : ScaleColor(rawPrimary, 0.56, 255)));
 
             Color secondary = isDark
                 ? BlendWithWhite(rawPrimary, 0.28)
@@ -234,6 +236,22 @@ namespace Caiqelle.Services
                 // 削除・解除等の危険操作用カラー（ダーク背景で高コントラスト）
                 SetOrUpdateBrush(resources, "FuncPinkBrush", Color.FromArgb(255, 255, 117, 138));
                 SetOrUpdateBrush(resources, "FuncPinkBgBrush", Color.FromArgb(0x28, 255, 92, 130));
+
+                // Bento UI ダークモード専用ブラシ（クリムゾンレッド統一）
+                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x66, 0xE1, 0x1D, 0x48));
+                SetOrUpdateBrush(resources, "HeroCardForegroundBrush", Color.FromArgb(255, 255, 255, 255));
+                SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", Color.FromArgb(255, 0xE1, 0x1D, 0x48));
+                SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", Color.FromArgb(0x28, 255, 255, 255));
+                SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", Color.FromArgb(0x38, 255, 255, 255));
+                SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", Color.FromArgb(0xB8, 0x1A, 0x1B, 0x1F));
+                SetOrUpdateBrush(resources, "BentoCardBorderBrush", Color.FromArgb(0x1E, 255, 255, 255));
+                SetOrUpdateBrush(resources, "BentoDividerBrush", Color.FromArgb(0x18, 255, 255, 255));
+                SetOrUpdateBrush(resources, "BentoHoverOverlayBrush", Color.FromArgb(0x14, 255, 255, 255));
+                SetOrUpdateBrush(resources, "BentoPressedOverlayBrush", Color.FromArgb(0x08, 255, 255, 255));
+                SetOrUpdateBrush(resources, "KeycapBackgroundBrush", Color.FromArgb(0x22, 255, 255, 255));
+                SetOrUpdateBrush(resources, "KeycapBorderBrush", Color.FromArgb(0x1F, 255, 255, 255));
+                SetOrUpdateBrush(resources, "KeycapForegroundBrush", Color.FromArgb(255, 224, 224, 232));
+                SetOrUpdateBrush(resources, "BentoWindowSurfaceBrush", Color.FromArgb(0xE8, 0x12, 0x13, 0x17));
             }
             else
             {
@@ -251,8 +269,63 @@ namespace Caiqelle.Services
                 SetOrUpdateBrush(resources, "FluentSurfaceStrokeBrush", Color.FromArgb(0x22, 0, 0, 0));
 
                 // 削除・解除等の危険操作用カラー（ライト背景で高コントラスト）
-                SetOrUpdateBrush(resources, "FuncPinkBrush", Color.FromArgb(255, 196, 43, 28));
-                SetOrUpdateBrush(resources, "FuncPinkBgBrush", Color.FromArgb(0x18, 196, 43, 28));
+                SetOrUpdateBrush(resources, "FuncPinkBrush", Color.FromArgb(255, 190, 18, 60));
+                SetOrUpdateBrush(resources, "FuncPinkBgBrush", Color.FromArgb(0x18, 190, 18, 60));
+
+                // Bento UI ライトモード専用ブラシ（クリーンな白カード＋深紅クリムゾンヒーローで引き締め）
+                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x38, 0x88, 0x13, 0x37));
+                SetOrUpdateBrush(resources, "HeroCardForegroundBrush", Color.FromArgb(255, 255, 255, 255));
+                SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", Color.FromArgb(255, 0xE1, 0x1D, 0x48));
+                SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", Color.FromArgb(0x30, 255, 255, 255));
+                SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", Color.FromArgb(0x48, 255, 255, 255));
+                SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", Color.FromArgb(0xF8, 0xFF, 0xFF, 0xFF));
+                SetOrUpdateBrush(resources, "BentoCardBorderBrush", Color.FromArgb(0x18, 0x00, 0x00, 0x00));
+                SetOrUpdateBrush(resources, "BentoDividerBrush", Color.FromArgb(0x14, 0x00, 0x00, 0x00));
+                SetOrUpdateBrush(resources, "BentoHoverOverlayBrush", Color.FromArgb(0x0D, 0x00, 0x00, 0x00));
+                SetOrUpdateBrush(resources, "BentoPressedOverlayBrush", Color.FromArgb(0x18, 0x00, 0x00, 0x00));
+                SetOrUpdateBrush(resources, "KeycapBackgroundBrush", Color.FromArgb(0xFF, 0xF3, 0xF4, 0xF6));
+                SetOrUpdateBrush(resources, "KeycapBorderBrush", Color.FromArgb(0xFF, 0xDC, 0xE0, 0xE6));
+                SetOrUpdateBrush(resources, "KeycapForegroundBrush", Color.FromArgb(255, 0x3F, 0x3F, 0x46));
+                SetOrUpdateBrush(resources, "BentoWindowSurfaceBrush", Color.FromArgb(0xF5, 0xF6, 0xF7, 0xF9));
+            }
+
+            if (resources.TryGetValue("HeroCardGradientBrush", out var heroGradObj) && heroGradObj is LinearGradientBrush heroGrad && heroGrad.GradientStops.Count >= 3)
+            {
+                if (isDark)
+                {
+                    heroGrad.GradientStops[0].Color = Color.FromArgb(0xFF, 0x7A, 0x14, 0x2F);
+                    heroGrad.GradientStops[1].Color = Color.FromArgb(0xFF, 0x3E, 0x0D, 0x1C);
+                    heroGrad.GradientStops[2].Color = Color.FromArgb(0xFF, 0x1A, 0x14, 0x19);
+                }
+                else
+                {
+                    // ライトモードでも安っぽい淡ピンクにせず、深みのあるクリムゾンレッド＋白文字で高級感を出す
+                    heroGrad.GradientStops[0].Color = Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
+                    heroGrad.GradientStops[1].Color = Color.FromArgb(0xFF, 0xBE, 0x12, 0x3C);
+                    heroGrad.GradientStops[2].Color = Color.FromArgb(0xFF, 0x9F, 0x12, 0x39);
+                }
+            }
+
+            if (resources.TryGetValue("WindowTopGlowBrush", out var glowGradObj) && glowGradObj is LinearGradientBrush glowGrad && glowGrad.GradientStops.Count >= 2)
+            {
+                glowGrad.GradientStops[0].Color = isDark
+                    ? Color.FromArgb(0x36, 0xE1, 0x1D, 0x48)
+                    : Color.FromArgb(0x00, 0xE1, 0x1D, 0x48);
+                glowGrad.GradientStops[1].Color = Color.FromArgb(0x00, 0xE1, 0x1D, 0x48);
+            }
+
+            if (resources.TryGetValue("RewindActiveBannerBrush", out var rwGradObj) && rwGradObj is LinearGradientBrush rwGrad && rwGrad.GradientStops.Count >= 2)
+            {
+                if (isDark)
+                {
+                    rwGrad.GradientStops[0].Color = Color.FromArgb(0xFF, 0x3B, 0x12, 0x1E);
+                    rwGrad.GradientStops[1].Color = Color.FromArgb(0xFF, 0x1A, 0x1B, 0x1F);
+                }
+                else
+                {
+                    rwGrad.GradientStops[0].Color = Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF);
+                    rwGrad.GradientStops[1].Color = Color.FromArgb(0xF8, 0xFF, 0xFF, 0xFF);
+                }
             }
 
             if (resources.TryGetValue("AfterGlowAccentGradientBrush", out var gradObj) && gradObj is LinearGradientBrush gradBrush && gradBrush.GradientStops.Count >= 2)
@@ -298,6 +371,7 @@ namespace Caiqelle.Services
             SetOrUpdateBrush(resources, "ToggleButtonBackgroundChecked", effectivePrimary);
             SetOrUpdateBrush(resources, "ToggleButtonBackgroundCheckedPointerOver", BlendWithWhite(effectivePrimary, 0.12));
             SetOrUpdateBrush(resources, "ToggleButtonBackgroundCheckedPressed", ScaleColor(effectivePrimary, 0.85, 255));
+            SetOrUpdateBrush(resources, "NavigationViewSelectionIndicatorForeground", effectivePrimary);
             SetOrUpdateBrush(resources, "ToggleButtonForegroundChecked", onPrimary);
             SetOrUpdateBrush(resources, "ToggleButtonForegroundCheckedPointerOver", onPrimary);
             SetOrUpdateBrush(resources, "ToggleButtonForegroundCheckedPressed", onPrimary);

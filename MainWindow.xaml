@@ -24,6 +24,9 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- 左上のほのかなクリムゾン光彩 -->
+        <Border Grid.RowSpan="2" Background="{StaticResource WindowTopGlowBrush}" CornerRadius="8" IsHitTestVisible="False" />
+
         <!-- Custom Fluent Title Bar -->
         <Grid x:Name="AppTitleBar" Grid.Row="0" Height="40" Background="Transparent" Padding="20,0,12,0">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -94,257 +97,300 @@
                             </Border>
 
                             <!-- Rewind Status Card -->
-                            <Border x:Name="RewindStatusCard" Style="{StaticResource FluentSettingsCardStyle}" Padding="14,12" Visibility="{x:Bind ViewModel.IsRewindStatusVisible, Mode=OneWay}">
+                            <Border x:Name="RewindStatusCard"
+                                    Background="{StaticResource RewindActiveBannerBrush}"
+                                    BorderBrush="{StaticResource BentoCardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="14,10"
+                                    Visibility="{x:Bind ViewModel.IsRewindStatusVisible, Mode=OneWay}">
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="6" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" Foreground="{StaticResource FluentPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <TextBlock Grid.Column="1" x:Name="RewindStatusText" Text="{x:Bind ViewModel.RewindStatusText, Mode=OneWay}" FontSize="14" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                    <Button Grid.Column="2" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleRewindPauseCommand}" VerticalAlignment="Center" Padding="12,6">
+                                    <Grid Grid.Column="0" Width="26" Height="26" VerticalAlignment="Center">
+                                        <Ellipse Width="24" Height="24" Fill="{StaticResource FluentPrimaryContainerGlassBrush}" />
+                                        <Ellipse Width="10" Height="10" Fill="{StaticResource HeroCardPlayBackgroundBrush}" />
+                                    </Grid>
+                                    <TextBlock Grid.Column="1" x:Name="RewindStatusText" Text="{x:Bind ViewModel.RewindStatusText, Mode=OneWay}" FontSize="13.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Button Grid.Column="2" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleRewindPauseCommand}" VerticalAlignment="Center" Padding="12,6" CornerRadius="6">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.RewindPauseButtonGlyph, Mode=OneWay}" FontSize="12" />
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.RewindPauseButtonGlyph, Mode=OneWay}" FontSize="11.5" />
                                             <TextBlock Text="{x:Bind ViewModel.RewindPauseButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
                                         </StackPanel>
                                     </Button>
                                 </Grid>
                             </Border>
 
-                            <!-- Group 1: キャプチャ (2x2 Grid) -->
+                            <!-- Group 1: キャプチャ (左 ヒーローカード / 右 3行リスト) -->
                             <StackPanel Spacing="6">
-                                <TextBlock Text="キャプチャ" Style="{StaticResource FluentSectionHeaderStyle}"/>
-                                <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="6">
-                                    <Grid>
+                                <TextBlock Text="キャプチャ" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="6,2,0,0"/>
+                                <Grid ColumnSpacing="14" Padding="4,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.08*" />
+                                        <ColumnDefinition Width="0.92*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- ヒーローカード: 範囲指定 -->
+                                    <Button Grid.Column="0" Height="152" Style="{StaticResource BentoHeroButtonStyle}" Padding="14,12"
+                                            Command="{x:Bind ViewModel.CaptureRegionCommand}"
+                                            PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                        <Grid>
+                                            <Border Background="{StaticResource HeroKeycapBackgroundBrush}" BorderBrush="{StaticResource HeroKeycapBorderBrush}" BorderThickness="1"
+                                                    CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                <TextBlock Text="C" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                                            </Border>
+                                            <TextBlock Text="範囲指定" FontSize="32" FontWeight="Bold"
+                                                       Foreground="{StaticResource HeroCardForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
+
+                                    <!-- 右 3 行リスト: ウィンドウ / 全画面 / テキスト抽出 -->
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <Button Height="48" Style="{StaticResource BentoListRowButtonStyle}"
+                                                Command="{x:Bind ViewModel.CaptureWindowCommand}"
+                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF7ED;" FontSize="16" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="ウィンドウ" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="W" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                </Border>
+                                            </Grid>
+                                        </Button>
+
+                                        <Border Height="1" Background="{StaticResource BentoDividerBrush}" Margin="6,0" />
+
+                                        <Button Height="48" Style="{StaticResource BentoListRowButtonStyle}"
+                                                Command="{x:Bind ViewModel.CaptureFullscreenCommand}"
+                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE740;" FontSize="16" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="全画面" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="F" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                </Border>
+                                            </Grid>
+                                        </Button>
+
+                                        <Border Height="1" Background="{StaticResource BentoDividerBrush}" Margin="6,0" />
+
+                                        <Button Height="48" Style="{StaticResource BentoListRowButtonStyle}"
+                                                Command="{x:Bind ViewModel.CaptureOcrCommand}"
+                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8D2;" FontSize="16" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="テキスト抽出" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="E" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                </Border>
+                                            </Grid>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+
+                            <Border Height="1" Background="{StaticResource BentoDividerBrush}" />
+
+                            <!-- Group 2 & 3: ピン・リワインド (3 カード) / Sticky Text (2 段) -->
+                            <Grid ColumnSpacing="14" Padding="4,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.45*" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Spacing="8">
+                                    <TextBlock Text="ピン・リワインド" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0"/>
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Button Grid.Column="0" Height="104" Style="{StaticResource BentoTileButtonStyle}" Padding="10,10"
+                                                Command="{x:Bind ViewModel.CapturePinCommand}"
+                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                            <Grid>
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE718;" FontSize="17" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                          HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                                <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                    <TextBlock Text="P" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                </Border>
+                                                <TextBlock Text="ピン留め" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                           HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+                                            </Grid>
+                                        </Button>
+
+                                        <Button Grid.Column="1" Height="104" Style="{StaticResource BentoTileButtonStyle}" Padding="10,10"
+                                                Command="{x:Bind ViewModel.CaptureLivePinCommand}"
+                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                            <Grid>
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A3;" FontSize="17" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                          HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                                <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                    <TextBlock Text="L" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                </Border>
+                                                <TextBlock Text="ライブピン" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                           HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+                                            </Grid>
+                                        </Button>
+
+                                        <Button Grid.Column="2" Height="104" Style="{StaticResource BentoTileButtonStyle}" Padding="10,10"
+                                                Command="{x:Bind ViewModel.NavigateToRewindCommand}"
+                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                            <Grid>
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE81C;" FontSize="17" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                          HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                                <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                    <TextBlock Text="R" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                </Border>
+                                                <TextBlock Text="リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                           HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+                                            </Grid>
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Spacing="8">
+                                    <TextBlock Text="Sticky Text" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0"/>
+                                    <StackPanel Spacing="8">
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
+                                                Command="{x:Bind ViewModel.OpenStickyTextCommand}"
+                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                            <Grid>
+                                                <TextBlock Text="Sticky Text" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="S" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                </Border>
+                                            </Grid>
+                                        </Button>
+
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
+                                                Command="{x:Bind ViewModel.OpenStickyTextListCommand}"
+                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                            <Grid>
+                                                <TextBlock Text="Sticky View" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="V" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                </Border>
+                                            </Grid>
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+
+                            <Border Height="1" Background="{StaticResource BentoDividerBrush}" />
+
+                            <!-- Shortcut Guide Card (2 カラム コンパクト表示) -->
+                            <StackPanel Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="2,0,0,0">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE765;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="ショートカット一覧" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                                <Border Background="{StaticResource BentoCardBackgroundBrush}" BorderBrush="{StaticResource BentoCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12">
+                                    <Grid ColumnSpacing="14" RowSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.1*" />
+                                            <ColumnDefinition Width="0.9*" />
+                                        </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
 
-                                        <Button Grid.Row="0" Grid.Column="0" Style="{StaticResource CardButtonStyle}" Padding="10,12" Command="{x:Bind ViewModel.CaptureRegionCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                                <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE73F;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="領域指定" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="C" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Button>
+                                        <!-- Row 0 Left -->
+                                        <Grid Grid.Row="0" Grid.Column="0" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,3" VerticalAlignment="Center">
+                                                <TextBlock Text="PrtScn / Win+Shift+S" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="ランチャーを表示" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </Grid>
 
-                                        <Button Grid.Row="0" Grid.Column="1" Style="{StaticResource CardButtonStyle}" Padding="10,12" Command="{x:Bind ViewModel.CaptureWindowCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                                <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF7ED;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="ウィンドウ" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="W" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Button>
+                                        <!-- Row 0 Right -->
+                                        <Grid Grid.Row="0" Grid.Column="1" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,3" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind ViewModel.RewindToggleShortcutText, Mode=OneWay}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="リワインド一時停止/再開" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </Grid>
 
-                                        <Button Grid.Row="1" Grid.Column="0" Style="{StaticResource CardButtonStyle}" Padding="10,12" Command="{x:Bind ViewModel.CaptureFullscreenCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                                <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE740;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="画面全体" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="F" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Button>
+                                        <!-- Row 1 Left -->
+                                        <Grid Grid.Row="1" Grid.Column="0" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,3" VerticalAlignment="Center">
+                                                <TextBlock Text="Ctrl + PrtScn" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="ホーム画面を表示" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </Grid>
 
-                                        <Button Grid.Row="1" Grid.Column="1" Style="{StaticResource CardButtonStyle}" Padding="10,12" Command="{x:Bind ViewModel.CaptureOcrCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                                <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8D2;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="テキスト抽出" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="E" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Button>
+                                        <!-- Row 1 Right -->
+                                        <Grid Grid.Row="1" Grid.Column="1" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,3" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="自動コピー ON/OFF 切替" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </Grid>
+
+                                        <!-- Row 2 Left -->
+                                        <Grid Grid.Row="2" Grid.Column="0" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,3" VerticalAlignment="Center">
+                                                <TextBlock Text="Shift + PrtScn" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="リワインド再生画面を開く" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </Grid>
+
+                                        <!-- Row 2 Right -->
+                                        <Grid Grid.Row="2" Grid.Column="1" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,3" VerticalAlignment="Center">
+                                                <TextBlock Text="Esc" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="ウィンドウを閉じる / キャンセル" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </Grid>
                                     </Grid>
                                 </Border>
                             </StackPanel>
-
-                            <!-- Group 2: ピン・リワインド (3 Columns) -->
-                            <StackPanel Spacing="6">
-                                <TextBlock Text="ピン・リワインド" Style="{StaticResource FluentSectionHeaderStyle}"/>
-                                <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="6">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-
-                                        <Button Grid.Column="0" Style="{StaticResource CardButtonStyle}" Padding="6,12" Command="{x:Bind ViewModel.CapturePinCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                                <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE718;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="ピン留め" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="P" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Button>
-
-                                        <Button Grid.Column="1" Style="{StaticResource CardButtonStyle}" Padding="6,12" Command="{x:Bind ViewModel.CaptureLivePinCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                                <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A3;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="ライブピン" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="L" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Button>
-
-                                        <Button Grid.Column="2" Style="{StaticResource CardButtonStyle}" Padding="6,12" Command="{x:Bind ViewModel.NavigateToRewindCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                                <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="R" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Button>
-                                    </Grid>
-                                </Border>
-                            </StackPanel>
-
-                            <!-- Group 3: Sticky Text (2 Columns) -->
-                            <StackPanel Spacing="6">
-                                <TextBlock Text="Sticky Text" Style="{StaticResource FluentSectionHeaderStyle}"/>
-                                <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="6">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-
-                                        <Button Grid.Column="0" Style="{StaticResource CardButtonStyle}" Padding="10,12" Command="{x:Bind ViewModel.OpenStickyTextCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                                <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE70B;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="Sticky Text" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="S" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Button>
-
-                                        <Button Grid.Column="1" Style="{StaticResource CardButtonStyle}" Padding="10,12" Command="{x:Bind ViewModel.OpenStickyTextListCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                                <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8FD;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="Sticky View" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="V" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Button>
-                                    </Grid>
-                                </Border>
-                            </StackPanel>
-
-                            <!-- Shortcut Guide Card -->
-                            <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,14">
-                                <StackPanel Spacing="12">
-                                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE765;" FontSize="14" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
-                                        <TextBlock Text="ショートカット一覧" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-
-                                    <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="12,10">
-                                        <StackPanel Spacing="8">
-                                            <Grid ColumnSpacing="12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
-                                                    <TextBlock Text="PrtScn / Win+Shift+S" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Grid.Column="1" Text="キャプチャランチャーを表示" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                                            </Grid>
-
-                                            <Grid ColumnSpacing="12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
-                                                    <TextBlock Text="Ctrl + PrtScn" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Grid.Column="1" Text="クイックアクセス画面を表示" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                                            </Grid>
-
-                                            <Grid ColumnSpacing="12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
-                                                    <TextBlock Text="Shift + PrtScn" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Grid.Column="1" Text="リワインド再生画面を開く" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                                            </Grid>
-
-                                            <Grid ColumnSpacing="12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
-                                                    <TextBlock Text="{x:Bind ViewModel.RewindToggleShortcutText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Grid.Column="1" Text="リワインドの一時停止/再開" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                                            </Grid>
-
-                                            <Grid ColumnSpacing="12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
-                                                    <TextBlock Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Grid.Column="1" Text="自動クリップボードコピーの ON/OFF 切替" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                                            </Grid>
-
-                                            <Grid ColumnSpacing="12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
-                                                    <TextBlock Text="Esc" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Grid.Column="1" Text="ウィンドウを閉じる / キャンセル" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                                            </Grid>
-                                        </StackPanel>
-                                    </Border>
-                                </StackPanel>
-                            </Border>
                         </StackPanel>
                     </Grid>
 
@@ -821,8 +867,9 @@
                                                       DisplayMemberPath="Label"
                                                       SelectedIndex="{x:Bind ViewModel.SelectedAppThemeIndex, Mode=TwoWay}"/>
                                         </Grid>
-                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
-                                        <Grid Padding="16,12">
+                                        <!-- カラーテーマ機能はUI非表示（内部プログラムは維持） -->
+                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0" Visibility="Collapsed"/>
+                                        <Grid Padding="16,12" Visibility="Collapsed">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>

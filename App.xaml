@@ -24,22 +24,54 @@
             <SolidColorBrush x:Key="FluentSurfaceContainerHighBrush" Color="#B8242424" />
             <SolidColorBrush x:Key="FluentSurfaceContainerHighestBrush" Color="#CC303030" />
 
-            <!-- Dynamic Accent Palette (Primary, Secondary, Tertiary) -->
-            <SolidColorBrush x:Key="FluentPrimaryBrush" Color="#00FF7F" />
-            <SolidColorBrush x:Key="FluentPrimaryContainerBrush" Color="#004724" />
-            <SolidColorBrush x:Key="FluentPrimaryContainerGlassBrush" Color="#4400FF7F" />
-            <SolidColorBrush x:Key="FluentOnPrimaryBrush" Color="#111116" />
-            <SolidColorBrush x:Key="FluentOnPrimaryContainerBrush" Color="#C7FFE3" />
+            <!-- Dynamic Accent Palette (Crimson Red Brand Default) -->
+            <SolidColorBrush x:Key="FluentPrimaryBrush" Color="#E11D48" />
+            <SolidColorBrush x:Key="FluentPrimaryContainerBrush" Color="#4C0D1D" />
+            <SolidColorBrush x:Key="FluentPrimaryContainerGlassBrush" Color="#44E11D48" />
+            <SolidColorBrush x:Key="FluentOnPrimaryBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="FluentOnPrimaryContainerBrush" Color="#FFD6E0" />
 
-            <SolidColorBrush x:Key="FluentSecondaryBrush" Color="#47FFA3" />
-            <SolidColorBrush x:Key="FluentSecondaryContainerBrush" Color="#113D27" />
-            <SolidColorBrush x:Key="FluentSecondaryContainerGlassBrush" Color="#4047FFA3" />
-            <SolidColorBrush x:Key="FluentOnSecondaryContainerBrush" Color="#D1FFE8" />
+            <SolidColorBrush x:Key="FluentSecondaryBrush" Color="#FB7185" />
+            <SolidColorBrush x:Key="FluentSecondaryContainerBrush" Color="#3D121E" />
+            <SolidColorBrush x:Key="FluentSecondaryContainerGlassBrush" Color="#40FB7185" />
+            <SolidColorBrush x:Key="FluentOnSecondaryContainerBrush" Color="#FFE4E8" />
 
             <SolidColorBrush x:Key="FluentTertiaryBrush" Color="#A3A3A3" />
             <SolidColorBrush x:Key="FluentTertiaryContainerBrush" Color="#262626" />
             <SolidColorBrush x:Key="FluentTertiaryContainerGlassBrush" Color="#40A3A3A3" />
             <SolidColorBrush x:Key="FluentOnTertiaryContainerBrush" Color="#E5E5E5" />
+
+            <!-- Bento UI 専用ブラシ（ThemeService がライト / ダークで動的更新） -->
+            <LinearGradientBrush x:Key="HeroCardGradientBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#7A142F" Offset="0.0" />
+                <GradientStop Color="#3E0D1C" Offset="0.52" />
+                <GradientStop Color="#1A1419" Offset="1.0" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="HeroCardBorderBrush" Color="#66E11D48" />
+            <SolidColorBrush x:Key="HeroCardForegroundBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="HeroCardPlayBackgroundBrush" Color="#E11D48" />
+            <SolidColorBrush x:Key="HeroKeycapBackgroundBrush" Color="#2EFFFFFF" />
+            <SolidColorBrush x:Key="HeroKeycapBorderBrush" Color="#44FFFFFF" />
+
+            <LinearGradientBrush x:Key="WindowTopGlowBrush" StartPoint="0,0" EndPoint="0.45,0.45">
+                <GradientStop Color="#36E11D48" Offset="0.0" />
+                <GradientStop Color="#00E11D48" Offset="1.0" />
+            </LinearGradientBrush>
+
+            <LinearGradientBrush x:Key="RewindActiveBannerBrush" StartPoint="0,0.5" EndPoint="0.65,0.5">
+                <GradientStop Color="#3B121E" Offset="0.0" />
+                <GradientStop Color="#1A1B1F" Offset="1.0" />
+            </LinearGradientBrush>
+
+            <SolidColorBrush x:Key="BentoCardBackgroundBrush" Color="#B81A1B1F" />
+            <SolidColorBrush x:Key="BentoCardBorderBrush" Color="#1EFFFFFF" />
+            <SolidColorBrush x:Key="BentoDividerBrush" Color="#18FFFFFF" />
+            <SolidColorBrush x:Key="BentoHoverOverlayBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="BentoPressedOverlayBrush" Color="#08FFFFFF" />
+            <SolidColorBrush x:Key="KeycapBackgroundBrush" Color="#22FFFFFF" />
+            <SolidColorBrush x:Key="KeycapBorderBrush" Color="#1FFFFFFF" />
+            <SolidColorBrush x:Key="KeycapForegroundBrush" Color="#E0E0E8" />
+            <SolidColorBrush x:Key="BentoWindowSurfaceBrush" Color="#E8121317" />
 
             <!-- Base Colors (Crisp White Text & Pure Black Hierarchy) -->
             <SolidColorBrush x:Key="AfterGlowBackgroundBrush" Color="#0A0A0A" />
@@ -169,6 +201,174 @@
                 <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Padding" Value="12,6" />
                 <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+            </Style>
+
+            <!-- Bento UI ボタン共通スタイル（カスタムテンプレートでライト/ダーク双方のホバー視認性を維持） -->
+            <Style x:Key="BentoTileButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource BentoCardBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource BentoCardBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="12,10" />
+                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="RootGrid"
+                                  Background="{TemplateBinding Background}"
+                                  BorderBrush="{TemplateBinding BorderBrush}"
+                                  BorderThickness="{TemplateBinding BorderThickness}"
+                                  CornerRadius="{TemplateBinding CornerRadius}">
+                                <Border x:Name="StateOverlay"
+                                        Background="Transparent"
+                                        CornerRadius="{TemplateBinding CornerRadius}"
+                                        IsHitTestVisible="False" />
+                                <ContentPresenter x:Name="ContentPresenter"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  ContentTransitions="{TemplateBinding ContentTransitions}"
+                                                  Padding="{TemplateBinding Padding}"
+                                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="StateOverlay.Background" Value="{StaticResource BentoHoverOverlayBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="StateOverlay.Background" Value="{StaticResource BentoPressedOverlayBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Opacity" Value="0.5" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="BentoListRowButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Padding" Value="10,0" />
+                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="RootGrid"
+                                  Background="{TemplateBinding Background}"
+                                  BorderBrush="{TemplateBinding BorderBrush}"
+                                  BorderThickness="{TemplateBinding BorderThickness}"
+                                  CornerRadius="{TemplateBinding CornerRadius}">
+                                <Border x:Name="StateOverlay"
+                                        Background="Transparent"
+                                        CornerRadius="{TemplateBinding CornerRadius}"
+                                        IsHitTestVisible="False" />
+                                <ContentPresenter x:Name="ContentPresenter"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  ContentTransitions="{TemplateBinding ContentTransitions}"
+                                                  Padding="{TemplateBinding Padding}"
+                                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="StateOverlay.Background" Value="{StaticResource BentoHoverOverlayBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="StateOverlay.Background" Value="{StaticResource BentoPressedOverlayBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Opacity" Value="0.5" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="BentoHeroButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource HeroCardGradientBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource HeroCardBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="16,14" />
+                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="RootGrid"
+                                  Background="{TemplateBinding Background}"
+                                  BorderBrush="{TemplateBinding BorderBrush}"
+                                  BorderThickness="{TemplateBinding BorderThickness}"
+                                  CornerRadius="{TemplateBinding CornerRadius}">
+                                <Border x:Name="StateOverlay"
+                                        Background="Transparent"
+                                        CornerRadius="{TemplateBinding CornerRadius}"
+                                        IsHitTestVisible="False" />
+                                <ContentPresenter x:Name="ContentPresenter"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  ContentTransitions="{TemplateBinding ContentTransitions}"
+                                                  Padding="{TemplateBinding Padding}"
+                                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="StateOverlay.Background" Value="#22FFFFFF" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="StateOverlay.Background" Value="#26000000" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Opacity" Value="0.5" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
 
         </ResourceDictionary>

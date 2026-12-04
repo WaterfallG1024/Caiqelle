@@ -10,146 +10,194 @@
     <Grid x:Name="RootGrid" Background="Transparent" Loaded="RootGrid_Loaded" KeyDown="RootGrid_KeyDown">
         <!-- Spring Animation setup in Code Behind -->
         <Border x:Name="ContentBorder"
-                Background="Transparent"
-                BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+                Background="{StaticResource BentoWindowSurfaceBrush}"
+                BorderBrush="{StaticResource BentoCardBorderBrush}"
                 BorderThickness="1"
                 Opacity="0"
-                CornerRadius="8">
-            <StackPanel x:Name="CaptureButtonsPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,12" Spacing="10" Visibility="Visible" Width="560">
-                <!-- Group 1: キャプチャ (4 Cards) -->
-                <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="10,8,10,10">
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="キャプチャ" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0" />
+                CornerRadius="12">
+            <Grid>
+                <!-- 左上のほのかなクリムゾン光彩 -->
+                <Border Background="{StaticResource WindowTopGlowBrush}" CornerRadius="12" IsHitTestVisible="False" />
 
-                        <Grid ColumnSpacing="4">
+                <StackPanel x:Name="CaptureButtonsPanel" VerticalAlignment="Center" Padding="14,12" Spacing="12" Visibility="Visible">
+                    <!-- 上段: キャプチャ (左 ヒーローカード / 右 3行リスト) -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="キャプチャ" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="6,0,0,0" />
+
+                        <Grid ColumnSpacing="14" Padding="4,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="1.08*" />
+                                <ColumnDefinition Width="0.92*" />
                             </Grid.ColumnDefinitions>
 
-                            <Button Grid.Column="0" Style="{StaticResource CardButtonStyle}" Height="92" Padding="6,10" Command="{x:Bind ViewModel.CaptureRegionCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7">
-                                    <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE73F;" FontSize="17" Foreground="{StaticResource FluentPrimaryBrush}" />
+                            <!-- ヒーローカード: 範囲指定 (C) -->
+                            <Button Grid.Column="0" Height="152" Style="{StaticResource BentoHeroButtonStyle}" Padding="14,12"
+                                    Command="{x:Bind ViewModel.CaptureRegionCommand}"
+                                    PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                <Grid>
+                                    <Border Background="{StaticResource HeroKeycapBackgroundBrush}" BorderBrush="{StaticResource HeroKeycapBorderBrush}" BorderThickness="1"
+                                            CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                        <TextBlock Text="C" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFFFFF" />
                                     </Border>
-                                    <TextBlock Text="範囲指定 (C)" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                                </StackPanel>
+                                    <TextBlock Text="範囲指定" FontSize="32" FontWeight="Bold"
+                                               Foreground="{StaticResource HeroCardForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
                             </Button>
 
-                            <Button Grid.Column="1" Style="{StaticResource CardButtonStyle}" Height="92" Padding="6,10" Command="{x:Bind ViewModel.CaptureWindowCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7">
-                                    <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF7ED;" FontSize="17" Foreground="{StaticResource FluentPrimaryBrush}" />
-                                    </Border>
-                                    <TextBlock Text="ウィンドウ (W)" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
+                            <!-- 右 3 行リスト: ウィンドウ / 全画面 / テキスト抽出 -->
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                <Button Height="48" Style="{StaticResource BentoListRowButtonStyle}"
+                                        Command="{x:Bind ViewModel.CaptureWindowCommand}"
+                                        PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF7ED;" FontSize="16" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock Text="ウィンドウ" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock Text="W" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                        </Border>
+                                    </Grid>
+                                </Button>
 
-                            <Button Grid.Column="2" Style="{StaticResource CardButtonStyle}" Height="92" Padding="6,10" Command="{x:Bind ViewModel.CaptureFullscreenCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7">
-                                    <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE740;" FontSize="17" Foreground="{StaticResource FluentPrimaryBrush}" />
-                                    </Border>
-                                    <TextBlock Text="全画面 (F)" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
+                                <Border Height="1" Background="{StaticResource BentoDividerBrush}" Margin="6,0" />
 
-                            <Button Grid.Column="3" Style="{StaticResource CardButtonStyle}" Height="92" Padding="6,10" Command="{x:Bind ViewModel.CaptureOcrCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7">
-                                    <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8D2;" FontSize="17" Foreground="{StaticResource FluentPrimaryBrush}" />
-                                    </Border>
-                                    <TextBlock Text="テキスト抽出 (E)" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
+                                <Button Height="48" Style="{StaticResource BentoListRowButtonStyle}"
+                                        Command="{x:Bind ViewModel.CaptureFullscreenCommand}"
+                                        PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE740;" FontSize="16" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock Text="全画面" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock Text="F" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                        </Border>
+                                    </Grid>
+                                </Button>
+
+                                <Border Height="1" Background="{StaticResource BentoDividerBrush}" Margin="6,0" />
+
+                                <Button Height="48" Style="{StaticResource BentoListRowButtonStyle}"
+                                        Command="{x:Bind ViewModel.CaptureOcrCommand}"
+                                        PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8D2;" FontSize="16" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock Text="テキスト抽出" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock Text="E" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                        </Border>
+                                    </Grid>
+                                </Button>
+                            </StackPanel>
                         </Grid>
                     </StackPanel>
-                </Border>
 
-                <!-- Row 2: Group 2 (ピン・リワインド) & Group 3 (Sticky Text) -->
-                <Grid ColumnSpacing="10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="3*" />
-                        <ColumnDefinition Width="2*" />
-                    </Grid.ColumnDefinitions>
+                    <Border Height="1" Background="{StaticResource BentoDividerBrush}" Margin="4,0" />
 
-                    <!-- Group 2: ピン・リワインド (3 Cards) -->
-                    <Border Grid.Column="0" Style="{StaticResource FluentGroupContainerStyle}" Padding="10,8,10,10">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="ピン・リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0" />
+                    <!-- 下段: 左 ピン・リワインド (3 カード) / 右 Sticky Text (2 段) -->
+                    <Grid ColumnSpacing="14" Padding="4,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.45*" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
 
-                            <Grid ColumnSpacing="4">
+                        <!-- Group 2: ピン・リワインド -->
+                        <StackPanel Grid.Column="0" Spacing="6">
+                            <TextBlock Text="ピン・リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
+
+                            <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 
-                                <Button Grid.Column="0" Style="{StaticResource CardButtonStyle}" Height="92" Padding="4,10" Command="{x:Bind ViewModel.CapturePinCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
-                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7">
-                                        <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE718;" FontSize="17" Foreground="{StaticResource FluentPrimaryBrush}" />
+                                <Button Grid.Column="0" Height="104" Style="{StaticResource BentoTileButtonStyle}" Padding="10,10"
+                                        Command="{x:Bind ViewModel.CapturePinCommand}"
+                                        PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                    <Grid>
+                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE718;" FontSize="17" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                  HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                        <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                            <TextBlock Text="P" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                         </Border>
-                                        <TextBlock Text="ピン留め (P)" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                                    </StackPanel>
+                                        <TextBlock Text="ピン留め" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                   HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+                                    </Grid>
                                 </Button>
 
-                                <Button Grid.Column="1" Style="{StaticResource CardButtonStyle}" Height="92" Padding="4,10" Command="{x:Bind ViewModel.CaptureLivePinCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
-                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7">
-                                        <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A3;" FontSize="17" Foreground="{StaticResource FluentPrimaryBrush}" />
+                                <Button Grid.Column="1" Height="104" Style="{StaticResource BentoTileButtonStyle}" Padding="10,10"
+                                        Command="{x:Bind ViewModel.CaptureLivePinCommand}"
+                                        PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                    <Grid>
+                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A3;" FontSize="17" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                  HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                        <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                            <TextBlock Text="L" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                         </Border>
-                                        <TextBlock Text="ライブピン (L)" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                                    </StackPanel>
+                                        <TextBlock Text="ライブピン" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                   HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+                                    </Grid>
                                 </Button>
 
-                                <Button Grid.Column="2" Style="{StaticResource CardButtonStyle}" Height="92" Padding="4,10" Command="{x:Bind ViewModel.OpenRewindCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
-                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7">
-                                        <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="17" Foreground="{StaticResource FluentPrimaryBrush}" />
+                                <Button Grid.Column="2" Height="104" Style="{StaticResource BentoTileButtonStyle}" Padding="10,10"
+                                        Command="{x:Bind ViewModel.OpenRewindCommand}"
+                                        PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                    <Grid>
+                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE81C;" FontSize="17" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                  HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                        <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                            <TextBlock Text="R" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                         </Border>
-                                        <TextBlock Text="リワインド (R)" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Group 3: Sticky Text (2 Cards) -->
-                    <Border Grid.Column="1" Style="{StaticResource FluentGroupContainerStyle}" Padding="10,8,10,10">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="Sticky Text" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0" />
-
-                            <Grid ColumnSpacing="4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-
-                                <Button Grid.Column="0" Style="{StaticResource CardButtonStyle}" Height="92" Padding="4,10" Command="{x:Bind ViewModel.OpenStickyTextCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
-                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7">
-                                        <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE70B;" FontSize="17" Foreground="{StaticResource FluentPrimaryBrush}" />
-                                        </Border>
-                                        <TextBlock Text="Sticky Text (S)" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
-
-                                <Button Grid.Column="1" Style="{StaticResource CardButtonStyle}" Height="92" Padding="4,10" Command="{x:Bind ViewModel.OpenStickyTextListCommand}" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
-                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7">
-                                        <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource FluentPrimaryContainerGlassBrush}" HorizontalAlignment="Center">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8FD;" FontSize="17" Foreground="{StaticResource FluentPrimaryBrush}" />
-                                        </Border>
-                                        <TextBlock Text="Sticky View (V)" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                                    </StackPanel>
+                                        <TextBlock Text="リワインド" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                   HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+                                    </Grid>
                                 </Button>
                             </Grid>
                         </StackPanel>
-                    </Border>
-                </Grid>
-            </StackPanel>
+
+                        <!-- Group 3: Sticky Text -->
+                        <StackPanel Grid.Column="1" Spacing="8">
+                            <TextBlock Text="Sticky Text" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
+
+                            <StackPanel Spacing="8">
+                                <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
+                                        Command="{x:Bind ViewModel.OpenStickyTextCommand}"
+                                        PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                    <Grid>
+                                        <TextBlock Text="Sticky Text" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock Text="S" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                        </Border>
+                                    </Grid>
+                                </Button>
+
+                                <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
+                                        Command="{x:Bind ViewModel.OpenStickyTextListCommand}"
+                                        PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                    <Grid>
+                                        <TextBlock Text="Sticky View" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock Text="V" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                        </Border>
+                                    </Grid>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Grid>
         </Border>
     </Grid>
 </Window>

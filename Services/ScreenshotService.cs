@@ -443,13 +443,25 @@ namespace Caiqelle.Services
                     IntPtr srcBasePtr = pBits;
                     IntPtr dstBasePtr = (IntPtr)dstBase;
 
-                    // BitBlt 出力は Alpha=0 になる場合があるため、並列数を抑えつつ行並列で全ピクセルの Alpha を 0xFF に強制する
+                    // BitBlt 出力は Alpha=0 になる場合があるため、SIMD (Vector<uint>) ＋行並列で高速に全ピクセルの Alpha を 0xFF に強制する
+                    int vecSize = System.Numerics.Vector<uint>.Count;
+                    var alphaMaskVec = new System.Numerics.Vector<uint>(0xFF000000u);
                     var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 2, 4) };
                     Parallel.For(0, height, parallelOptions, y =>
                     {
                         uint* s = (uint*)((byte*)srcBasePtr + (long)y * srcStride);
                         uint* d = (uint*)((byte*)dstBasePtr + (long)y * dstStride);
-                        for (int x = 0; x < width; x++)
+                        int x = 0;
+                        if (System.Numerics.Vector.IsHardwareAccelerated)
+                        {
+                            int vecLimit = width - vecSize;
+                            for (; x <= vecLimit; x += vecSize)
+                            {
+                                var v = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<System.Numerics.Vector<uint>>(s + x);
+                                System.Runtime.CompilerServices.Unsafe.WriteUnaligned(d + x, v | alphaMaskVec);
+                            }
+                        }
+                        for (; x < width; x++)
                         {
                             d[x] = s[x] | 0xFF000000u;
                         }

@@ -34,7 +34,7 @@ namespace Caiqelle.Tests
             Assert.False(_settings.IsAutoSaveAfterCopyEnabled);
             Assert.True(_settings.IsStickyTextStealthMode);
             Assert.True(_settings.IsStickyTextSaveEnabled);
-            Assert.Equal(AccentTheme.System, _settings.AccentTheme);
+            Assert.Equal(AccentTheme.Red, _settings.AccentTheme);
             Assert.True(_settings.IsActionUrlWhitelistEnabled);
         }
 
