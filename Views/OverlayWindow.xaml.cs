@@ -722,21 +722,16 @@ namespace Caiqelle.Views
                     (int)Math.Round(rect.Height * _dpiScale));
                 CapturedBytes = await GetCompositedImageBytesAsync();
 
-                bool copied = false;
+                string extractedText = string.Empty;
                 try
                 {
                     using var ocrService = new Caiqelle.Services.OcrService();
-                    string text = await ocrService.ExtractTextAsync(CapturedBytes);
-                    if (!string.IsNullOrWhiteSpace(text))
-                    {
-                        var dataPackage = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                        dataPackage.SetText(text);
-                        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dataPackage);
-                        Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
-                        copied = true;
-                    }
+                    extractedText = await ocrService.ExtractTextAsync(CapturedBytes);
                 }
-                catch { }
+                catch (Exception ocrEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[OverlayWindow] OCR extract error: {ocrEx.Message}");
+                }
                 
                 visual.StopAnimation("Offset.Y");
                 OcrScanLine.Visibility = Visibility.Collapsed;
@@ -747,11 +742,21 @@ namespace Caiqelle.Views
                 
                 HideAndComplete();
 
-                if (copied)
+                var appServices = ((App)Application.Current).Services;
+                if (!string.IsNullOrWhiteSpace(extractedText))
+                {
+                    var clipboardService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+                        .GetService<Services.ClipboardService>(appServices);
+                    if (clipboardService != null)
+                    {
+                        await clipboardService.CopyTextAsync(extractedText, showNotification: true, DispatcherQueue);
+                    }
+                }
+                else
                 {
                     var notificationService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
-                        .GetService<Services.NotificationService>(((App)Application.Current).Services);
-                    notificationService?.ShowNotification("クリップボードにコピーしました", "\uE8C8");
+                        .GetService<Services.NotificationService>(appServices);
+                    notificationService?.ShowNotification("テキストを検出できませんでした", "\uE7BA");
                 }
             }
             catch (Exception ex)

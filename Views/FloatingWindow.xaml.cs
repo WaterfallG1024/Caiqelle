@@ -117,28 +117,28 @@ namespace Caiqelle.Views
             const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
             SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE);
 
-            // Composition アニメーションを事前構築してキャッシュ
+            // Composition アニメーションを事前構築してキャッシュ（高速・キレのある応答）
             _compositor = ElementCompositionPreview.GetElementVisual(this.RootGrid).Compositor;
             _contentVisual = ElementCompositionPreview.GetElementVisual(ContentBorder);
-            _contentVisual.CenterPoint = new Vector3(260, 134, 0);
+            _contentVisual.CenterPoint = new Vector3(290, 184, 0);
 
             _showScaleAnim = _compositor.CreateSpringVector3Animation();
             _showScaleAnim.Target = "Scale";
-            _showScaleAnim.InitialValue = new Vector3(0.94f, 0.94f, 1.0f);
+            _showScaleAnim.InitialValue = new Vector3(0.95f, 0.95f, 1.0f);
             _showScaleAnim.FinalValue = new Vector3(1.0f, 1.0f, 1.0f);
-            _showScaleAnim.DampingRatio = 0.78f;
-            _showScaleAnim.Period = TimeSpan.FromMilliseconds(28);
+            _showScaleAnim.DampingRatio = 0.80f;
+            _showScaleAnim.Period = TimeSpan.FromMilliseconds(18);
 
             _showOpacityAnim = _compositor.CreateScalarKeyFrameAnimation();
             _showOpacityAnim.Target = "Opacity";
             _showOpacityAnim.InsertKeyFrame(0.0f, 0.0f);
             _showOpacityAnim.InsertKeyFrame(1.0f, 1.0f);
-            _showOpacityAnim.Duration = TimeSpan.FromMilliseconds(70);
+            _showOpacityAnim.Duration = TimeSpan.FromMilliseconds(45);
 
             _hideOpacityAnim = _compositor.CreateScalarKeyFrameAnimation();
             _hideOpacityAnim.Target = "Opacity";
             _hideOpacityAnim.InsertKeyFrame(1.0f, 0.0f);
-            _hideOpacityAnim.Duration = TimeSpan.FromMilliseconds(90);
+            _hideOpacityAnim.Duration = TimeSpan.FromMilliseconds(55);
 
             UpdatePositionAndSize();
         }
@@ -147,8 +147,8 @@ namespace Caiqelle.Views
         {
             GetCursorPos(out POINT cursorPos);
             double dpiScale = NativeMethods.GetDpiScaleForPoint(cursorPos.X, cursorPos.Y, _hwnd);
-            int targetWidth = (int)(592 * dpiScale);
-            int targetHeight = (int)(320 * dpiScale);
+            int targetWidth = (int)Math.Round(580 * dpiScale);
+            int targetHeight = (int)Math.Round(368 * dpiScale);
             if (targetWidth != _lastTargetWidth || targetHeight != _lastTargetHeight)
             {
                 _appWindow.Resize(new Windows.Graphics.SizeInt32(targetWidth, targetHeight));
@@ -266,6 +266,15 @@ namespace Caiqelle.Views
 
         private void RootGrid_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
         {
+            // Win+Shift+S 等の修飾キー付きショートカットで 1 キーアクセラレータ（S＝Sticky Text 等）が誤発火しないよう除外する
+            bool hasModifier =
+                IsVirtualKeyDown(Windows.System.VirtualKey.Control) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.Shift) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.Menu) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.LeftWindows) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.RightWindows);
+            if (hasModifier) return;
+
             switch (e.Key)
             {
                 case Windows.System.VirtualKey.C:
@@ -309,6 +318,12 @@ namespace Caiqelle.Views
                     e.Handled = true;
                     break;
             }
+        }
+
+        private static bool IsVirtualKeyDown(Windows.System.VirtualKey key)
+        {
+            var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key);
+            return (state & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
         }
 
         private void Card_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)

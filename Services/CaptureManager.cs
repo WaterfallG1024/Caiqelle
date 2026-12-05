@@ -155,7 +155,7 @@ namespace Caiqelle.Services
                     if (settings.IsAutoCopyToClipboard)
                     {
                         // フローティングUI閉鎖・フォーカス復帰直後の OS クリップボード監視競合を避けるためわずかに待機
-                        await Task.Delay(40);
+                        await Task.Delay(20);
                         // 自動クリップボードコピーON時はフォルダ選択画面を出さず直接コピー（設定時は統合通知付きで自動保存）
                         await ExecuteAutoCopyAndOptionalSaveAsync(imageBytes, CapturedKey.F, settings, allowAutoSave: true);
                         return;
@@ -293,7 +293,7 @@ namespace Caiqelle.Services
                             (key == CapturedKey.W && settings.IsAutoCopyToClipboard))
                         {
                             // オーバーレイ閉鎖・フォーカス復帰直後の OS クリップボード監視競合を避けるためわずかに待機
-                            await Task.Delay(40);
+                            await Task.Delay(20);
                             await ExecuteAutoCopyAndOptionalSaveAsync(finalBytes, key, settings, allowAutoSave: settings.IsAutoCopyToClipboard);
                         }
                         else if (overlayAction == OverlayWindow.CaptureAction.Save)

@@ -268,8 +268,8 @@ namespace Caiqelle.Services
                         return (IntPtr)1;
                     }
 
-                    // 5. 1-key accelerators (Only when Floating UI is active)
-                    if (IsFloatingUiActive)
+                    // 5. 1-key accelerators (Only when Floating UI is active and no modifier key is held)
+                    if (IsFloatingUiActive && !isCtrl && !isShift && !isAlt && !isWin)
                     {
                         CapturedKey? capturedKey = null;
                         if (scanCode == SC_C) capturedKey = CapturedKey.C;

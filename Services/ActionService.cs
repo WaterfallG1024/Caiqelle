@@ -159,11 +159,11 @@ namespace Caiqelle.Services
             if (Volatile.Read(ref _isExecuting) == 1) return;
             if (IsPillCurrentlyVisible?.Invoke() == true) return;
 
-            // バッテリー駆動時は監視間隔を 450ms へ緩和し、CPU の省電力状態移行を妨げない
+            // バッテリー駆動時は監視間隔を 450ms、AC 電源時は 220ms へ最適化し常駐 CPU 負荷を抑制
             long nowTicks = DateTime.UtcNow.Ticks;
             long minIntervalTicks = IsOnBatteryPowerCached(nowTicks)
                 ? TimeSpan.TicksPerMillisecond * 450
-                : TimeSpan.TicksPerMillisecond * 150;
+                : TimeSpan.TicksPerMillisecond * 220;
             if (nowTicks - Interlocked.Read(ref _lastScanAttemptTicks) < minIntervalTicks)
             {
                 return;
