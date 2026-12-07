@@ -104,10 +104,11 @@
                                     CornerRadius="10"
                                     Padding="14,10"
                                     Visibility="{x:Bind ViewModel.IsRewindStatusVisible, Mode=OneWay}">
-                                <Grid ColumnSpacing="10">
+                                <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <Grid Grid.Column="0" Width="26" Height="26" VerticalAlignment="Center">
@@ -115,11 +116,46 @@
                                         <Ellipse Width="10" Height="10" Fill="{StaticResource HeroCardPlayBackgroundBrush}" />
                                     </Grid>
                                     <TextBlock Grid.Column="1" x:Name="RewindStatusText" Text="{x:Bind ViewModel.RewindStatusText, Mode=OneWay}" FontSize="13.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                    <Button Grid.Column="2" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleRewindPauseCommand}" VerticalAlignment="Center" Padding="12,6" CornerRadius="6">
+                                    <Button Grid.Column="2" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleRewindPauseCommand}" VerticalAlignment="Center" Padding="10,6" CornerRadius="6">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.RewindPauseButtonGlyph, Mode=OneWay}" FontSize="11.5" />
                                             <TextBlock Text="{x:Bind ViewModel.RewindPauseButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
                                         </StackPanel>
+                                    </Button>
+                                    <Button Grid.Column="3" Style="{StaticResource FluentFilledPrimaryButtonStyle}" Command="{x:Bind ViewModel.OpenScreenRewindWindowCommand}" VerticalAlignment="Center" Padding="12,6" CornerRadius="6">
+                                        <TextBlock Text="開く" FontSize="12" FontWeight="SemiBold" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+
+                            <!-- Audio Rewind Status Card (ホーム画面用 音声リワインド録音中バナー) -->
+                            <Border x:Name="AudioRewindStatusCard"
+                                    Background="{StaticResource RewindActiveBannerBrush}"
+                                    BorderBrush="{StaticResource BentoCardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="14,10"
+                                    Visibility="{x:Bind ViewModel.IsAudioRewindStatusVisible, Mode=OneWay}">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Grid.Column="0" Width="26" Height="26" VerticalAlignment="Center">
+                                        <Ellipse Width="24" Height="24" Fill="{StaticResource FluentPrimaryContainerGlassBrush}" />
+                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE720;" FontSize="12" Foreground="{StaticResource HeroCardPlayBackgroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Grid>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.AudioRewindStatusText, Mode=OneWay}" FontSize="13.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Button Grid.Column="2" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleAudioRewindPauseCommand}" VerticalAlignment="Center" Padding="10,6" CornerRadius="6">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.AudioRewindPauseButtonGlyph, Mode=OneWay}" FontSize="11.5" />
+                                            <TextBlock Text="{x:Bind ViewModel.AudioRewindPauseButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Grid.Column="3" Style="{StaticResource FluentFilledPrimaryButtonStyle}" Command="{x:Bind ViewModel.OpenAudioRewindWindowCommand}" VerticalAlignment="Center" Padding="12,6" CornerRadius="6">
+                                        <TextBlock Text="開く" FontSize="12" FontWeight="SemiBold" />
                                     </Button>
                                 </Grid>
                             </Border>
@@ -315,6 +351,7 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
                                         <!-- Row 0 Left -->
@@ -387,6 +424,30 @@
                                                 <TextBlock Text="Esc" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}"/>
                                             </Border>
                                             <TextBlock Grid.Column="1" Text="ウィンドウを閉じる / キャンセル" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </Grid>
+
+                                        <!-- Row 3 Left -->
+                                        <Grid Grid.Row="3" Grid.Column="0" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,3" VerticalAlignment="Center">
+                                                <TextBlock Text="Alt + PrtScn" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="音声リワインド画面を開く" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </Grid>
+
+                                        <!-- Row 3 Right -->
+                                        <Grid Grid.Row="3" Grid.Column="1" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,3" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="音声リワインド一時停止/再開" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                         </Grid>
                                     </Grid>
                                 </Border>
@@ -497,12 +558,28 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Rewind Tab (Fluent 2 Settings Cards) -->
+                    <!-- Rewind Tab (画面 / 音声 切り替えタブ付き Fluent 2 Settings Cards) -->
                     <Grid x:Name="RewindTab" Visibility="{x:Bind ViewModel.IsRewindTabVisible, Mode=OneWay}">
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="リワインド設定" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="4,0,0,4"/>
+                        <StackPanel Spacing="12">
+                            <!-- ヘッダー + 画面 / 音声 サブタブ切替 -->
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="リワインド設定" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="4,0,0,0" VerticalAlignment="Center"/>
+                                <SelectorBar Grid.Column="1"
+                                             x:Name="RewindSubTabBar"
+                                             SelectionChanged="RewindSubTabBar_SelectionChanged"
+                                             VerticalAlignment="Center">
+                                    <SelectorBarItem x:Name="RewindSubTabScreen" Text="画面" IsSelected="True" />
+                                    <SelectorBarItem x:Name="RewindSubTabAudio" Text="音声 (Preview)" />
+                                </SelectorBar>
+                            </Grid>
 
-                            <InfoBar x:Name="RewindMemoryInfoBar" IsOpen="True" IsClosable="False" Severity="{x:Bind ViewModel.RewindMemoryInfoSeverity, Mode=OneWay}" Margin="0,0,0,4" Title="{x:Bind ViewModel.RewindMemoryInfoTitle, Mode=OneWay}" Message="{x:Bind ViewModel.RewindMemoryInfoMessage, Mode=OneWay}"/>
+                            <!-- サブタブ 1: 画面リワインド設定（既存） -->
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsScreenRewindSubTabVisible, Mode=OneWay}">
+                                <InfoBar x:Name="RewindMemoryInfoBar" IsOpen="True" IsClosable="False" Severity="{x:Bind ViewModel.RewindMemoryInfoSeverity, Mode=OneWay}" Margin="0,0,0,4" Title="{x:Bind ViewModel.RewindMemoryInfoTitle, Mode=OneWay}" Message="{x:Bind ViewModel.RewindMemoryInfoMessage, Mode=OneWay}"/>
 
                             <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
                                 <Grid>
@@ -516,16 +593,23 @@
                             </Border>
 
                             <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12" Visibility="{x:Bind ViewModel.IsRewindStatusVisible, Mode=OneWay}">
-                                <Grid ColumnSpacing="10">
+                                <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{x:Bind ViewModel.RewindStatusText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                                    <Button Grid.Column="1" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleRewindPauseCommand}" VerticalAlignment="Center" Padding="12,6">
+                                    <TextBlock Grid.Column="0" Text="{x:Bind ViewModel.RewindStatusText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    <Button Grid.Column="1" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleRewindPauseCommand}" VerticalAlignment="Center" Padding="10,6">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.RewindPauseButtonGlyph, Mode=OneWay}" FontSize="12" />
                                             <TextBlock Text="{x:Bind ViewModel.RewindPauseButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Grid.Column="2" Style="{StaticResource FluentFilledPrimaryButtonStyle}" Command="{x:Bind ViewModel.OpenScreenRewindWindowCommand}" VerticalAlignment="Center" Padding="12,6">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE81C;" FontSize="12" />
+                                            <TextBlock Text="開く" FontSize="12" FontWeight="SemiBold" />
                                         </StackPanel>
                                     </Button>
                                 </Grid>
@@ -578,14 +662,137 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="画質設定" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                                    <ComboBox Grid.Column="1" x:Name="RewindQualityCombo" Width="150" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                              ItemsSource="{x:Bind ViewModel.RewindQualityOptions}"
-                                              DisplayMemberPath="Label"
-                                              SelectedValuePath="Value"
-                                              SelectedValue="{x:Bind ViewModel.SelectedRewindQuality, Mode=TwoWay}"
-                                              DropDownOpened="RewindCombo_DropDownOpened" />
-                                </Grid>
-                            </Border>
+                                        <ComboBox Grid.Column="1" x:Name="RewindQualityCombo" Width="150" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  ItemsSource="{x:Bind ViewModel.RewindQualityOptions}"
+                                                  DisplayMemberPath="Label"
+                                                  SelectedValuePath="Value"
+                                                  SelectedValue="{x:Bind ViewModel.SelectedRewindQuality, Mode=TwoWay}"
+                                                  DropDownOpened="RewindCombo_DropDownOpened" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- サブタブ 2: 音声リワインド設定 (Preview) -->
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsAudioRewindSubTabVisible, Mode=OneWay}">
+                                <InfoBar IsOpen="True"
+                                         IsClosable="False"
+                                         Severity="{x:Bind ViewModel.AudioRewindMemoryInfoSeverity, Mode=OneWay}"
+                                         Title="{x:Bind ViewModel.AudioRewindMemoryInfoTitle, Mode=OneWay}"
+                                         Message="{x:Bind ViewModel.AudioRewindMemoryEstimateText, Mode=OneWay}" />
+
+                                <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="音声リワインドを有効にする" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                            <TextBlock Text="直近のシステム音声・マイク音声をメモリ上のリングバッファへ常時保持します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12" Visibility="{x:Bind ViewModel.IsAudioRewindStatusVisible, Mode=OneWay}">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{x:Bind ViewModel.AudioRewindStatusText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        <Button Grid.Column="1" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleAudioRewindPauseCommand}" VerticalAlignment="Center" Padding="10,6">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.AudioRewindPauseButtonGlyph, Mode=OneWay}" FontSize="12" />
+                                                <TextBlock Text="{x:Bind ViewModel.AudioRewindPauseButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="2" Style="{StaticResource FluentFilledPrimaryButtonStyle}" Command="{x:Bind ViewModel.OpenAudioRewindWindowCommand}" VerticalAlignment="Center" Padding="12,6">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE720;" FontSize="12" />
+                                                <TextBlock Text="開く" FontSize="12" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+
+                                <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="録音ソース" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                            <TextBlock Text="既定はシステム音声のみ。マイクを含むと同時ミキシング録音を行います" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ComboBox Grid.Column="1" Width="160" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  SelectedIndex="{x:Bind ViewModel.SelectedAudioRewindSourceIndex, Mode=TwoWay}">
+                                            <ComboBoxItem Content="システム音声のみ" />
+                                            <ComboBoxItem Content="マイクのみ" />
+                                            <ComboBoxItem Content="システム + マイク" />
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="遡る時間" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1" Width="160" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  SelectedIndex="{x:Bind ViewModel.SelectedAudioRewindDurationIndex, Mode=TwoWay}">
+                                            <ComboBoxItem Content="1分" />
+                                            <ComboBoxItem Content="3分" />
+                                            <ComboBoxItem Content="5分" />
+                                            <ComboBoxItem Content="10分" />
+                                            <ComboBoxItem Content="15分" />
+                                            <ComboBoxItem Content="20分" />
+                                            <ComboBoxItem Content="30分" />
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="記録音質" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                            <TextBlock Text="低(省メモリ) / 中(既定・標準) / 高(48kHz) / 最高(48kHz 24bit)" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ComboBox Grid.Column="1" x:Name="AudioRewindQualityCombo" Width="180" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  SelectedIndex="{x:Bind ViewModel.SelectedAudioRewindQualityIndex, Mode=OneWay}"
+                                                  SelectionChanged="AudioRewindQualityCombo_SelectionChanged">
+                                            <ComboBoxItem Content="低音質 (24kHz Mono)" />
+                                            <ComboBoxItem Content="中音質 (44.1kHz)" />
+                                            <ComboBoxItem Content="高音質 (48kHz)" />
+                                            <ComboBoxItem Content="最高音質 (48kHz 24bit)" />
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="既定の保存形式" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1" Width="160" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  SelectedIndex="{x:Bind ViewModel.SelectedAudioRewindExportFormatIndex, Mode=TwoWay}">
+                                            <ComboBoxItem Content="M4A (AAC)" />
+                                            <ComboBoxItem Content="MP3" />
+                                            <ComboBoxItem Content="WAV (無圧縮)" />
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
 
@@ -1086,6 +1293,24 @@
                                             </Border>
                                             <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditRewindShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
                                             <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetRewindToggleShortcutCommand}" IsEnabled="{x:Bind ViewModel.IsRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
+                                        <Grid Padding="16,12" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="音声リワインド開始 / 一時停止" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                <TextBlock Text="音声リワインド有効時に1〜3キーで操作できます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            </Border>
+                                            <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAudioRewindShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetAudioRewindToggleShortcutCommand}" IsEnabled="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
                                         </Grid>
                                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
                                         <Grid Padding="16,12" ColumnSpacing="8">

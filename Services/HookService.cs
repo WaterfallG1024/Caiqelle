@@ -8,6 +8,7 @@ namespace Caiqelle.Services
     {
         PrintScreen,
         ShiftPrintScreen,
+        AltPrintScreen,
         WinShiftS,
         C,
         W,
@@ -21,6 +22,7 @@ namespace Caiqelle.Services
         Esc,
         OpenDashboard,
         ToggleRewind,
+        ToggleAudioRewind,
         ToggleAutoCopy,
         ActionApply,
         ActionDismiss
@@ -109,7 +111,9 @@ namespace Caiqelle.Services
         public bool IsHijackPrintScreen { get; set; } = true;
         public bool IsHijackWinShiftS { get; set; } = true;
         public bool IsRewindEnabled { get; set; } = false;
+        public bool IsAudioRewindEnabled { get; set; } = false;
         public ShortcutBinding RewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultRewindToggle();
+        public ShortcutBinding AudioRewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAudioRewindToggle();
         public ShortcutBinding AutoCopyToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAutoCopyToggle();
 
         public HookService()
@@ -229,6 +233,7 @@ namespace Caiqelle.Services
                         lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                         if (isCtrl) DispatchKeyPressed(CapturedKey.OpenDashboard);
                         else if (isShift) DispatchKeyPressed(CapturedKey.ShiftPrintScreen);
+                        else if (isAlt) DispatchKeyPressed(CapturedKey.AltPrintScreen);
                         else DispatchKeyPressed(CapturedKey.PrintScreen);
 
                         return new IntPtr(1); // Block key
@@ -257,6 +262,15 @@ namespace Caiqelle.Services
                             lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                             return (IntPtr)1; // CapsLock 割り当て時は単体入力を無効化
                         }
+                    }
+
+                    // 3.5. カスタムショートカット: 音声リワインド開始/一時停止（音声リワインド有効時のみ動作）
+                    var audioRewindShortcut = AudioRewindToggleShortcut;
+                    if (IsAudioRewindEnabled && audioRewindShortcut != null && audioRewindShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
+                    {
+                        lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                        DispatchKeyPressed(CapturedKey.ToggleAudioRewind);
+                        return (IntPtr)1;
                     }
 
                     // 4. カスタムショートカット: 自動クリップボードコピー切替（常に有効）

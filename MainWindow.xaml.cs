@@ -257,6 +257,24 @@ namespace Caiqelle
             }
         }
 
+        private async void EditAudioRewindShortcutBtn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var captured = await ShowShortcutCaptureDialogAsync(
+                    "音声リワインド停止 / 再開のショートカット変更",
+                    ViewModel.GetRewindToggleShortcut());
+                if (captured != null)
+                {
+                    ViewModel.SetAudioRewindToggleShortcut(captured);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] EditAudioRewindShortcut error: {ex.Message}");
+            }
+        }
+
         private async void EditAutoCopyShortcutBtn_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -490,6 +508,61 @@ namespace Caiqelle
             if (sender is Button btn)
             {
                 btn.Scale = new Vector3(1.0f, 1.0f, 1.0f);
+            }
+        }
+
+        private bool _isHandlingAudioQualityChange = false;
+
+        private async void AudioRewindQualityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isHandlingAudioQualityChange || sender is not ComboBox combo) return;
+            int newIndex = combo.SelectedIndex;
+            int currentIndex = ViewModel.SelectedAudioRewindQualityIndex;
+            if (newIndex < 0 || newIndex == currentIndex) return;
+
+            _isHandlingAudioQualityChange = true;
+            try
+            {
+                var dialog = new ContentDialog
+                {
+                    Title = "記録音質の変更",
+                    Content = "音質を変更すると、録音データがリセットされます。",
+                    PrimaryButtonText = "変更する",
+                    CloseButtonText = "キャンセル",
+                    DefaultButton = ContentDialogButton.Close,
+                    XamlRoot = RootGrid.XamlRoot
+                };
+
+                var result = await dialog.ShowAsync();
+                if (result == ContentDialogResult.Primary)
+                {
+                    ViewModel.ApplyAudioRewindQualityIndex(newIndex);
+                }
+                else
+                {
+                    combo.SelectedIndex = currentIndex;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] AudioRewindQualityCombo error: {ex.Message}");
+                combo.SelectedIndex = currentIndex;
+            }
+            finally
+            {
+                _isHandlingAudioQualityChange = false;
+            }
+        }
+
+        private void RewindSubTabBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+        {
+            if (sender.SelectedItem == RewindSubTabAudio)
+            {
+                ViewModel.SelectedRewindSubTabIndex = 1;
+            }
+            else
+            {
+                ViewModel.SelectedRewindSubTabIndex = 0;
             }
         }
 

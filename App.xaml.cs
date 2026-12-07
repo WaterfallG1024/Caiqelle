@@ -74,6 +74,7 @@ namespace Caiqelle
         
         private Views.FloatingWindow? _floatingWindow;
         private Views.ActionPillWindow? _actionPillWindow;
+        private Views.AudioRewindWindow? _audioRewindWindow;
         private Window? _hiddenTrayWindow;
         private EventWaitHandle? _showEvent;
         private int _floatingShowGeneration = 0;
@@ -132,7 +133,9 @@ namespace Caiqelle
             hookService.IsHijackPrintScreen = settings.IsHijackPrintScreen;
             hookService.IsHijackWinShiftS = settings.IsHijackWinShiftS;
             hookService.IsRewindEnabled = settings.IsRewindEnabled;
+            hookService.IsAudioRewindEnabled = settings.IsAudioRewindEnabled;
             hookService.RewindToggleShortcut = settings.RewindToggleShortcut;
+            hookService.AudioRewindToggleShortcut = settings.AudioRewindToggleShortcut;
             hookService.AutoCopyToggleShortcut = settings.AutoCopyToggleShortcut;
             hookService.OnKeyPressed += HookService_OnKeyPressed;
             hookService.Start();
@@ -197,6 +200,41 @@ namespace Caiqelle
                     return;
                 }
 
+                if (key == CapturedKey.ToggleAudioRewind)
+                {
+                    var audioRewindService = Services.GetRequiredService<Services.Audio.AudioRewindService>();
+                    var settings = Services.GetRequiredService<SettingsManager>();
+                    var notificationService = Services.GetRequiredService<NotificationService>();
+
+                    if (!settings.IsAudioRewindEnabled)
+                    {
+                        notificationService.ShowNotification("音声リワインド機能が無効です", "\uE7BA");
+                        return;
+                    }
+
+                    if (audioRewindService.IsRunning && !audioRewindService.IsPaused)
+                    {
+                        audioRewindService.Pause();
+                        notificationService.ShowNotification("音声リワインドを一時停止しました", "\uE71A");
+                    }
+                    else
+                    {
+                        if (audioRewindService.IsRunning)
+                        {
+                            audioRewindService.Resume();
+                        }
+                        else
+                        {
+                            audioRewindService.Start(clearBuffer: false);
+                        }
+                        if (audioRewindService.IsRunning && !audioRewindService.IsPaused)
+                        {
+                            notificationService.ShowNotification("音声リワインドを再開しました", "\uE7C8");
+                        }
+                    }
+                    return;
+                }
+
                 if (key == CapturedKey.ToggleAutoCopy)
                 {
                     var settings = Services.GetRequiredService<SettingsManager>();
@@ -212,29 +250,20 @@ namespace Caiqelle
 
                 if (key == CapturedKey.ShiftPrintScreen)
                 {
-                    var rewindService = Services.GetRequiredService<RewindService>();
+                    OpenScreenRewindWindow();
+                }
+                else if (key == CapturedKey.AltPrintScreen)
+                {
                     var settings = Services.GetRequiredService<SettingsManager>();
                     var notificationService = Services.GetRequiredService<NotificationService>();
 
-                    if (!settings.IsRewindEnabled)
+                    if (!settings.IsAudioRewindEnabled)
                     {
-                        notificationService.ShowNotification("リワインド機能が無効です", "\uE7BA");
+                        notificationService.ShowNotification("音声リワインド機能が無効です", "\uE7BA");
                         return;
                     }
 
-                    rewindService.Pause();
-
-                    if (_editorWindow == null) _editorWindow = new Views.EditorWindow();
-
-                    if (_rewindWindow != null)
-                    {
-                        try { _rewindWindow.Close(); } catch { }
-                        _rewindWindow = null;
-                    }
-
-                    _rewindWindow = new Views.RewindWindow(rewindService, _editorWindow);
-                    _rewindWindow.Closed += (s, e) => _rewindWindow = null;
-                    _rewindWindow.Activate();
+                    OpenAudioRewindWindow();
                 }
                 else if (key == CapturedKey.PrintScreen || key == CapturedKey.WinShiftS)
                 {
@@ -323,6 +352,9 @@ namespace Caiqelle
             services.AddSingleton<SettingsManager>();
             services.AddSingleton<ThemeService>();
             services.AddSingleton<RewindService>();
+            services.AddSingleton<Services.Audio.AudioRewindService>();
+            services.AddSingleton<Services.Audio.AudioExportService>();
+            services.AddSingleton<Services.Audio.IAudioTranscriptionService, Services.Audio.StubAudioTranscriptionService>();
             services.AddSingleton<HookService>();
             services.AddSingleton<ScreenshotService>();
             services.AddSingleton<OcrService>();
@@ -336,6 +368,7 @@ namespace Caiqelle
             services.AddTransient<ViewModels.FolderSelectionViewModel>();
             services.AddTransient<ViewModels.FloatingViewModel>();
             services.AddTransient<ViewModels.EditorViewModel>();
+            services.AddTransient<ViewModels.AudioRewindViewModel>();
             return services.BuildServiceProvider();
         }
 
@@ -398,6 +431,12 @@ namespace Caiqelle
                 {
                     var rewindService = Services.GetRequiredService<RewindService>();
                     rewindService.Start();
+                }
+
+                if (settings.IsAudioRewindEnabled)
+                {
+                    var audioRewindService = Services.GetRequiredService<Services.Audio.AudioRewindService>();
+                    audioRewindService.Start();
                 }
 
                 // バックグラウンド自動更新ループの開始（設定がONの場合のみ起動後10秒にチェック＆4時間毎に定期実行）
@@ -587,10 +626,52 @@ namespace Caiqelle
             try { _trayIcon?.Dispose(); } catch { }
             try { Services.GetService<HookService>()?.Stop(); } catch { }
             try { Services.GetService<RewindService>()?.Stop(); } catch { }
+            try { Services.GetService<Services.Audio.AudioRewindService>()?.Dispose(); } catch { }
+            try { Services.GetService<Services.Audio.AudioExportService>()?.Dispose(); } catch { }
             try { Services.GetService<ActionService>()?.Dispose(); } catch { }
             try { Services.GetService<OcrService>()?.Dispose(); } catch { }
             try { Services.GetService<ScreenshotService>()?.Dispose(); } catch { }
             try { Services.GetService<UpdateService>()?.Dispose(); } catch { }
+        }
+
+        public void OpenScreenRewindWindow()
+        {
+            var rewindService = Services.GetRequiredService<RewindService>();
+            var settings = Services.GetRequiredService<SettingsManager>();
+            var notificationService = Services.GetRequiredService<NotificationService>();
+
+            if (!settings.IsRewindEnabled)
+            {
+                notificationService.ShowNotification("リワインド機能が無効です", "\uE7BA");
+                return;
+            }
+
+            rewindService.Pause();
+
+            if (_editorWindow == null) _editorWindow = new Views.EditorWindow();
+
+            if (_rewindWindow != null)
+            {
+                try { _rewindWindow.Close(); } catch { }
+                _rewindWindow = null;
+            }
+
+            _rewindWindow = new Views.RewindWindow(rewindService, _editorWindow);
+            _rewindWindow.Closed += (s, e) => _rewindWindow = null;
+            _rewindWindow.Activate();
+        }
+
+        public void OpenAudioRewindWindow()
+        {
+            if (_audioRewindWindow != null)
+            {
+                _audioRewindWindow.BringToFront();
+                return;
+            }
+
+            _audioRewindWindow = new Views.AudioRewindWindow();
+            _audioRewindWindow.Closed += (_, _) => _audioRewindWindow = null;
+            _audioRewindWindow.BringToFront();
         }
 
         public void ShowMainWindowAtTab(ViewModels.MainTab tab)

@@ -81,6 +81,7 @@ namespace Caiqelle.ViewModels
     {
         private readonly SettingsManager _settings;
         private readonly RewindService _rewindService;
+        private readonly Services.Audio.AudioRewindService? _audioRewindService;
         private readonly HookService _hookService;
         private readonly ScreenshotService _screenshotService;
         private readonly StartupService _startupService;
@@ -126,6 +127,52 @@ namespace Caiqelle.ViewModels
         public bool IsRewindTabVisible => CurrentTab == MainTab.Rewind;
         public bool IsActionTabVisible => CurrentTab == MainTab.Action;
         public bool IsSettingsTabVisible => CurrentTab == MainTab.Settings;
+
+        // --- リワインドサブタブ (0: 画面 / 1: 音声) ---
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsScreenRewindSubTabVisible))]
+        [NotifyPropertyChangedFor(nameof(IsAudioRewindSubTabVisible))]
+        public partial int SelectedRewindSubTabIndex { get; set; } = 0;
+
+        public bool IsScreenRewindSubTabVisible => SelectedRewindSubTabIndex == 0;
+        public bool IsAudioRewindSubTabVisible => SelectedRewindSubTabIndex == 1;
+
+        [ObservableProperty]
+        public partial bool IsAudioRewindEnabled { get; set; }
+
+        [ObservableProperty]
+        public partial int SelectedAudioRewindSourceIndex { get; set; } = 0;
+
+        [ObservableProperty]
+        public partial int SelectedAudioRewindDurationIndex { get; set; } = 2; // 既定 5分
+
+        [ObservableProperty]
+        public partial int SelectedAudioRewindExportFormatIndex { get; set; } = 1; // 既定 MP3
+
+        [ObservableProperty]
+        public partial int SelectedAudioRewindQualityIndex { get; set; } = 1; // 既定 中音質
+
+        [ObservableProperty]
+        public partial bool IsAudioRewindStatusVisible { get; set; }
+
+        [ObservableProperty]
+        public partial string AudioRewindStatusText { get; set; } = "音声リワインド停止中";
+
+        [ObservableProperty]
+        public partial string AudioRewindPauseButtonText { get; set; } = "一時停止";
+
+        [ObservableProperty]
+        public partial string AudioRewindPauseButtonGlyph { get; set; } = "\uE769";
+
+        [ObservableProperty]
+        public partial string AudioRewindMemoryEstimateText { get; set; } = "約 53 MB（44.1kHz Stereo・5分保持）";
+
+        [ObservableProperty]
+        public partial string AudioRewindMemoryInfoTitle { get; set; } = "音声リワインド (試験機能)";
+
+        [ObservableProperty]
+        public partial InfoBarSeverity AudioRewindMemoryInfoSeverity { get; set; } = InfoBarSeverity.Informational;
 
         public string HeaderTitle => CurrentTab switch
         {
@@ -387,10 +434,12 @@ namespace Caiqelle.ViewModels
             ThemeService themeService,
             StickyTextService stickyTextService,
             ActionService? actionService = null,
-            UpdateService? updateService = null)
+            UpdateService? updateService = null,
+            Services.Audio.AudioRewindService? audioRewindService = null)
         {
             _settings = settings;
             _rewindService = rewindService;
+            _audioRewindService = audioRewindService;
             _hookService = hookService;
             _screenshotService = screenshotService;
             _startupService = startupService;
@@ -409,6 +458,10 @@ namespace Caiqelle.ViewModels
             InitializeFromSettings();
 
             _rewindService.StateChanged += RewindService_StateChanged;
+            if (_audioRewindService != null)
+            {
+                _audioRewindService.StateChanged += AudioRewindService_StateChanged;
+            }
             _settings.MappingsChanged += Settings_MappingsChanged;
             _settings.AutoCopyChanged += Settings_AutoCopyChanged;
             Mappings.CollectionChanged += (_, _) =>
@@ -560,10 +613,18 @@ namespace Caiqelle.ViewModels
                 _hookService.IsHijackPrintScreen = _settings.IsHijackPrintScreen;
                 _hookService.IsHijackWinShiftS = _settings.IsHijackWinShiftS;
                 _hookService.IsRewindEnabled = _settings.IsRewindEnabled;
+                _hookService.IsAudioRewindEnabled = _settings.IsAudioRewindEnabled;
                 _hookService.RewindToggleShortcut = _settings.RewindToggleShortcut;
+                _hookService.AudioRewindToggleShortcut = _settings.AudioRewindToggleShortcut;
                 _hookService.AutoCopyToggleShortcut = _settings.AutoCopyToggleShortcut;
 
+                OnPropertyChanged(nameof(RewindToggleShortcutText));
+                OnPropertyChanged(nameof(AudioRewindToggleShortcutText));
+                OnPropertyChanged(nameof(AutoCopyToggleShortcutText));
+
                 UpdateRewindStatusCard();
+                LoadAudioRewindSettings();
+                UpdateAudioRewindStatusCard();
             }
             finally
             {
@@ -612,6 +673,196 @@ namespace Caiqelle.ViewModels
                 _rewindService.Start(clearBuffer: false);
             }
             UpdateRewindStatusCard();
+        }
+
+        private void AudioRewindService_StateChanged(object? sender, EventArgs e)
+        {
+            _dispatcherQueue?.TryEnqueue(UpdateAudioRewindStatusCard);
+        }
+
+        private void LoadAudioRewindSettings()
+        {
+            IsAudioRewindEnabled = _settings.IsAudioRewindEnabled;
+            SelectedAudioRewindSourceIndex = (int)_settings.AudioRewindSource;
+            SelectedAudioRewindDurationIndex = _settings.AudioRewindDurationSeconds switch
+            {
+                <= 60 => 0,
+                <= 180 => 1,
+                <= 300 => 2,
+                <= 600 => 3,
+                <= 900 => 4,
+                <= 1200 => 5,
+                _ => 6
+            };
+            SelectedAudioRewindExportFormatIndex = (int)_settings.AudioRewindExportFormat;
+            SelectedAudioRewindQualityIndex = (int)_settings.AudioRewindQuality;
+            UpdateAudioRewindMemoryEstimateText();
+        }
+
+        private void UpdateAudioRewindMemoryEstimateText()
+        {
+            int seconds = _settings.AudioRewindDurationSeconds;
+            int minutes = Math.Max(1, seconds / 60);
+            var spec = Services.Audio.AudioQualitySpec.FromPreset(_settings.AudioRewindQuality);
+            int mb = (int)Math.Ceiling(seconds * (double)spec.BytesPerSecond / (1024.0 * 1024.0));
+
+            double totalMemoryGb = 16.0;
+            try
+            {
+                var memStatus = new MEMORYSTATUSEX();
+                if (GlobalMemoryStatusEx(memStatus))
+                {
+                    totalMemoryGb = memStatus.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
+                }
+            }
+            catch { }
+
+            // 搭載メモリ 16GB 未満（実効 14GB 未満）かつ 300MB 以上の場合のみ注意表示（16GB 以上は警告なし）
+            if (totalMemoryGb < 14.0 && mb >= 300)
+            {
+                AudioRewindMemoryInfoSeverity = InfoBarSeverity.Warning;
+                AudioRewindMemoryInfoTitle = "メモリ消費量に注意 (試験機能)";
+                AudioRewindMemoryEstimateText = $"{spec.SummaryLabel} • {minutes}分保持で約 {mb} MB を使用します。必要に応じて時間または音質を調整してください。";
+            }
+            else
+            {
+                AudioRewindMemoryInfoSeverity = InfoBarSeverity.Informational;
+                AudioRewindMemoryInfoTitle = "音声リワインド (試験機能)";
+                AudioRewindMemoryEstimateText = $"{spec.SummaryLabel} • {minutes}分保持で約 {mb} MB";
+            }
+        }
+
+        private void UpdateAudioRewindStatusCard()
+        {
+            if (!_settings.IsAudioRewindEnabled)
+            {
+                IsAudioRewindStatusVisible = false;
+                return;
+            }
+
+            IsAudioRewindStatusVisible = true;
+            int minutes = Math.Max(1, _settings.AudioRewindDurationSeconds / 60);
+            string sourceLabel = _settings.AudioRewindSource switch
+            {
+                Services.Audio.AudioCaptureSource.MicOnly => "マイク",
+                Services.Audio.AudioCaptureSource.Both => "システム + マイク",
+                _ => "システム音声"
+            };
+            bool isPausedState = _audioRewindService == null || !_audioRewindService.IsRunning || _audioRewindService.IsPaused;
+            AudioRewindStatusText = isPausedState
+                ? $"音声リワインド一時停止中 ({minutes}分 / {sourceLabel})"
+                : $"音声リワインド録音中 ({minutes}分 / {sourceLabel})";
+            AudioRewindPauseButtonText = isPausedState ? "再開" : "一時停止";
+            AudioRewindPauseButtonGlyph = isPausedState ? "\uE768" : "\uE769";
+        }
+
+        partial void OnIsAudioRewindEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsAudioRewindEnabled = value;
+            _settings.SaveSettings();
+            _hookService.IsAudioRewindEnabled = value;
+            if (value)
+            {
+                _audioRewindService?.Start(clearBuffer: false);
+            }
+            else
+            {
+                _audioRewindService?.Stop(clearBuffer: false);
+            }
+            UpdateAudioRewindStatusCard();
+        }
+
+        partial void OnSelectedAudioRewindSourceIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            var source = (Services.Audio.AudioCaptureSource)Math.Clamp(value, 0, 2);
+            _settings.AudioRewindSource = source;
+            _settings.SaveSettings();
+            _audioRewindService?.SetSource(source);
+            UpdateAudioRewindStatusCard();
+        }
+
+        partial void OnSelectedAudioRewindDurationIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            int seconds = value switch
+            {
+                0 => 60,
+                1 => 180,
+                2 => 300,
+                3 => 600,
+                4 => 900,
+                5 => 1200,
+                _ => 1800
+            };
+            _settings.AudioRewindDurationSeconds = seconds;
+            _settings.SaveSettings();
+            _audioRewindService?.UpdateDurationSeconds(seconds);
+            UpdateAudioRewindMemoryEstimateText();
+            UpdateAudioRewindStatusCard();
+        }
+
+        partial void OnSelectedAudioRewindExportFormatIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            _settings.AudioRewindExportFormat = (Services.Audio.AudioExportFormat)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+        }
+
+        public void ApplyAudioRewindQualityIndex(int value)
+        {
+            int clamped = Math.Clamp(value, 0, 3);
+            SelectedAudioRewindQualityIndex = clamped;
+        }
+
+        partial void OnSelectedAudioRewindQualityIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            var preset = (Services.Audio.AudioQualityPreset)Math.Clamp(value, 0, 3);
+            _settings.AudioRewindQuality = preset;
+            _settings.SaveSettings();
+            _audioRewindService?.SetQualityPreset(preset);
+            UpdateAudioRewindMemoryEstimateText();
+            UpdateAudioRewindStatusCard();
+        }
+
+        [RelayCommand]
+        private void ToggleAudioRewindPause()
+        {
+            if (!_settings.IsAudioRewindEnabled || _audioRewindService == null) return;
+
+            if (_audioRewindService.IsRunning && !_audioRewindService.IsPaused)
+            {
+                _audioRewindService.Pause();
+            }
+            else if (_audioRewindService.IsRunning)
+            {
+                _audioRewindService.Resume();
+            }
+            else
+            {
+                _audioRewindService.Start(clearBuffer: false);
+            }
+            UpdateAudioRewindStatusCard();
+        }
+
+        [RelayCommand]
+        private void OpenScreenRewindWindow()
+        {
+            if (Microsoft.UI.Xaml.Application.Current is App app)
+            {
+                app.OpenScreenRewindWindow();
+            }
+        }
+
+        [RelayCommand]
+        private void OpenAudioRewindWindow()
+        {
+            if (Microsoft.UI.Xaml.Application.Current is App app)
+            {
+                app.OpenAudioRewindWindow();
+            }
         }
 
         /// <summary>
@@ -686,6 +937,7 @@ namespace Caiqelle.ViewModels
         }
 
         public string RewindToggleShortcutText => _settings.RewindToggleShortcut.DisplayText;
+        public string AudioRewindToggleShortcutText => _settings.AudioRewindToggleShortcut.DisplayText;
         public string AutoCopyToggleShortcutText => _settings.AutoCopyToggleShortcut.DisplayText;
 
         partial void OnIsActionUrlWhitelistEnabledChanged(bool value)
@@ -789,6 +1041,22 @@ namespace Caiqelle.ViewModels
         private void ResetRewindToggleShortcut()
         {
             SetRewindToggleShortcut(ShortcutBinding.CreateDefaultRewindToggle());
+        }
+
+        public ShortcutBinding GetAudioRewindToggleShortcut() => _settings.AudioRewindToggleShortcut.Clone();
+
+        public void SetAudioRewindToggleShortcut(ShortcutBinding binding)
+        {
+            _settings.AudioRewindToggleShortcut = binding.Clone();
+            _hookService.AudioRewindToggleShortcut = _settings.AudioRewindToggleShortcut;
+            _settings.SaveSettings();
+            OnPropertyChanged(nameof(AudioRewindToggleShortcutText));
+        }
+
+        [RelayCommand]
+        private void ResetAudioRewindToggleShortcut()
+        {
+            SetAudioRewindToggleShortcut(ShortcutBinding.CreateDefaultAudioRewindToggle());
         }
 
         public void SetAutoCopyToggleShortcut(ShortcutBinding binding)
@@ -1540,6 +1808,10 @@ namespace Caiqelle.ViewModels
         public void Dispose()
         {
             _rewindService.StateChanged -= RewindService_StateChanged;
+            if (_audioRewindService != null)
+            {
+                _audioRewindService.StateChanged -= AudioRewindService_StateChanged;
+            }
             _settings.MappingsChanged -= Settings_MappingsChanged;
             _settings.AutoCopyChanged -= Settings_AutoCopyChanged;
             if (_updateService != null)

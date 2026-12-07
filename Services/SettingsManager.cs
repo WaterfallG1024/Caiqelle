@@ -92,7 +92,13 @@ namespace Caiqelle.Services
         public List<string> ActionUrlWhitelist { get; set; } = new();
         public List<ActionFieldMapping> ActionMappings { get; set; } = new();
         public ShortcutBinding RewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultRewindToggle();
+        public ShortcutBinding AudioRewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAudioRewindToggle();
         public ShortcutBinding AutoCopyToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAutoCopyToggle();
+        public bool IsAudioRewindEnabled { get; set; } = false;
+        public int AudioRewindDurationSeconds { get; set; } = 300; // 既定 5分
+        public Audio.AudioCaptureSource AudioRewindSource { get; set; } = Audio.AudioCaptureSource.SystemOnly;
+        public Audio.AudioExportFormat AudioRewindExportFormat { get; set; } = Audio.AudioExportFormat.Mp3;
+        public Audio.AudioQualityPreset AudioRewindQuality { get; set; } = Audio.AudioQualityPreset.Medium;
     }
 
     public class ShortcutBinding
@@ -150,6 +156,13 @@ namespace Caiqelle.Services
         {
             Shift = true,
             VirtualKey = 0x14 // VK_CAPITAL (CapsLock)
+        };
+
+        public static ShortcutBinding CreateDefaultAudioRewindToggle() => new()
+        {
+            Alt = true,
+            Shift = true,
+            VirtualKey = 0x41 // VK_A
         };
 
         public static ShortcutBinding CreateDefaultAutoCopyToggle() => new()
@@ -403,10 +416,46 @@ namespace Caiqelle.Services
             set => _data.RewindToggleShortcut = value ?? ShortcutBinding.CreateDefaultRewindToggle();
         }
 
+        public ShortcutBinding AudioRewindToggleShortcut
+        {
+            get => _data.AudioRewindToggleShortcut ??= ShortcutBinding.CreateDefaultAudioRewindToggle();
+            set => _data.AudioRewindToggleShortcut = value ?? ShortcutBinding.CreateDefaultAudioRewindToggle();
+        }
+
         public ShortcutBinding AutoCopyToggleShortcut
         {
             get => _data.AutoCopyToggleShortcut ??= ShortcutBinding.CreateDefaultAutoCopyToggle();
             set => _data.AutoCopyToggleShortcut = value ?? ShortcutBinding.CreateDefaultAutoCopyToggle();
+        }
+
+        public bool IsAudioRewindEnabled
+        {
+            get => _data.IsAudioRewindEnabled;
+            set => _data.IsAudioRewindEnabled = value;
+        }
+
+        public int AudioRewindDurationSeconds
+        {
+            get => _data.AudioRewindDurationSeconds;
+            set => _data.AudioRewindDurationSeconds = Math.Clamp(value, 60, 1800);
+        }
+
+        public Audio.AudioCaptureSource AudioRewindSource
+        {
+            get => _data.AudioRewindSource;
+            set => _data.AudioRewindSource = value;
+        }
+
+        public Audio.AudioExportFormat AudioRewindExportFormat
+        {
+            get => _data.AudioRewindExportFormat;
+            set => _data.AudioRewindExportFormat = value;
+        }
+
+        public Audio.AudioQualityPreset AudioRewindQuality
+        {
+            get => _data.AudioRewindQuality;
+            set => _data.AudioRewindQuality = value;
         }
 
         [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
