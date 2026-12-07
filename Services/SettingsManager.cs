@@ -70,6 +70,16 @@ namespace Caiqelle.Services
         Center = 4
     }
 
+    /// <summary>
+    /// 音声リワインドの文字起こし言語設定
+    /// </summary>
+    public enum AudioTranscriptionLanguage
+    {
+        Japanese = 0,
+        Auto = 1,
+        English = 2
+    }
+
     public class SettingsData
     {
         public List<FolderMapping> ImageFolderMappings { get; set; } = new();
@@ -112,6 +122,7 @@ namespace Caiqelle.Services
         public Audio.AudioCaptureSource AudioRewindSource { get; set; } = Audio.AudioCaptureSource.SystemOnly;
         public Audio.AudioExportFormat AudioRewindExportFormat { get; set; } = Audio.AudioExportFormat.Mp3;
         public Audio.AudioQualityPreset AudioRewindQuality { get; set; } = Audio.AudioQualityPreset.Medium;
+        public AudioTranscriptionLanguage AudioTranscriptionLanguage { get; set; } = AudioTranscriptionLanguage.Japanese;
     }
 
     public class ShortcutBinding
@@ -479,6 +490,14 @@ namespace Caiqelle.Services
             set => _data.AudioRewindQuality = value;
         }
 
+        public AudioTranscriptionLanguage AudioTranscriptionLanguage
+        {
+            get => _data.AudioTranscriptionLanguage;
+            set => _data.AudioTranscriptionLanguage = Enum.IsDefined(typeof(AudioTranscriptionLanguage), value)
+                ? value
+                : AudioTranscriptionLanguage.Japanese;
+        }
+
         [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
         public SettingsManager() : this(null)
         {
@@ -585,6 +604,10 @@ namespace Caiqelle.Services
             if (!Enum.IsDefined(typeof(QuickAccessWindowPosition), data.QuickAccessPosition))
             {
                 data.QuickAccessPosition = QuickAccessWindowPosition.BottomRight;
+            }
+            if (!Enum.IsDefined(typeof(AudioTranscriptionLanguage), data.AudioTranscriptionLanguage))
+            {
+                data.AudioTranscriptionLanguage = AudioTranscriptionLanguage.Japanese;
             }
         }
 

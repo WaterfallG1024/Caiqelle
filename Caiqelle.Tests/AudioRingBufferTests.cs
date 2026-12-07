@@ -180,6 +180,68 @@ namespace Caiqelle.Tests
             Assert.Equal((short)9000, newestSample);
         }
 
+        [Fact]
+        public void AudioTranscriptionResult_FormatsPlainTimestampedAndSrtAccurately()
+        {
+            var segments = new[]
+            {
+                new AudioTranscriptSegment(TimeSpan.FromSeconds(1.25), TimeSpan.FromSeconds(4.5), "こんにちは"),
+                new AudioTranscriptSegment(TimeSpan.FromSeconds(65.0), TimeSpan.FromSeconds(70.2), "テストです")
+            };
+            var result = new AudioTranscriptionResult("こんにちは\nテストです", segments, "ja");
+
+            Assert.Equal($"こんにちは{Environment.NewLine}テストです", result.FormatPlainText());
+            Assert.Equal($"[00:01 - 00:04] こんにちは{Environment.NewLine}[01:05 - 01:10] テストです", result.FormatTimestampedText());
+
+            string srt = result.FormatSrt();
+            Assert.Contains("00:00:01,250 --> 00:00:04,500", srt);
+            Assert.Contains("00:01:05,000 --> 00:01:10,200", srt);
+            Assert.Contains("テストです", srt);
+        }
+
+        [Fact]
+        public void WhisperModelManager_PathAndDeleteBehavior()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "Caiqelle_WhisperModelTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var mgr = new WhisperModelManager(tempDir);
+                Assert.False(mgr.IsModelDownloaded);
+                Assert.Equal(0, mgr.GetDownloadedModelSizeBytes());
+                Assert.EndsWith(WhisperModelManager.ModelFileName, mgr.ModelFilePath);
+
+                Directory.CreateDirectory(tempDir);
+                File.WriteAllBytes(mgr.ModelFilePath, new byte[1024]); // 50MB 未満の破損ファイルは未ダウンロード扱い
+                Assert.False(mgr.IsModelDownloaded);
+                Assert.True(mgr.DeleteModel());
+                Assert.False(File.Exists(mgr.ModelFilePath));
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void SettingsManager_AudioTranscriptionLanguagePersistence()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "Caiqelle_TransLangTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var mgr1 = new SettingsManager(tempDir);
+                Assert.Equal(AudioTranscriptionLanguage.Japanese, mgr1.AudioTranscriptionLanguage);
+                mgr1.AudioTranscriptionLanguage = AudioTranscriptionLanguage.Auto;
+                mgr1.SaveSettings();
+
+                var mgr2 = new SettingsManager(tempDir);
+                Assert.Equal(AudioTranscriptionLanguage.Auto, mgr2.AudioTranscriptionLanguage);
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
         private static byte[] CreateConstantPcm16(int byteLength, short value)
         {
             var buf = new byte[byteLength];

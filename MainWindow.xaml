@@ -792,6 +792,46 @@
                                         </ComboBox>
                                     </Grid>
                                 </Border>
+
+                                <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="文字起こし言語" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                            <TextBlock Text="日本語固定にすると誤判定が減り、認識精度と速度が安定します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ComboBox Grid.Column="1" Width="160" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  SelectedIndex="{x:Bind ViewModel.SelectedAudioTranscriptionLanguageIndex, Mode=TwoWay}">
+                                            <ComboBoxItem Content="日本語" />
+                                            <ComboBoxItem Content="自動判定" />
+                                            <ComboBoxItem Content="英語" />
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="文字起こしモデル" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                            <TextBlock Text="{x:Bind ViewModel.TranscriptionModelStatusText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="1"
+                                                Content="モデルを削除"
+                                                Style="{StaticResource FluentSubtleDangerButtonStyle}"
+                                                Click="DeleteTranscriptionModelBtn_Click"
+                                                IsEnabled="{x:Bind ViewModel.IsTranscriptionModelDownloaded, Mode=OneWay}"
+                                                VerticalAlignment="Center"
+                                                Padding="12,6"
+                                                CornerRadius="6" />
+                                    </Grid>
+                                </Border>
                             </StackPanel>
                         </StackPanel>
                     </Grid>

@@ -94,6 +94,7 @@ namespace Caiqelle.ViewModels
         private readonly SettingsManager _settings;
         private readonly RewindService _rewindService;
         private readonly Services.Audio.AudioRewindService? _audioRewindService;
+        private readonly Services.Audio.WhisperModelManager? _whisperModelManager;
         private readonly HookService _hookService;
         private readonly ScreenshotService _screenshotService;
         private readonly StartupService _startupService;
@@ -164,6 +165,15 @@ namespace Caiqelle.ViewModels
 
         [ObservableProperty]
         public partial int SelectedAudioRewindQualityIndex { get; set; } = 1; // 既定 中音質
+
+        [ObservableProperty]
+        public partial int SelectedAudioTranscriptionLanguageIndex { get; set; } = 0; // 既定 日本語
+
+        [ObservableProperty]
+        public partial string TranscriptionModelStatusText { get; set; } = "未ダウンロード（初回文字起こし時に自動取得）";
+
+        [ObservableProperty]
+        public partial bool IsTranscriptionModelDownloaded { get; set; }
 
         [ObservableProperty]
         public partial bool IsAudioRewindStatusVisible { get; set; }
@@ -471,11 +481,13 @@ namespace Caiqelle.ViewModels
             StickyTextService stickyTextService,
             ActionService? actionService = null,
             UpdateService? updateService = null,
-            Services.Audio.AudioRewindService? audioRewindService = null)
+            Services.Audio.AudioRewindService? audioRewindService = null,
+            Services.Audio.WhisperModelManager? whisperModelManager = null)
         {
             _settings = settings;
             _rewindService = rewindService;
             _audioRewindService = audioRewindService;
+            _whisperModelManager = whisperModelManager;
             _hookService = hookService;
             _screenshotService = screenshotService;
             _startupService = startupService;
@@ -733,7 +745,9 @@ namespace Caiqelle.ViewModels
             };
             SelectedAudioRewindExportFormatIndex = (int)_settings.AudioRewindExportFormat;
             SelectedAudioRewindQualityIndex = (int)_settings.AudioRewindQuality;
+            SelectedAudioTranscriptionLanguageIndex = (int)_settings.AudioTranscriptionLanguage;
             UpdateAudioRewindMemoryEstimateText();
+            RefreshTranscriptionModelStatus();
         }
 
         private void UpdateAudioRewindMemoryEstimateText()
@@ -862,6 +876,46 @@ namespace Caiqelle.ViewModels
             _audioRewindService?.SetQualityPreset(preset);
             UpdateAudioRewindMemoryEstimateText();
             UpdateAudioRewindStatusCard();
+        }
+
+        partial void OnSelectedAudioTranscriptionLanguageIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            _settings.AudioTranscriptionLanguage = (AudioTranscriptionLanguage)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+        }
+
+        public void RefreshTranscriptionModelStatus()
+        {
+            if (_whisperModelManager == null)
+            {
+                IsTranscriptionModelDownloaded = false;
+                TranscriptionModelStatusText = "未ダウンロード（初回文字起こし時に約 190 MB を自動取得）";
+                return;
+            }
+
+            bool downloaded = _whisperModelManager.IsModelDownloaded;
+            IsTranscriptionModelDownloaded = downloaded;
+            if (downloaded)
+            {
+                long bytes = _whisperModelManager.GetDownloadedModelSizeBytes();
+                double mb = bytes / (1024.0 * 1024.0);
+                TranscriptionModelStatusText = $"ダウンロード済み（高精度 Small / 約 {mb:0} MB）";
+            }
+            else
+            {
+                TranscriptionModelStatusText = "未ダウンロード（初回文字起こし時に約 190 MB を自動取得）";
+            }
+        }
+
+        public void DeleteTranscriptionModel()
+        {
+            if (_whisperModelManager == null) return;
+            if (_whisperModelManager.DeleteModel())
+            {
+                _notificationService.ShowNotification("文字起こしモデルを削除しました", "\uE74D");
+            }
+            RefreshTranscriptionModelStatus();
         }
 
         [RelayCommand]

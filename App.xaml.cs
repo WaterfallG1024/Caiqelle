@@ -354,7 +354,8 @@ namespace Caiqelle
             services.AddSingleton<RewindService>();
             services.AddSingleton<Services.Audio.AudioRewindService>();
             services.AddSingleton<Services.Audio.AudioExportService>();
-            services.AddSingleton<Services.Audio.IAudioTranscriptionService, Services.Audio.StubAudioTranscriptionService>();
+            services.AddSingleton<Services.Audio.WhisperModelManager>();
+            services.AddSingleton<Services.Audio.IAudioTranscriptionService, Services.Audio.WhisperTranscriptionService>();
             services.AddSingleton<HookService>();
             services.AddSingleton<ScreenshotService>();
             services.AddSingleton<OcrService>();

@@ -205,7 +205,39 @@ namespace Caiqelle.Views
                 return;
             }
 
-            await ViewModel.TranscribeIfAvailableAsync();
+            if (!ViewModel.IsWhisperModelDownloaded)
+            {
+                var confirm = new Microsoft.UI.Xaml.Controls.ContentDialog
+                {
+                    Title = "音声認識モデルのダウンロード",
+                    Content = "初回のみ高精度音声認識モデル（約 190 MB）を GitHub Releases からダウンロードします。\nダウンロード完了後はオフラインで利用でき、アプリを更新しても再ダウンロードは不要です。\n\nダウンロードして文字起こしを開始しますか？",
+                    PrimaryButtonText = "ダウンロードして開始",
+                    CloseButtonText = "キャンセル",
+                    DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Primary,
+                    XamlRoot = RootGrid.XamlRoot,
+                    RequestedTheme = RootGrid.ActualTheme
+                };
+                var result = await confirm.ShowAsync();
+                if (result != Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary)
+                {
+                    return;
+                }
+            }
+
+            await ViewModel.StartTranscriptionAsync();
+        }
+
+        private async void SaveTranscriptButton_Click(object sender, RoutedEventArgs e)
+        {
+            await ViewModel.SaveTranscriptAsync(_hwnd);
+        }
+
+        private void TranscriptSegmentList_ItemClick(object sender, Microsoft.UI.Xaml.Controls.ItemClickEventArgs e)
+        {
+            if (e.ClickedItem is Services.Audio.AudioTranscriptSegment seg)
+            {
+                ViewModel.SeekToSegment(seg);
+            }
         }
 
         private void EditorZoomIn_Click(object sender, RoutedEventArgs e)
@@ -262,7 +294,14 @@ namespace Caiqelle.Views
         {
             if (e.Key == Windows.System.VirtualKey.Escape)
             {
-                Close();
+                if (ViewModel.IsTranscriptionPanelOpen)
+                {
+                    ViewModel.CloseTranscriptionPanelCommand.Execute(null);
+                }
+                else
+                {
+                    Close();
+                }
                 e.Handled = true;
             }
             else if (e.Key == Windows.System.VirtualKey.Space)

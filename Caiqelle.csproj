@@ -86,6 +86,8 @@
     <PackageReference Include="NAudio" Version="3.3.0" />
     <PackageReference Include="System.Drawing.Common" Version="11.0.0" />
     <PackageReference Include="Velopack" Version="1.2.161" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
     <PackageReference Include="WinUIEx" Version="2.9.3" />
   </ItemGroup>
 

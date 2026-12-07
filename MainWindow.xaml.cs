@@ -90,6 +90,10 @@ namespace Caiqelle
         private void ViewModel_TabChanged(object? sender, EventArgs e)
         {
             SyncTopNavSelection();
+            if (ViewModel.CurrentTab == MainTab.Rewind)
+            {
+                ViewModel.RefreshTranscriptionModelStatus();
+            }
             ContentScrollViewer?.ChangeView(null, 0, null, true);
         }
 
@@ -755,6 +759,17 @@ namespace Caiqelle
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[MainWindow] RemoveFolderMapping error: {ex.Message}");
+            }
+        }
+
+        private async void DeleteTranscriptionModelBtn_Click(object sender, RoutedEventArgs e)
+        {
+            bool confirmed = await ShowConfirmDialogAsync(
+                "文字起こしモデルを削除しますか？",
+                "ダウンロード済みの高精度音声認識モデル（約 190 MB）を PC から削除します。次回文字起こし実行時に再度ダウンロードが必要になります。");
+            if (confirmed)
+            {
+                ViewModel.DeleteTranscriptionModel();
             }
         }
 
