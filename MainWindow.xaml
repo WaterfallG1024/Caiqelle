@@ -1074,6 +1074,18 @@
                                                       DisplayMemberPath="Label"
                                                       SelectedIndex="{x:Bind ViewModel.SelectedAppThemeIndex, Mode=TwoWay}"/>
                                         </Grid>
+                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
+                                        <Grid Padding="16,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="クイックアクセス表示位置" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                            <ComboBox Grid.Column="1" x:Name="QuickAccessPositionCombo" Width="170" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                      ItemsSource="{x:Bind ViewModel.QuickAccessPositionOptions}"
+                                                      DisplayMemberPath="Label"
+                                                      SelectedIndex="{x:Bind ViewModel.SelectedQuickAccessPositionIndex, Mode=TwoWay}"/>
+                                        </Grid>
                                         <!-- カラーテーマ機能はUI非表示（内部プログラムは維持） -->
                                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0" Visibility="Collapsed"/>
                                         <Grid Padding="16,12" Visibility="Collapsed">

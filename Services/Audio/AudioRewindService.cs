@@ -215,6 +215,9 @@ namespace Caiqelle.Services.Audio
 
         public AudioWaveformSnapshot GetWaveformSnapshot() => _ringBuffer.GetWaveformSnapshot();
 
+        public (AudioWaveformSnapshot Waveform, AudioClipSnapshot Clip) CreateEditorSnapshot()
+            => _ringBuffer.CreateEditorSnapshot(_currentSource);
+
         public AudioClipSnapshot ExtractRange(TimeSpan startFromOldest, TimeSpan endFromOldest)
             => _ringBuffer.ExtractRange(startFromOldest, endFromOldest, _currentSource);
 

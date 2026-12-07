@@ -130,6 +130,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <!-- 中央ヒーロータイマー（エディター時のみ切り出し範囲を 1 行表示） -->
@@ -165,10 +166,41 @@
                             </StackPanel>
 
                             <!-- Win2D 波形（プレビュー：中央→右端スクロール / エディター：全体トリミング） -->
-                            <views:AudioWaveformCanvas x:Name="WaveformCanvas" Grid.Row="1" MinHeight="156" />
+                            <views:AudioWaveformCanvas x:Name="WaveformCanvas" Grid.Row="1" MinHeight="152" />
+
+                            <!-- プレビュー・エディター共通シークバー -->
+                            <Grid Grid.Row="2" ColumnSpacing="10" Margin="4,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{x:Bind ViewModel.SeekBarCurrentText, Mode=OneWay}"
+                                           FontSize="11.5"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center"
+                                           MinWidth="38" />
+                                <Slider Grid.Column="1"
+                                        x:Name="AudioSeekSlider"
+                                        Minimum="0"
+                                        Maximum="{x:Bind ViewModel.SeekBarMaximum, Mode=OneWay}"
+                                        StepFrequency="0.1"
+                                        IsThumbToolTipEnabled="False"
+                                        IsEnabled="{x:Bind ViewModel.HasBufferedAudio, Mode=OneWay}"
+                                        ValueChanged="AudioSeekSlider_ValueChanged"
+                                        VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2"
+                                           Text="{x:Bind ViewModel.SeekBarTotalText, Mode=OneWay}"
+                                           FontSize="11.5"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center"
+                                           MinWidth="38"
+                                           TextAlignment="Right" />
+                            </Grid>
 
                             <!-- エディターモード専用ツールバー（プレビュー時は非表示でスッキリ） -->
-                            <StackPanel Grid.Row="2"
+                            <StackPanel Grid.Row="3"
                                         Orientation="Horizontal"
                                         Spacing="8"
                                         HorizontalAlignment="Center"
@@ -176,6 +208,14 @@
                                 <Button Content="現在位置を開始に" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.SetEditorStartToHeadCommand}" Padding="12,5" CornerRadius="14" FontSize="12" />
                                 <Button Content="現在位置を終了に" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.SetEditorEndToHeadCommand}" Padding="12,5" CornerRadius="14" FontSize="12" />
                                 <Button Content="全範囲を選択" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.SelectEditorFullRangeCommand}" Padding="12,5" CornerRadius="14" FontSize="12" />
+                                <Border Width="1" Height="18" Background="{StaticResource BentoCardBorderBrush}" Margin="2,0" VerticalAlignment="Center" />
+                                <Button Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditorZoomOut_Click" Padding="8,5" CornerRadius="14" ToolTipService.ToolTip="波形を縮小 (ピンチイン / Ctrl+ホイール)">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE71F;" FontSize="11.5" />
+                                </Button>
+                                <Button x:Name="EditorZoomResetButton" Content="1.0x" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditorZoomReset_Click" Padding="9,5" CornerRadius="14" FontSize="11.5" ToolTipService.ToolTip="クリックで等倍へ戻す" />
+                                <Button Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditorZoomIn_Click" Padding="8,5" CornerRadius="14" ToolTipService.ToolTip="波形を拡大 (ピンチアウト / Ctrl+ホイール)">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A3;" FontSize="11.5" />
+                                </Button>
                             </StackPanel>
                         </Grid>
                     </Border>

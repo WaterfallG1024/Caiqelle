@@ -710,16 +710,48 @@ namespace Caiqelle
                     Views.WindowExtensions.Hide(_window);
                 };
             }
-            
+
+            ApplyMainWindowPosition(useCursorMonitor: true);
+
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+            Caiqelle.Views.WindowExtensions.Show(_window);
+            ForceForegroundTopMost(hwnd);
+            _window.Activate();
+        }
+
+        /// <summary>
+        /// 設定変更時に、現在表示中のクイックアクセスウィンドウを新しい指定位置へ即座に移動する
+        /// </summary>
+        public void RepositionMainWindow()
+        {
+            if (_window == null) return;
+            ApplyMainWindowPosition(useCursorMonitor: false);
+        }
+
+        private void ApplyMainWindowPosition(bool useCursorMonitor)
+        {
+            if (_window == null) return;
+
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
             var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
             var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowId);
 
-            GetCursorPos(out POINT cursorPos);
-            var displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromPoint(
-                new Windows.Graphics.PointInt32(cursorPos.X, cursorPos.Y),
-                Microsoft.UI.Windowing.DisplayAreaFallback.Primary)
-                ?? Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(windowId, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
+            Microsoft.UI.Windowing.DisplayArea? displayArea;
+            if (useCursorMonitor)
+            {
+                GetCursorPos(out POINT cursorPos);
+                displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromPoint(
+                    new Windows.Graphics.PointInt32(cursorPos.X, cursorPos.Y),
+                    Microsoft.UI.Windowing.DisplayAreaFallback.Primary)
+                    ?? Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(windowId, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
+            }
+            else
+            {
+                displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(
+                    windowId, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
+            }
+
+            if (displayArea == null) return;
 
             var workArea = displayArea.WorkArea;
             double dpiScale = Views.NativeMethods.GetDpiForWindow(hwnd) / 96.0;
@@ -727,14 +759,24 @@ namespace Caiqelle
             int height = Math.Min((int)Math.Round(670 * dpiScale), (int)(workArea.Height * 0.88));
             int margin = (int)Math.Round(12 * dpiScale);
 
-            int x = Math.Max(workArea.X, workArea.X + workArea.Width - width - margin);
-            int y = Math.Max(workArea.Y, workArea.Y + workArea.Height - height - margin);
+            var position = Services.GetRequiredService<SettingsManager>().QuickAccessPosition;
+            int leftX = workArea.X + margin;
+            int rightX = Math.Max(workArea.X, workArea.X + workArea.Width - width - margin);
+            int centerX = workArea.X + Math.Max(0, (workArea.Width - width) / 2);
+            int topY = workArea.Y + margin;
+            int bottomY = Math.Max(workArea.Y, workArea.Y + workArea.Height - height - margin);
+            int centerY = workArea.Y + Math.Max(0, (workArea.Height - height) / 2);
+
+            (int x, int y) = position switch
+            {
+                QuickAccessWindowPosition.TopRight => (rightX, topY),
+                QuickAccessWindowPosition.TopLeft => (leftX, topY),
+                QuickAccessWindowPosition.BottomLeft => (leftX, bottomY),
+                QuickAccessWindowPosition.Center => (centerX, centerY),
+                _ => (rightX, bottomY) // BottomRight（既定）
+            };
 
             appWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, width, height));
-            
-            Caiqelle.Views.WindowExtensions.Show(_window);
-            ForceForegroundTopMost(hwnd);
-            _window.Activate();
         }
 
         private static void ForceForegroundTopMost(IntPtr hwnd)

@@ -152,6 +152,34 @@ namespace Caiqelle.Tests
             Assert.InRange(mono16k[0], 0.49f, 0.51f);
         }
 
+        [Fact]
+        public void Resize_PreservesExistingRecordingWithoutResetting()
+        {
+            var ring = new AudioRingBuffer(capacitySeconds: 15, preset: AudioQualityPreset.High);
+
+            // 12秒分（前半 6秒 = 1000、後半 6秒 = 9000）を書き込む
+            ring.WritePcm16(CreateConstantPcm16(AudioRingBuffer.BytesPerSecond * 6, 1000));
+            ring.WritePcm16(CreateConstantPcm16(AudioRingBuffer.BytesPerSecond * 6, 9000));
+            Assert.Equal(12.0, ring.BufferedDuration.TotalSeconds, precision: 3);
+
+            // 時間を延長（15秒 → 30秒）しても録音データはそのまま保持される
+            ring.Resize(30);
+            Assert.Equal(30, ring.CapacitySeconds);
+            Assert.Equal(12.0, ring.BufferedDuration.TotalSeconds, precision: 3);
+
+            // 時間を短縮（30秒 → 10秒）すると古い 2秒分だけが切り捨てられ、直近 10秒は保持される
+            ring.Resize(10);
+            Assert.Equal(10, ring.CapacitySeconds);
+            Assert.Equal(10.0, ring.BufferedDuration.TotalSeconds, precision: 3);
+
+            var full = ring.ExtractRange(TimeSpan.Zero, TimeSpan.FromSeconds(10), AudioCaptureSource.SystemOnly);
+            Assert.Equal(AudioRingBuffer.BytesPerSecond * 10, full.PcmBytes.Length);
+            short oldestSample = (short)(full.PcmBytes[0] | (full.PcmBytes[1] << 8));
+            short newestSample = (short)(full.PcmBytes[^2] | (full.PcmBytes[^1] << 8));
+            Assert.Equal((short)1000, oldestSample);
+            Assert.Equal((short)9000, newestSample);
+        }
+
         private static byte[] CreateConstantPcm16(int byteLength, short value)
         {
             var buf = new byte[byteLength];

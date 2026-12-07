@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime;
+using System.Runtime.InteropServices;
 
 namespace Caiqelle.Services.Audio
 {
@@ -226,8 +230,10 @@ namespace Caiqelle.Services.Audio
     }
 
     /// <summary>
-    /// 音質プリセット対応（16bit / 24bit、Mono / Stereo、24kHz〜48kHz）固定長循環 PCM リングバッファ。
-    /// ソフトニー・ピークリミッターと 16bit 量子化時の TPDF ディザリングにより高音質録音を実現する。
+    /// 音質プリセット対応（16bit / 24bit、Mono / Stereo、24kHz〜48kHz）オンデマンド・チャンク型循環 PCM リングバッファ。
+    /// ・各チャンクを 0.2秒（最大 57.6KB < LOH 閾値 85KB）に分割して必要な分だけ動的確保するため、録音開始直後やリセット後のメモリ消費を最小化できる。
+    /// ・時間変更（Resize）時は既存の録音データと波形ピークを破棄せずそのまま保持（短縮時は古い部分のみ切り捨て）する。
+    /// ・ソフトニー・ピークリミッターと 16bit 量子化時の TPDF ディザリングにより高音質録音を実現する。
     /// </summary>
     public sealed class AudioRingBuffer
     {
@@ -238,24 +244,30 @@ namespace Caiqelle.Services.Audio
         public const int BytesPerFrame = Channels * (BitsPerSample / 8); // 4 bytes
         public const int BytesPerSecond = SampleRate * BytesPerFrame;     // 192,000 bytes/sec
         public const int PeakBucketsPerSecond = 10;                       // 100ms ごとに 1 ピーク
+        private const int ChunksPerSecond = 5;                            // 200ms チャンク（最高音質でも 57.6KB で LOH 回避）
 
         private readonly object _lock = new();
         private AudioQualitySpec _spec;
         private int _bytesPerPeakBucket;
-        private byte[] _buffer;
-        private float[] _peakBuckets;
+        private int _chunkSizeBytes;
         private int _capacitySeconds;
+        private long _capacityBytes;
+        private int _maxPeakBuckets;
 
-        private int _writePos;
+        // 時系列順に並ぶオンデマンド PCM チャンク列と、先頭チャンクの絶対開始バイト位置
+        private readonly List<byte[]> _chunks = new();
+        private long _firstChunkAbsPos;
         private long _totalBytesWritten;
+        private long _validBytes;
+
+        // 波形ピークキュー（最大 18,000 要素 ≒ 72KB、オンデマンド増加・即解放）
+        private readonly Queue<float> _peakQueue = new();
 
         // 現在の 100ms バケット集計状態（RMS + Peak ハイブリッドで音量の抑揚を鮮明に表現）
         private int _currentBucketBytes;
         private double _currentBucketSumSq;
         private int _currentBucketSamples;
         private float _currentBucketPeak;
-        private int _peakWritePos;
-        private long _totalPeaksWritten;
 
         // 16bit TPDF ディザ用軽量擬似乱数状態（スレッドロック内で高速生成）
         private uint _ditherRngState = 0x2468ACE1u;
@@ -264,9 +276,7 @@ namespace Caiqelle.Services.Audio
         {
             _capacitySeconds = Math.Clamp(capacitySeconds, 10, 1800);
             _spec = AudioQualitySpec.FromPreset(preset);
-            _bytesPerPeakBucket = Math.Max(_spec.BytesPerFrame, _spec.BytesPerSecond / PeakBucketsPerSecond);
-            _buffer = new byte[_capacitySeconds * _spec.BytesPerSecond];
-            _peakBuckets = new float[_capacitySeconds * PeakBucketsPerSecond];
+            ApplySpecMetricsUnsafe();
         }
 
         public AudioQualitySpec QualitySpec
@@ -285,15 +295,14 @@ namespace Caiqelle.Services.Audio
             {
                 lock (_lock)
                 {
-                    long validBytes = Math.Min(_totalBytesWritten, _buffer.Length);
-                    return TimeSpan.FromSeconds((double)validBytes / _spec.BytesPerSecond);
+                    return TimeSpan.FromSeconds((double)_validBytes / _spec.BytesPerSecond);
                 }
             }
         }
 
         public long ValidByteCount
         {
-            get { lock (_lock) { return Math.Min(_totalBytesWritten, _buffer.Length); } }
+            get { lock (_lock) { return _validBytes; } }
         }
 
         public long TotalBytesWritten
@@ -303,27 +312,60 @@ namespace Caiqelle.Services.Audio
 
         public long OldestAvailableBytePosition
         {
-            get { lock (_lock) { return Math.Max(0, _totalBytesWritten - _buffer.Length); } }
+            get { lock (_lock) { return _totalBytesWritten - _validBytes; } }
         }
 
         /// <summary>
-        /// 保持秒数や音質プリセットを変更し、バッファを再確保する
+        /// 保持秒数や音質プリセットを変更する。
+        /// 音質が同じ場合は既存の録音データをリセットせずそのまま保持（短縮時は古い部分のみ切り捨て）する。
         /// </summary>
         public void Reconfigure(int capacitySeconds, AudioQualityPreset preset)
         {
             int clamped = Math.Clamp(capacitySeconds, 10, 1800);
+            bool releasedMemory = false;
+
             lock (_lock)
             {
                 if (_capacitySeconds == clamped && _spec.Preset == preset) return;
-                _capacitySeconds = clamped;
-                _spec = AudioQualitySpec.FromPreset(preset);
-                _bytesPerPeakBucket = Math.Max(_spec.BytesPerFrame, _spec.BytesPerSecond / PeakBucketsPerSecond);
-                _buffer = new byte[_capacitySeconds * _spec.BytesPerSecond];
-                _peakBuckets = new float[_capacitySeconds * PeakBucketsPerSecond];
-                ResetStateUnsafe();
+
+                if (_spec.Preset == preset)
+                {
+                    // 同一音質なら録音データを維持したまま保持秒数だけを更新
+                    _capacitySeconds = clamped;
+                    _capacityBytes = (long)_capacitySeconds * _spec.BytesPerSecond;
+                    _maxPeakBuckets = _capacitySeconds * PeakBucketsPerSecond;
+
+                    if (_validBytes > _capacityBytes)
+                    {
+                        _validBytes = _capacityBytes;
+                        releasedMemory = TrimOldChunksUnsafe();
+                    }
+
+                    while (_peakQueue.Count > _maxPeakBuckets)
+                    {
+                        _peakQueue.Dequeue();
+                    }
+                }
+                else
+                {
+                    // 音質プリセットが変わる場合のみフォーマット変更のため全クリア
+                    _capacitySeconds = clamped;
+                    _spec = AudioQualitySpec.FromPreset(preset);
+                    ApplySpecMetricsUnsafe();
+                    releasedMemory = _chunks.Count > 0;
+                    ReleaseAllStorageUnsafe();
+                }
+            }
+
+            if (releasedMemory)
+            {
+                RequestMemoryReclaimAsync();
             }
         }
 
+        /// <summary>
+        /// 録音データを保持したまま保持秒数を変更する
+        /// </summary>
         public void Resize(int capacitySeconds)
         {
             AudioQualityPreset currentPreset;
@@ -331,14 +373,17 @@ namespace Caiqelle.Services.Audio
             Reconfigure(capacitySeconds, currentPreset);
         }
 
+        /// <summary>
+        /// 保持している録音データとチャンク配列をすべて解放する
+        /// </summary>
         public void Clear()
         {
             lock (_lock)
             {
-                Array.Clear(_buffer, 0, _buffer.Length);
-                Array.Clear(_peakBuckets, 0, _peakBuckets.Length);
-                ResetStateUnsafe();
+                ReleaseAllStorageUnsafe();
             }
+
+            RequestMemoryReclaimAsync();
         }
 
         /// <summary>
@@ -355,20 +400,41 @@ namespace Caiqelle.Services.Audio
                 int offset = 0;
                 while (offset < alignedLength)
                 {
-                    int spaceToEnd = _buffer.Length - _writePos;
-                    int toCopy = Math.Min(alignedLength - offset, spaceToEnd);
-                    pcmBytes.Slice(offset, toCopy).CopyTo(_buffer.AsSpan(_writePos, toCopy));
+                    long relEnd = _totalBytesWritten - _firstChunkAbsPos;
+                    int chunkIdx = (int)(relEnd / _chunkSizeBytes);
+                    int inChunkOffset = (int)(relEnd % _chunkSizeBytes);
+
+                    if (chunkIdx >= _chunks.Count)
+                    {
+                        // すでに有効範囲外となった先頭チャンクがあれば再利用（定常時ゼロアロケーション）
+                        byte[] nextChunk;
+                        long oldestNow = _totalBytesWritten - _validBytes;
+                        if (_chunks.Count > 1 && _firstChunkAbsPos + _chunkSizeBytes <= oldestNow)
+                        {
+                            nextChunk = _chunks[0];
+                            _chunks.RemoveAt(0);
+                            _firstChunkAbsPos += _chunkSizeBytes;
+                            chunkIdx--;
+                        }
+                        else
+                        {
+                            nextChunk = new byte[_chunkSizeBytes];
+                        }
+                        _chunks.Add(nextChunk);
+                    }
+
+                    int spaceInChunk = _chunkSizeBytes - inChunkOffset;
+                    int toCopy = Math.Min(alignedLength - offset, spaceInChunk);
+                    pcmBytes.Slice(offset, toCopy).CopyTo(_chunks[chunkIdx].AsSpan(inChunkOffset, toCopy));
 
                     UpdatePeaksUnsafe(pcmBytes.Slice(offset, toCopy), _spec.BitsPerSample);
 
-                    _writePos += toCopy;
-                    if (_writePos >= _buffer.Length)
-                    {
-                        _writePos = 0;
-                    }
                     _totalBytesWritten += toCopy;
+                    _validBytes = Math.Min(_capacityBytes, _validBytes + toCopy);
                     offset += toCopy;
                 }
+
+                TrimOldChunksUnsafe();
             }
         }
 
@@ -452,27 +518,40 @@ namespace Caiqelle.Services.Audio
         {
             lock (_lock)
             {
-                int validPeaks = (int)Math.Min(_totalPeaksWritten, _peakBuckets.Length);
-                var result = new float[validPeaks];
-
-                if (validPeaks > 0)
-                {
-                    int startIdx = _totalPeaksWritten >= _peakBuckets.Length ? _peakWritePos : 0;
-                    int firstPart = Math.Min(validPeaks, _peakBuckets.Length - startIdx);
-                    Array.Copy(_peakBuckets, startIdx, result, 0, firstPart);
-                    int remaining = validPeaks - firstPart;
-                    if (remaining > 0)
-                    {
-                        Array.Copy(_peakBuckets, 0, result, firstPart, remaining);
-                    }
-                }
-
-                long validBytes = Math.Min(_totalBytesWritten, _buffer.Length);
+                float[] result = _peakQueue.Count > 0 ? _peakQueue.ToArray() : Array.Empty<float>();
                 return new AudioWaveformSnapshot(
                     result,
-                    TimeSpan.FromSeconds((double)validBytes / _spec.BytesPerSecond),
+                    TimeSpan.FromSeconds((double)_validBytes / _spec.BytesPerSecond),
                     TimeSpan.FromSeconds(_capacitySeconds),
                     DateTimeOffset.UtcNow);
+            }
+        }
+
+        /// <summary>
+        /// エディターモード用に、同一時点の波形スナップショットと全録音 PCM クリップをアトミックに取得する
+        /// </summary>
+        public (AudioWaveformSnapshot Waveform, AudioClipSnapshot Clip) CreateEditorSnapshot(AudioCaptureSource source)
+        {
+            lock (_lock)
+            {
+                var now = DateTimeOffset.UtcNow;
+                float[] peaks = _peakQueue.Count > 0 ? _peakQueue.ToArray() : Array.Empty<float>();
+                var duration = TimeSpan.FromSeconds((double)_validBytes / _spec.BytesPerSecond);
+                var waveform = new AudioWaveformSnapshot(peaks, duration, TimeSpan.FromSeconds(_capacitySeconds), now);
+
+                int frameBytes = _spec.BytesPerFrame;
+                int copyLen = (int)AlignToFrame(_validBytes, frameBytes);
+                if (copyLen < frameBytes)
+                {
+                    var emptyClip = new AudioClipSnapshot(Array.Empty<byte>(), _spec.SampleRate, _spec.Channels, _spec.BitsPerSample, now, source, _spec.Preset);
+                    return (waveform, emptyClip);
+                }
+
+                var output = new byte[copyLen];
+                long oldestAbs = _totalBytesWritten - _validBytes;
+                CopyRangeUnsafe(oldestAbs, output, 0, copyLen);
+                var clip = new AudioClipSnapshot(output, _spec.SampleRate, _spec.Channels, _spec.BitsPerSample, now, source, _spec.Preset);
+                return (waveform, clip);
             }
         }
 
@@ -481,8 +560,7 @@ namespace Caiqelle.Services.Audio
             lock (_lock)
             {
                 int frameBytes = _spec.BytesPerFrame;
-                long validBytes = Math.Min(_totalBytesWritten, _buffer.Length);
-                if (validBytes < frameBytes)
+                if (_validBytes < frameBytes)
                 {
                     return new AudioClipSnapshot(Array.Empty<byte>(), _spec.SampleRate, _spec.Channels, _spec.BitsPerSample, DateTimeOffset.UtcNow, source, _spec.Preset);
                 }
@@ -490,8 +568,8 @@ namespace Caiqelle.Services.Audio
                 long startByte = AlignToFrame((long)Math.Round(Math.Max(0.0, startFromOldest.TotalSeconds) * _spec.BytesPerSecond), frameBytes);
                 long endByte = AlignToFrame((long)Math.Round(Math.Max(0.0, endFromOldest.TotalSeconds) * _spec.BytesPerSecond), frameBytes);
 
-                startByte = Math.Clamp(startByte, 0, validBytes);
-                endByte = Math.Clamp(endByte, startByte, validBytes);
+                startByte = Math.Clamp(startByte, 0, _validBytes);
+                endByte = Math.Clamp(endByte, startByte, _validBytes);
 
                 int length = (int)(endByte - startByte);
                 if (length < frameBytes)
@@ -500,17 +578,8 @@ namespace Caiqelle.Services.Audio
                 }
 
                 var output = new byte[length];
-                int oldestPos = _totalBytesWritten >= _buffer.Length ? _writePos : 0;
-                int readPos = (int)((oldestPos + startByte) % _buffer.Length);
-
-                int firstPart = Math.Min(length, _buffer.Length - readPos);
-                Buffer.BlockCopy(_buffer, readPos, output, 0, firstPart);
-                int remaining = length - firstPart;
-                if (remaining > 0)
-                {
-                    Buffer.BlockCopy(_buffer, 0, output, firstPart, remaining);
-                }
-
+                long oldestAbs = _totalBytesWritten - _validBytes;
+                CopyRangeUnsafe(oldestAbs + startByte, output, 0, length);
                 return new AudioClipSnapshot(output, _spec.SampleRate, _spec.Channels, _spec.BitsPerSample, DateTimeOffset.UtcNow, source, _spec.Preset);
             }
         }
@@ -519,8 +588,7 @@ namespace Caiqelle.Services.Audio
         {
             lock (_lock)
             {
-                long validBytes = Math.Min(_totalBytesWritten, _buffer.Length);
-                double totalSec = (double)validBytes / _spec.BytesPerSecond;
+                double totalSec = (double)_validBytes / _spec.BytesPerSecond;
                 double startSec = Math.Max(0.0, totalSec - Math.Max(0.0, duration.TotalSeconds));
                 return ExtractRange(TimeSpan.FromSeconds(startSec), TimeSpan.FromSeconds(totalSec), source);
             }
@@ -534,7 +602,7 @@ namespace Caiqelle.Services.Audio
                 int alignedCount = count - (count % frameBytes);
                 if (alignedCount <= 0) return 0;
 
-                long oldest = Math.Max(0, _totalBytesWritten - _buffer.Length);
+                long oldest = _totalBytesWritten - _validBytes;
                 if (absBytePos < oldest)
                 {
                     absBytePos = oldest;
@@ -549,16 +617,94 @@ namespace Caiqelle.Services.Audio
                 toRead -= toRead % frameBytes;
                 if (toRead <= 0) return 0;
 
-                int readPos = (int)(absBytePos % _buffer.Length);
-                int firstPart = Math.Min(toRead, _buffer.Length - readPos);
-                Buffer.BlockCopy(_buffer, readPos, dest, offset, firstPart);
-                int remaining = toRead - firstPart;
-                if (remaining > 0)
-                {
-                    Buffer.BlockCopy(_buffer, 0, dest, offset + firstPart, remaining);
-                }
+                CopyRangeUnsafe(absBytePos, dest, offset, toRead);
                 return toRead;
             }
+        }
+
+        private void CopyRangeUnsafe(long absStartPos, byte[] dest, int destOffset, int length)
+        {
+            int copied = 0;
+            while (copied < length)
+            {
+                long rel = (absStartPos + copied) - _firstChunkAbsPos;
+                int chunkIdx = (int)(rel / _chunkSizeBytes);
+                int inChunkOffset = (int)(rel % _chunkSizeBytes);
+                if (chunkIdx < 0 || chunkIdx >= _chunks.Count) break;
+
+                int toCopy = Math.Min(length - copied, _chunkSizeBytes - inChunkOffset);
+                Buffer.BlockCopy(_chunks[chunkIdx], inChunkOffset, dest, destOffset + copied, toCopy);
+                copied += toCopy;
+            }
+        }
+
+        private void ApplySpecMetricsUnsafe()
+        {
+            _bytesPerPeakBucket = Math.Max(_spec.BytesPerFrame, _spec.BytesPerSecond / PeakBucketsPerSecond);
+            int rawChunk = Math.Max(_spec.BytesPerFrame, _spec.BytesPerSecond / ChunksPerSecond);
+            _chunkSizeBytes = rawChunk - (rawChunk % _spec.BytesPerFrame);
+            _capacityBytes = (long)_capacitySeconds * _spec.BytesPerSecond;
+            _maxPeakBuckets = _capacitySeconds * PeakBucketsPerSecond;
+        }
+
+        private bool TrimOldChunksUnsafe()
+        {
+            long oldestAbs = _totalBytesWritten - _validBytes;
+            int removeCount = 0;
+            while (_chunks.Count - removeCount > 1 && _firstChunkAbsPos + (long)(removeCount + 1) * _chunkSizeBytes <= oldestAbs)
+            {
+                removeCount++;
+            }
+
+            if (removeCount > 0)
+            {
+                _chunks.RemoveRange(0, removeCount);
+                _firstChunkAbsPos += (long)removeCount * _chunkSizeBytes;
+                return true;
+            }
+            return false;
+        }
+
+        private void ReleaseAllStorageUnsafe()
+        {
+            _chunks.Clear();
+            _chunks.TrimExcess();
+            _peakQueue.Clear();
+            _peakQueue.TrimExcess();
+            _firstChunkAbsPos = 0;
+            _totalBytesWritten = 0;
+            _validBytes = 0;
+            _currentBucketBytes = 0;
+            _currentBucketSumSq = 0.0;
+            _currentBucketSamples = 0;
+            _currentBucketPeak = 0.0f;
+        }
+
+        [DllImport("psapi.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EmptyWorkingSet(IntPtr hProcess);
+
+        /// <summary>
+        /// 解放済みの録音チャンク・スナップショットをブロッキングコンパクション GC で回収し、
+        /// Windows のワーキングセットを OS へ即座に返却する（バックグラウンドスレッドで実行）。
+        /// </summary>
+        public static void RequestMemoryReclaimAsync()
+        {
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                    GC.WaitForPendingFinalizers();
+                    GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
+                    using var proc = Process.GetCurrentProcess();
+                    EmptyWorkingSet(proc.Handle);
+                }
+                catch { }
+            });
         }
 
         private void UpdatePeaksUnsafe(ReadOnlySpan<byte> chunk, int bitsPerSample)
@@ -611,29 +757,16 @@ namespace Caiqelle.Services.Audio
                 : 0.0f;
             float visualLevel = Math.Clamp(rms * 0.82f + _currentBucketPeak * 0.18f, 0.0f, 1.0f);
 
-            _peakBuckets[_peakWritePos] = visualLevel;
-            _peakWritePos++;
-            if (_peakWritePos >= _peakBuckets.Length)
+            _peakQueue.Enqueue(visualLevel);
+            while (_peakQueue.Count > _maxPeakBuckets)
             {
-                _peakWritePos = 0;
+                _peakQueue.Dequeue();
             }
-            _totalPeaksWritten++;
-            _currentBucketBytes = 0;
-            _currentBucketSumSq = 0.0;
-            _currentBucketSamples = 0;
-            _currentBucketPeak = 0.0f;
-        }
 
-        private void ResetStateUnsafe()
-        {
-            _writePos = 0;
-            _totalBytesWritten = 0;
             _currentBucketBytes = 0;
             _currentBucketSumSq = 0.0;
             _currentBucketSamples = 0;
             _currentBucketPeak = 0.0f;
-            _peakWritePos = 0;
-            _totalPeaksWritten = 0;
         }
 
         private static long AlignToFrame(long bytes, int frameBytes)

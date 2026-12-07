@@ -17,6 +17,7 @@ namespace Caiqelle.Views
         private readonly IntPtr _hwnd;
         private readonly AppWindow _appWindow;
         private readonly ThemeService? _themeService;
+        private bool _isSyncingSeekSlider;
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -57,11 +58,11 @@ namespace Caiqelle.Views
             NativeMethods.DwmExtendFrameIntoClientArea(_hwnd, ref margins);
             NativeMethods.RemoveWindowBorder(_hwnd);
 
-            // 初期サイズ（10% 拡大: 792x473）とモニター中央配置
+            // 初期サイズ（シークバー込みで余裕のある 792x500）とモニター中央配置
             double dpiScale = NativeMethods.GetDpiForWindow(_hwnd) / 96.0;
             if (dpiScale <= 0) dpiScale = 1.0;
             int width = (int)Math.Round(792 * dpiScale);
-            int height = (int)Math.Round(473 * dpiScale);
+            int height = (int)Math.Round(500 * dpiScale);
             _appWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
 
             var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
@@ -85,7 +86,9 @@ namespace Caiqelle.Views
             WaveformCanvas.IsDarkTheme = _themeService?.IsDarkActive ?? true;
             WaveformCanvas.HeadScrubbedFromEnd += ViewModel.OnCanvasHeadScrubbed;
             WaveformCanvas.EditorTrimChangedFromStart += ViewModel.OnCanvasEditorTrimChanged;
+            WaveformCanvas.EditorZoomChanged += OnEditorZoomChanged;
             ViewModel.WaveformStateUpdated += WaveformCanvas.UpdateState;
+            ViewModel.PropertyChanged += OnViewModelPropertyChanged;
 
             StartRecordingDotPulseAnimation();
             WaveformCanvas.StartAnimation();
@@ -205,6 +208,46 @@ namespace Caiqelle.Views
             await ViewModel.TranscribeIfAvailableAsync();
         }
 
+        private void EditorZoomIn_Click(object sender, RoutedEventArgs e)
+            => WaveformCanvas.AdjustEditorZoom(1.5);
+
+        private void EditorZoomOut_Click(object sender, RoutedEventArgs e)
+            => WaveformCanvas.AdjustEditorZoom(1.0 / 1.5);
+
+        private void EditorZoomReset_Click(object sender, RoutedEventArgs e)
+            => WaveformCanvas.ResetEditorZoom();
+
+        private void OnEditorZoomChanged(double zoom)
+        {
+            EditorZoomResetButton.Content = $"{zoom:0.0}x";
+        }
+
+        private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(AudioRewindViewModel.SeekBarValue)
+                || e.PropertyName == nameof(AudioRewindViewModel.SeekBarMaximum))
+            {
+                _isSyncingSeekSlider = true;
+                try
+                {
+                    if (Math.Abs(AudioSeekSlider.Value - ViewModel.SeekBarValue) > 0.02)
+                    {
+                        AudioSeekSlider.Value = Math.Clamp(ViewModel.SeekBarValue, 0.0, Math.Max(0.1, ViewModel.SeekBarMaximum));
+                    }
+                }
+                finally
+                {
+                    _isSyncingSeekSlider = false;
+                }
+            }
+        }
+
+        private void AudioSeekSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_isSyncingSeekSlider) return;
+            ViewModel.SeekFromStartSeconds(e.NewValue);
+        }
+
         private async void SaveButton_Click(object sender, RoutedEventArgs e)
         {
             await ViewModel.SaveAudioAsync(_hwnd);
@@ -247,7 +290,9 @@ namespace Caiqelle.Views
             }
             WaveformCanvas.HeadScrubbedFromEnd -= ViewModel.OnCanvasHeadScrubbed;
             WaveformCanvas.EditorTrimChangedFromStart -= ViewModel.OnCanvasEditorTrimChanged;
+            WaveformCanvas.EditorZoomChanged -= OnEditorZoomChanged;
             ViewModel.WaveformStateUpdated -= WaveformCanvas.UpdateState;
+            ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
             ViewModel.Dispose();
         }
     }

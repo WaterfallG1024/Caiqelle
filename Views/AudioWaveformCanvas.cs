@@ -42,6 +42,7 @@ namespace Caiqelle.Views
         private const float BarSpacing = PixelsPerSecond * BucketSeconds;
         private const float BarWidth = 2.4f;
         private const double MinTrimSpanSec = 0.5;
+        private const double MaxEditorZoom = 30.0;
 
         private readonly CanvasControl _canvas;
         private readonly CanvasTextFormat _rulerTextFormat = new()
@@ -74,6 +75,10 @@ namespace Caiqelle.Views
         private bool _isEditorMode;
         private bool _isDarkTheme = true;
 
+        // エディターモード用の拡大縮小・表示開始位置
+        private double _editorZoom = 1.0;
+        private double _editorViewStartSec = 0.0;
+
         private DragMode _dragMode = DragMode.None;
         private double _dragStartX;
         private double _dragInitialHeadFromEndSec;
@@ -91,6 +96,9 @@ namespace Caiqelle.Views
 
         /// <summary>エディターモードでのトリミング範囲変更通知（先頭からの開始秒・終了秒）</summary>
         public event Action<double, double>? EditorTrimChangedFromStart;
+
+        /// <summary>エディターモードでのズーム倍率変更通知</summary>
+        public event Action<double>? EditorZoomChanged;
 
         public bool IsDarkTheme
         {
@@ -118,6 +126,8 @@ namespace Caiqelle.Views
             _canvas.Draw += OnDraw;
             Children.Add(_canvas);
 
+            ManipulationMode = ManipulationModes.Scale | ManipulationModes.TranslateX;
+            ManipulationDelta += OnManipulationDelta;
             PointerPressed += OnPointerPressed;
             PointerMoved += OnPointerMoved;
             PointerReleased += OnPointerReleased;
@@ -125,6 +135,21 @@ namespace Caiqelle.Views
             PointerWheelChanged += OnPointerWheelChanged;
             SizeChanged += (_, _) => RequestRender();
             Unloaded += (_, _) => StopAnimation();
+        }
+
+        public void AdjustEditorZoom(double factor)
+        {
+            if (!_isEditorMode || _bufferedDuration.TotalSeconds <= 0.2) return;
+            ApplyEditorZoomAtX(_editorZoom * factor, ActualWidth * 0.5);
+        }
+
+        public void ResetEditorZoom()
+        {
+            if (Math.Abs(_editorZoom - 1.0) < 0.001 && Math.Abs(_editorViewStartSec) < 0.001) return;
+            _editorZoom = 1.0;
+            _editorViewStartSec = 0.0;
+            EditorZoomChanged?.Invoke(_editorZoom);
+            RequestRender();
         }
 
         public void StartAnimation()
@@ -160,11 +185,21 @@ namespace Caiqelle.Views
             bool isPlaying,
             bool isEditorMode)
         {
+            bool modeChanged = _isEditorMode != isEditorMode;
+            double nextSelStart = Math.Max(0.0, selectionStartFromStartSec);
+            double nextSelEnd = Math.Max(nextSelStart, selectionEndFromStartSec);
+            bool selChanged = _dragMode != DragMode.EditorTrimStart
+                && _dragMode != DragMode.EditorTrimEnd
+                && _dragMode != DragMode.EditorMoveBand
+                && (Math.Abs(nextSelStart - _selectionStartFromStartSec) > 0.0005
+                    || Math.Abs(nextSelEnd - _selectionEndFromStartSec) > 0.0005);
+
             bool changed = peaks.Length != _peaks.Length
                 || Math.Abs(bufferedDuration.TotalSeconds - _bufferedDuration.TotalSeconds) > 0.001
                 || _isRecordingActive != isRecordingActive
                 || _isPlaying != isPlaying
-                || _isEditorMode != isEditorMode;
+                || modeChanged
+                || selChanged;
 
             _peaks = peaks ?? Array.Empty<float>();
             _bufferedDuration = bufferedDuration;
@@ -172,10 +207,17 @@ namespace Caiqelle.Views
             _isPlaying = isPlaying;
             _isEditorMode = isEditorMode;
 
+            if (modeChanged)
+            {
+                _editorZoom = 1.0;
+                _editorViewStartSec = 0.0;
+                EditorZoomChanged?.Invoke(_editorZoom);
+            }
+
             if (_dragMode != DragMode.EditorTrimStart && _dragMode != DragMode.EditorTrimEnd && _dragMode != DragMode.EditorMoveBand)
             {
-                _selectionStartFromStartSec = Math.Max(0.0, selectionStartFromStartSec);
-                _selectionEndFromStartSec = Math.Max(_selectionStartFromStartSec, selectionEndFromStartSec);
+                _selectionStartFromStartSec = nextSelStart;
+                _selectionEndFromStartSec = nextSelEnd;
             }
 
             if (changed)
@@ -192,7 +234,7 @@ namespace Caiqelle.Views
                     _targetHeadFromEndSec = clampedHead;
                     _needsRender = true;
                 }
-                if (!_isPlaying && Math.Abs(_targetHeadFromEndSec - _displayHeadFromEndSec) > 0.5)
+                if (!_isPlaying && Math.Abs(_targetHeadFromEndSec - _displayHeadFromEndSec) > 0.001)
                 {
                     _displayHeadFromEndSec = _targetHeadFromEndSec;
                     _needsRender = true;
@@ -347,16 +389,75 @@ namespace Caiqelle.Views
 
         #endregion
 
-        #region エディターモード（全体俯瞰トリミング＆切り出し編集）
+        #region エディターモード（ピンチ拡大縮小・パン対応トリミング＆切り出し編集）
+
+        private void GetEditorViewWindow(double totalSec, out double viewStart, out double viewSpan)
+        {
+            if (totalSec <= 0.001)
+            {
+                viewStart = 0.0;
+                viewSpan = 1.0;
+                return;
+            }
+            double maxZoom = Math.Clamp(totalSec / 1.5, 1.0, MaxEditorZoom);
+            _editorZoom = Math.Clamp(_editorZoom, 1.0, maxZoom);
+            viewSpan = totalSec / _editorZoom;
+            _editorViewStartSec = Math.Clamp(_editorViewStartSec, 0.0, Math.Max(0.0, totalSec - viewSpan));
+            viewStart = _editorViewStartSec;
+        }
+
+        private static float TimeToEditorX(double sec, float plotX, float plotW, double viewStart, double viewSpan)
+        {
+            return plotX + (float)(((sec - viewStart) / Math.Max(0.001, viewSpan)) * plotW);
+        }
+
+        private static double EditorXToTime(double x, float plotX, float plotW, double viewStart, double viewSpan, double totalSec)
+        {
+            double r = (x - plotX) / Math.Max(1.0, plotW);
+            return Math.Clamp(viewStart + r * viewSpan, 0.0, totalSec);
+        }
+
+        private void ApplyEditorZoomAtX(double targetZoom, double anchorCanvasX)
+        {
+            double totalSec = _bufferedDuration.TotalSeconds;
+            if (totalSec <= 0.2) return;
+
+            float plotX = EditorPadX;
+            float plotW = Math.Max(20.0f, (float)ActualWidth - EditorPadX * 2);
+            GetEditorViewWindow(totalSec, out double oldViewStart, out double oldViewSpan);
+
+            double anchorRatio = Math.Clamp((anchorCanvasX - plotX) / plotW, 0.0, 1.0);
+            double anchorTime = oldViewStart + anchorRatio * oldViewSpan;
+
+            double maxZoom = Math.Clamp(totalSec / 1.5, 1.0, MaxEditorZoom);
+            double clampedZoom = Math.Clamp(targetZoom, 1.0, maxZoom);
+            double newViewSpan = totalSec / clampedZoom;
+            double newViewStart = Math.Clamp(anchorTime - anchorRatio * newViewSpan, 0.0, Math.Max(0.0, totalSec - newViewSpan));
+
+            bool zoomChanged = Math.Abs(clampedZoom - _editorZoom) > 0.001;
+            _editorZoom = clampedZoom;
+            _editorViewStartSec = newViewStart;
+
+            if (zoomChanged)
+            {
+                EditorZoomChanged?.Invoke(_editorZoom);
+            }
+            RequestRender();
+        }
 
         private void DrawEditorMode(CanvasDrawingSession ds, float w, float h)
         {
             float plotX = EditorPadX;
             float plotW = w - EditorPadX * 2;
             float plotTop = RulerHeight + 8.0f;
-            float plotH = h - plotTop - PaddingBottom;
+            bool showMiniScroll = _editorZoom > 1.02;
+            float bottomReserve = showMiniScroll ? PaddingBottom + 8.0f : PaddingBottom;
+            float plotH = h - plotTop - bottomReserve;
             float centerY = plotTop + plotH * 0.5f;
             double totalSec = Math.Max(0.0, _bufferedDuration.TotalSeconds);
+
+            GetEditorViewWindow(totalSec, out double viewStart, out double viewSpan);
+            double viewEnd = viewStart + viewSpan;
 
             Color rulerTickColor = _isDarkTheme ? Color.FromArgb(0x32, 255, 255, 255) : Color.FromArgb(0x2A, 0, 0, 0);
             Color rulerTextColor = _isDarkTheme ? Color.FromArgb(0x8A, 225, 228, 236) : Color.FromArgb(0x8A, 60, 64, 74);
@@ -367,76 +468,112 @@ namespace Caiqelle.Views
             Color handleColor = Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
             Color playheadColor = _isDarkTheme ? Color.FromArgb(0xF0, 255, 255, 255) : Color.FromArgb(0xF0, 0x18, 0x18, 0x1B);
 
-            // 1. 全体タイムルーラー（00:00 → 末尾）
-            DrawFullTimeRuler(ds, plotX, plotW, totalSec, rulerTickColor, rulerTextColor);
+            // 1. ズーム連動タイムルーラー（viewStart → viewEnd）
+            DrawEditorTimeRuler(ds, plotX, plotW, viewStart, viewSpan, rulerTickColor, rulerTextColor);
 
             if (totalSec <= 0.1 || _peaks.Length == 0) return;
 
-            double startRatio = Math.Clamp(_selectionStartFromStartSec / totalSec, 0.0, 1.0);
-            double endRatio = Math.Clamp(_selectionEndFromStartSec / totalSec, startRatio, 1.0);
             double headFromStartSec = Math.Clamp(totalSec - _displayHeadFromEndSec, 0.0, totalSec);
-            double headRatio = Math.Clamp(headFromStartSec / totalSec, 0.0, 1.0);
 
-            float selLeftX = plotX + (float)(startRatio * plotW);
-            float selRightX = plotX + (float)(endRatio * plotW);
-            float selW = Math.Max(4.0f, selRightX - selLeftX);
+            float rawSelLeftX = TimeToEditorX(_selectionStartFromStartSec, plotX, plotW, viewStart, viewSpan);
+            float rawSelRightX = TimeToEditorX(_selectionEndFromStartSec, plotX, plotW, viewStart, viewSpan);
+            float plotRight = plotX + plotW;
+            float visSelLeftX = Math.Clamp(rawSelLeftX, plotX, plotRight);
+            float visSelRightX = Math.Clamp(rawSelRightX, plotX, plotRight);
+            bool hasVisibleSelection = rawSelRightX > plotX && rawSelLeftX < plotRight;
 
             // 2. 選択範囲のハイライト帯
-            ds.FillRoundedRectangle(selLeftX, plotTop, selW, plotH, 6.0f, 6.0f, selectionBandFill);
+            if (hasVisibleSelection)
+            {
+                float selW = Math.Max(2.0f, visSelRightX - visSelLeftX);
+                ds.FillRoundedRectangle(visSelLeftX, plotTop, selW, plotH, 6.0f, 6.0f, selectionBandFill);
+            }
 
-            // 3. 全体波形バー（ダイナミックコントラスト補正付き）
+            // 3. 表示範囲内の波形バー（ズーム時は 0.1秒バケットを高解像度描画）
             int barCount = Math.Clamp((int)(plotW / 4.2f), 50, 220);
             float step = plotW / barCount;
             float barW = Math.Clamp(step * 0.55f, 2.0f, 2.8f);
             float maxHalfH = plotH * 0.42f;
 
-            ComputeVisibleRange(0, _peaks.Length - 1, out float visMin, out float visRange);
+            int firstVisIdx = Math.Clamp((int)Math.Floor((viewStart / totalSec) * (_peaks.Length - 1)), 0, _peaks.Length - 1);
+            int lastVisIdx = Math.Clamp((int)Math.Ceiling((viewEnd / totalSec) * (_peaks.Length - 1)), firstVisIdx, _peaks.Length - 1);
+            ComputeVisibleRange(firstVisIdx, lastVisIdx, out float visMin, out float visRange);
 
             for (int i = 0; i < barCount; i++)
             {
-                double r = (i + 0.5) / barCount;
-                int idx = Math.Clamp((int)(r * (_peaks.Length - 1)), 0, _peaks.Length - 1);
+                double t = viewStart + ((i + 0.5) / barCount) * viewSpan;
+                int idx = Math.Clamp((int)((t / totalSec) * (_peaks.Length - 1)), 0, _peaks.Length - 1);
                 float halfH = ComputeShapedHalfHeight(_peaks[idx], visMin, visRange, maxHalfH);
                 float bx = plotX + i * step + (step - barW) * 0.5f;
-                bool inside = r >= startRatio && r <= endRatio;
+                bool inside = t >= _selectionStartFromStartSec && t <= _selectionEndFromStartSec;
                 ds.FillRoundedRectangle(bx, centerY - halfH, barW, halfH * 2.0f, barW * 0.5f, barW * 0.5f, inside ? activeBarColor : inactiveBarColor);
             }
 
             // 4. 選択範囲外を暗くマスクし、切り出し区間をくっきり際立たせる
-            if (selLeftX > plotX)
+            if (!hasVisibleSelection)
             {
-                ds.FillRoundedRectangle(plotX, plotTop, selLeftX - plotX, plotH, 6.0f, 6.0f, dimMaskColor);
+                ds.FillRoundedRectangle(plotX, plotTop, plotW, plotH, 6.0f, 6.0f, dimMaskColor);
             }
-            if (selRightX < plotX + plotW)
+            else
             {
-                ds.FillRoundedRectangle(selRightX, plotTop, (plotX + plotW) - selRightX, plotH, 6.0f, 6.0f, dimMaskColor);
+                if (visSelLeftX > plotX)
+                {
+                    ds.FillRoundedRectangle(plotX, plotTop, visSelLeftX - plotX, plotH, 6.0f, 6.0f, dimMaskColor);
+                }
+                if (visSelRightX < plotRight)
+                {
+                    ds.FillRoundedRectangle(visSelRightX, plotTop, plotRight - visSelRightX, plotH, 6.0f, 6.0f, dimMaskColor);
+                }
+
+                // 5. 選択枠の上下ライン
+                ds.DrawLine(visSelLeftX, plotTop, visSelRightX, plotTop, handleColor, 2.2f);
+                ds.DrawLine(visSelLeftX, plotTop + plotH, visSelRightX, plotTop + plotH, handleColor, 2.2f);
             }
 
-            // 5. 選択枠の上下ライン
-            ds.DrawLine(selLeftX, plotTop, selRightX, plotTop, handleColor, 2.2f);
-            ds.DrawLine(selLeftX, plotTop + plotH, selRightX, plotTop + plotH, handleColor, 2.2f);
+            // 6. 再生ヘッド（表示範囲内のときのみ描画）
+            if (headFromStartSec >= viewStart - 0.05 && headFromStartSec <= viewEnd + 0.05)
+            {
+                float headX = Math.Clamp(TimeToEditorX(headFromStartSec, plotX, plotW, viewStart, viewSpan), plotX, plotRight);
+                ds.DrawLine(headX, plotTop - 4.0f, headX, plotTop + plotH + 2.0f, playheadColor, 1.8f);
+                ds.FillCircle(headX, plotTop - 4.0f, 3.8f, playheadColor);
+            }
 
-            // 6. 再生ヘッド
-            float headX = plotX + (float)(headRatio * plotW);
-            ds.DrawLine(headX, plotTop - 4.0f, headX, plotTop + plotH + 2.0f, playheadColor, 1.8f);
-            ds.FillCircle(headX, plotTop - 4.0f, 3.8f, playheadColor);
-
-            // 7. 大きな左右トリミングハンドル（白グリップ線付き）
-            DrawEditorHandle(ds, selLeftX, plotTop, plotH, handleColor, _dragMode == DragMode.EditorTrimStart);
-            DrawEditorHandle(ds, selRightX, plotTop, plotH, handleColor, _dragMode == DragMode.EditorTrimEnd);
+            // 7. 大きな左右トリミングハンドル（表示範囲内にある場合のみ描画）
+            bool leftHandleVisible = rawSelLeftX >= plotX - 10.0f && rawSelLeftX <= plotRight + 10.0f;
+            bool rightHandleVisible = rawSelRightX >= plotX - 10.0f && rawSelRightX <= plotRight + 10.0f;
+            if (leftHandleVisible)
+            {
+                DrawEditorHandle(ds, Math.Clamp(rawSelLeftX, plotX, plotRight), plotTop, plotH, handleColor, _dragMode == DragMode.EditorTrimStart);
+            }
+            if (rightHandleVisible)
+            {
+                DrawEditorHandle(ds, Math.Clamp(rawSelRightX, plotX, plotRight), plotTop, plotH, handleColor, _dragMode == DragMode.EditorTrimEnd);
+            }
 
             // 8. ハンドル操作中の浮遊時刻チップ
-            if (_dragMode == DragMode.EditorTrimStart)
+            if (_dragMode == DragMode.EditorTrimStart && leftHandleVisible)
             {
-                DrawFloatingTimeChip(ds, selLeftX, plotTop + 4.0f, w, FormatMmSs(_selectionStartFromStartSec));
+                DrawFloatingTimeChip(ds, Math.Clamp(rawSelLeftX, plotX, plotRight), plotTop + 4.0f, w, FormatEditorTime(_selectionStartFromStartSec, viewSpan));
             }
-            else if (_dragMode == DragMode.EditorTrimEnd)
+            else if (_dragMode == DragMode.EditorTrimEnd && rightHandleVisible)
             {
-                DrawFloatingTimeChip(ds, selRightX, plotTop + 4.0f, w, FormatMmSs(_selectionEndFromStartSec));
+                DrawFloatingTimeChip(ds, Math.Clamp(rawSelRightX, plotX, plotRight), plotTop + 4.0f, w, FormatEditorTime(_selectionEndFromStartSec, viewSpan));
+            }
+
+            // 9. 拡大中のミニスクロールインジケーター
+            if (showMiniScroll)
+            {
+                float barY = h - 7.0f;
+                Color trackColor = _isDarkTheme ? Color.FromArgb(0x22, 255, 255, 255) : Color.FromArgb(0x20, 0, 0, 0);
+                Color thumbColor = _isDarkTheme ? Color.FromArgb(0x88, 0xFF, 0x3B, 0x62) : Color.FromArgb(0x88, 0xBE, 0x12, 0x3C);
+                ds.FillRoundedRectangle(plotX, barY, plotW, 4.0f, 2.0f, 2.0f, trackColor);
+                float thumbX = plotX + (float)((viewStart / totalSec) * plotW);
+                float thumbW = Math.Max(24.0f, (float)((viewSpan / totalSec) * plotW));
+                ds.FillRoundedRectangle(Math.Min(thumbX, plotRight - thumbW), barY, thumbW, 4.0f, 2.0f, 2.0f, thumbColor);
             }
         }
 
-        private void DrawFullTimeRuler(CanvasDrawingSession ds, float plotX, float plotW, double totalSec, Color tickColor, Color textColor)
+        private void DrawEditorTimeRuler(CanvasDrawingSession ds, float plotX, float plotW, double viewStart, double viewSpan, Color tickColor, Color textColor)
         {
             const int segments = 4;
             const int sub = 5;
@@ -450,12 +587,24 @@ namespace Caiqelle.Views
                 bool major = (i % sub == 0);
                 ds.DrawLine(x, RulerHeight - (major ? 7.0f : 3.5f), x, RulerHeight, tickColor, major ? 1.2f : 1.0f);
 
-                if (major && totalSec >= 1.0)
+                if (major && viewSpan >= 0.5)
                 {
-                    float labelX = Math.Clamp(x, plotX + 18.0f, plotX + plotW - 18.0f);
-                    ds.DrawText(FormatMmSs(totalSec * r), labelX, 7.0f, textColor, _rulerTextFormat);
+                    float labelX = Math.Clamp(x, plotX + 20.0f, plotX + plotW - 20.0f);
+                    ds.DrawText(FormatEditorTime(viewStart + viewSpan * r, viewSpan), labelX, 7.0f, textColor, _rulerTextFormat);
                 }
             }
+        }
+
+        private static string FormatEditorTime(double sec, double viewSpan)
+        {
+            double clamped = Math.Max(0.0, sec);
+            if (viewSpan < 15.0)
+            {
+                int mins = (int)(clamped / 60.0);
+                double rem = clamped - mins * 60.0;
+                return $"{mins:00}:{rem:00.0}";
+            }
+            return FormatMmSs(clamped);
         }
 
         private static void DrawEditorHandle(CanvasDrawingSession ds, float x, float top, float height, Color color, bool isActive)
@@ -533,6 +682,31 @@ namespace Caiqelle.Views
             return $"{s / 60:00}:{s % 60:00}";
         }
 
+        private void OnManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
+        {
+            if (!_isEditorMode || _bufferedDuration.TotalSeconds <= 0.2) return;
+
+            // タッチ／タッチパッドのピンチイン・ピンチアウトによる拡大縮小
+            if (Math.Abs(e.Delta.Scale - 1.0f) > 0.001f)
+            {
+                ApplyEditorZoomAtX(_editorZoom * e.Delta.Scale, e.Position.X);
+                e.Handled = true;
+                return;
+            }
+
+            // 拡大中の 2 本指横スワイプによるパン
+            if (_editorZoom > 1.02 && _dragMode == DragMode.None && Math.Abs(e.Delta.Translation.X) > 0.2f)
+            {
+                double totalSec = _bufferedDuration.TotalSeconds;
+                float plotW = Math.Max(20.0f, (float)ActualWidth - EditorPadX * 2);
+                GetEditorViewWindow(totalSec, out double viewStart, out double viewSpan);
+                double deltaSec = -(e.Delta.Translation.X / plotW) * viewSpan;
+                _editorViewStartSec = Math.Clamp(viewStart + deltaSec, 0.0, Math.Max(0.0, totalSec - viewSpan));
+                RequestRender();
+                e.Handled = true;
+            }
+        }
+
         private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
         {
             var pt = e.GetCurrentPoint(this);
@@ -549,8 +723,10 @@ namespace Caiqelle.Views
             {
                 float plotX = EditorPadX;
                 float plotW = Math.Max(20.0f, (float)ActualWidth - EditorPadX * 2);
-                double selLeftX = plotX + (_dragInitialSelStartSec / totalSec) * plotW;
-                double selRightX = plotX + (_dragInitialSelEndSec / totalSec) * plotW;
+                GetEditorViewWindow(totalSec, out double viewStart, out double viewSpan);
+
+                double selLeftX = TimeToEditorX(_dragInitialSelStartSec, plotX, plotW, viewStart, viewSpan);
+                double selRightX = TimeToEditorX(_dragInitialSelEndSec, plotX, plotW, viewStart, viewSpan);
 
                 double distL = Math.Abs(x - selLeftX);
                 double distR = Math.Abs(x - selRightX);
@@ -572,7 +748,7 @@ namespace Caiqelle.Views
                 {
                     // 波形上クリック＆ドラッグで再生ヘッドを直感シーク
                     _dragMode = DragMode.EditorSeekHead;
-                    UpdateEditorSeekFromX(x, plotX, plotW, totalSec);
+                    UpdateEditorSeekFromX(x, plotX, plotW, viewStart, viewSpan, totalSec);
                 }
             }
             else
@@ -604,11 +780,12 @@ namespace Caiqelle.Views
             {
                 float plotX = EditorPadX;
                 float plotW = Math.Max(20.0f, (float)ActualWidth - EditorPadX * 2);
+                GetEditorViewWindow(totalSec, out double viewStart, out double viewSpan);
 
                 if (_dragMode == DragMode.EditorTrimStart)
                 {
-                    double r = Math.Clamp((x - plotX) / plotW, 0.0, 1.0);
-                    double newStart = Math.Clamp(totalSec * r, 0.0, Math.Max(0.0, _selectionEndFromStartSec - MinTrimSpanSec));
+                    double t = EditorXToTime(x, plotX, plotW, viewStart, viewSpan, totalSec);
+                    double newStart = Math.Clamp(t, 0.0, Math.Max(0.0, _selectionEndFromStartSec - MinTrimSpanSec));
                     _selectionStartFromStartSec = newStart;
                     _displayHeadFromEndSec = Math.Max(0.0, totalSec - newStart);
                     _targetHeadFromEndSec = _displayHeadFromEndSec;
@@ -616,8 +793,8 @@ namespace Caiqelle.Views
                 }
                 else if (_dragMode == DragMode.EditorTrimEnd)
                 {
-                    double r = Math.Clamp((x - plotX) / plotW, 0.0, 1.0);
-                    double newEnd = Math.Clamp(totalSec * r, Math.Min(totalSec, _selectionStartFromStartSec + MinTrimSpanSec), totalSec);
+                    double t = EditorXToTime(x, plotX, plotW, viewStart, viewSpan, totalSec);
+                    double newEnd = Math.Clamp(t, Math.Min(totalSec, _selectionStartFromStartSec + MinTrimSpanSec), totalSec);
                     _selectionEndFromStartSec = newEnd;
                     _displayHeadFromEndSec = Math.Max(0.0, totalSec - newEnd);
                     _targetHeadFromEndSec = _displayHeadFromEndSec;
@@ -626,7 +803,7 @@ namespace Caiqelle.Views
                 else if (_dragMode == DragMode.EditorMoveBand)
                 {
                     double dx = x - _dragStartX;
-                    double deltaSec = (dx / plotW) * totalSec;
+                    double deltaSec = (dx / plotW) * viewSpan;
                     double span = _dragInitialSelEndSec - _dragInitialSelStartSec;
                     double newStart = Math.Clamp(_dragInitialSelStartSec + deltaSec, 0.0, Math.Max(0.0, totalSec - span));
                     _selectionStartFromStartSec = newStart;
@@ -637,7 +814,7 @@ namespace Caiqelle.Views
                 }
                 else if (_dragMode == DragMode.EditorSeekHead)
                 {
-                    UpdateEditorSeekFromX(x, plotX, plotW, totalSec);
+                    UpdateEditorSeekFromX(x, plotX, plotW, viewStart, viewSpan, totalSec);
                 }
             }
 
@@ -645,10 +822,10 @@ namespace Caiqelle.Views
             e.Handled = true;
         }
 
-        private void UpdateEditorSeekFromX(double x, float plotX, float plotW, double totalSec)
+        private void UpdateEditorSeekFromX(double x, float plotX, float plotW, double viewStart, double viewSpan, double totalSec)
         {
-            double r = Math.Clamp((x - plotX) / plotW, 0.0, 1.0);
-            double fromEnd = Math.Clamp(totalSec * (1.0 - r), 0.0, totalSec);
+            double t = EditorXToTime(x, plotX, plotW, viewStart, viewSpan, totalSec);
+            double fromEnd = Math.Clamp(totalSec - t, 0.0, totalSec);
             _displayHeadFromEndSec = fromEnd;
             _targetHeadFromEndSec = fromEnd;
             HeadScrubbedFromEnd?.Invoke(fromEnd);
@@ -671,7 +848,36 @@ namespace Caiqelle.Views
 
         private void OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
-            int delta = e.GetCurrentPoint(this).Properties.MouseWheelDelta;
+            var pt = e.GetCurrentPoint(this);
+            int delta = pt.Properties.MouseWheelDelta;
+
+            if (_isEditorMode && _bufferedDuration.TotalSeconds > 0.2)
+            {
+                // Ctrl + ホイール（プレシジョンタッチパッドのピンチイン・ピンチアウト含む）で拡大・縮小
+                var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
+                bool isCtrl = (ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
+                if (isCtrl)
+                {
+                    double factor = delta > 0 ? 1.22 : (1.0 / 1.22);
+                    ApplyEditorZoomAtX(_editorZoom * factor, pt.Position.X);
+                    e.Handled = true;
+                    return;
+                }
+
+                // 拡大中または横ホイール時は表示領域を左右パン
+                if (_editorZoom > 1.02 || pt.Properties.IsHorizontalMouseWheel)
+                {
+                    double totalSec = _bufferedDuration.TotalSeconds;
+                    GetEditorViewWindow(totalSec, out double viewStart, out double viewSpan);
+                    double panStep = viewSpan * 0.14;
+                    double dir = pt.Properties.IsHorizontalMouseWheel ? (delta > 0 ? 1.0 : -1.0) : (delta > 0 ? -1.0 : 1.0);
+                    _editorViewStartSec = Math.Clamp(viewStart + dir * panStep, 0.0, Math.Max(0.0, totalSec - viewSpan));
+                    RequestRender();
+                    e.Handled = true;
+                    return;
+                }
+            }
+
             double stepSec = delta > 0 ? 2.0 : -2.0;
             double nextFromEnd = Math.Clamp(_displayHeadFromEndSec + stepSec, 0.0, Math.Max(0.0, _bufferedDuration.TotalSeconds));
             _displayHeadFromEndSec = nextFromEnd;

@@ -74,6 +74,18 @@ namespace Caiqelle.ViewModels
         }
     }
 
+    public sealed class QuickAccessPositionOption
+    {
+        public string Label { get; }
+        public QuickAccessWindowPosition Value { get; }
+
+        public QuickAccessPositionOption(QuickAccessWindowPosition value, string label)
+        {
+            Value = value;
+            Label = label;
+        }
+    }
+
     /// <summary>
     /// MainWindow の状態・コマンドを管理する ViewModel
     /// </summary>
@@ -424,6 +436,30 @@ namespace Caiqelle.ViewModels
             }
         }
 
+        public ObservableCollection<QuickAccessPositionOption> QuickAccessPositionOptions { get; } = new()
+        {
+            new QuickAccessPositionOption(QuickAccessWindowPosition.TopRight, "右上"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.BottomRight, "右下"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.TopLeft, "左上"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.BottomLeft, "左下"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.Center, "中央")
+        };
+
+        [ObservableProperty]
+        public partial QuickAccessWindowPosition SelectedQuickAccessPosition { get; set; } = QuickAccessWindowPosition.BottomRight;
+
+        public int SelectedQuickAccessPositionIndex
+        {
+            get => (int)SelectedQuickAccessPosition;
+            set
+            {
+                if (value >= 0 && value < QuickAccessPositionOptions.Count)
+                {
+                    SelectedQuickAccessPosition = QuickAccessPositionOptions[value].Value;
+                }
+            }
+        }
+
         public MainViewModel(
             SettingsManager settings,
             RewindService rewindService,
@@ -606,6 +642,7 @@ namespace Caiqelle.ViewModels
                 SelectedJpegQuality = _settings.JpegQuality.ToString();
                 SelectedAccentTheme = _settings.AccentTheme;
                 SelectedAppTheme = _settings.AppThemeMode;
+                SelectedQuickAccessPosition = _settings.QuickAccessPosition;
 
                 LoadRewindSettings();
                 UpdateRewindUIConstraints();
@@ -1643,6 +1680,18 @@ namespace Caiqelle.ViewModels
             _settings.AppThemeMode = value;
             _settings.SaveSettings();
             _themeService.ApplyAppTheme(value);
+        }
+
+        partial void OnSelectedQuickAccessPositionChanged(QuickAccessWindowPosition value)
+        {
+            OnPropertyChanged(nameof(SelectedQuickAccessPositionIndex));
+            if (_isInitializing) return;
+            _settings.QuickAccessPosition = value;
+            _settings.SaveSettings();
+            if (Microsoft.UI.Xaml.Application.Current is App app)
+            {
+                app.RepositionMainWindow();
+            }
         }
 
         // --- リワインド設定とハードウェア制約 ---

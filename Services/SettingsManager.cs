@@ -58,6 +58,18 @@ namespace Caiqelle.Services
         public string SiteDisplayText => string.IsNullOrWhiteSpace(SitePattern) ? "全サイト" : SitePattern;
     }
 
+    /// <summary>
+    /// クイックアクセスウィンドウ（MainWindow）の表示位置
+    /// </summary>
+    public enum QuickAccessWindowPosition
+    {
+        TopRight = 0,
+        BottomRight = 1,
+        TopLeft = 2,
+        BottomLeft = 3,
+        Center = 4
+    }
+
     public class SettingsData
     {
         public List<FolderMapping> ImageFolderMappings { get; set; } = new();
@@ -85,6 +97,7 @@ namespace Caiqelle.Services
         public string LastDismissedReleaseTag { get; set; } = string.Empty;
         public AccentTheme AccentTheme { get; set; } = AccentTheme.Red;
         public AppThemeMode AppThemeMode { get; set; } = AppThemeMode.System;
+        public QuickAccessWindowPosition QuickAccessPosition { get; set; } = QuickAccessWindowPosition.BottomRight;
         public bool IsActionAutoDetectEnabled { get; set; } = false;
         public bool IsActionOnlyOnBrowsers { get; set; } = true;
         public bool ActionRestoreClipboardAfterFill { get; set; } = true;
@@ -366,6 +379,14 @@ namespace Caiqelle.Services
             set => _data.AppThemeMode = value;
         }
 
+        public QuickAccessWindowPosition QuickAccessPosition
+        {
+            get => _data.QuickAccessPosition;
+            set => _data.QuickAccessPosition = Enum.IsDefined(typeof(QuickAccessWindowPosition), value)
+                ? value
+                : QuickAccessWindowPosition.BottomRight;
+        }
+
         public bool IsActionAutoDetectEnabled
         {
             get => _data.IsActionAutoDetectEnabled;
@@ -561,6 +582,10 @@ namespace Caiqelle.Services
             data.LastDismissedReleaseTag ??= string.Empty;
             data.RewindToggleShortcut ??= ShortcutBinding.CreateDefaultRewindToggle();
             data.AutoCopyToggleShortcut ??= ShortcutBinding.CreateDefaultAutoCopyToggle();
+            if (!Enum.IsDefined(typeof(QuickAccessWindowPosition), data.QuickAccessPosition))
+            {
+                data.QuickAccessPosition = QuickAccessWindowPosition.BottomRight;
+            }
         }
 
         public event Action? MappingsChanged;
