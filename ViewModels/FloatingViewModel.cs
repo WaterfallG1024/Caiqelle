@@ -11,6 +11,44 @@ namespace Caiqelle.ViewModels
     /// </summary>
     public partial class FloatingViewModel : ObservableObject
     {
+        private readonly SettingsManager _settingsManager;
+
+        [ObservableProperty]
+        private bool _isAutoCopyToClipboard;
+
+        private bool _isSyncingAutoCopy;
+
+        public FloatingViewModel(SettingsManager settingsManager)
+        {
+            _settingsManager = settingsManager;
+            _isAutoCopyToClipboard = _settingsManager.IsAutoCopyToClipboard;
+            _settingsManager.AutoCopyChanged += OnSettingsAutoCopyChanged;
+        }
+
+        private void OnSettingsAutoCopyChanged()
+        {
+            _isSyncingAutoCopy = true;
+            try
+            {
+                IsAutoCopyToClipboard = _settingsManager.IsAutoCopyToClipboard;
+            }
+            finally
+            {
+                _isSyncingAutoCopy = false;
+            }
+        }
+
+        partial void OnIsAutoCopyToClipboardChanged(bool value)
+        {
+            if (_isSyncingAutoCopy) return;
+            if (_settingsManager.IsAutoCopyToClipboard != value)
+            {
+                _settingsManager.IsAutoCopyToClipboard = value;
+                _settingsManager.SaveSettings();
+                _settingsManager.NotifyAutoCopyChanged();
+            }
+        }
+
         /// <summary>
         /// キャプチャ開始前にフローティングウィンドウを非表示にするためのコールバック
         /// </summary>

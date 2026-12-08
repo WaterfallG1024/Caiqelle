@@ -200,21 +200,24 @@ namespace Caiqelle.Tests
         }
 
         [Fact]
-        public void WhisperModelManager_PathAndDeleteBehavior()
+        public void SherpaModelManager_PathAndDeleteBehavior()
         {
-            string tempDir = Path.Combine(Path.GetTempPath(), "Caiqelle_WhisperModelTest_" + Guid.NewGuid().ToString("N"));
+            string tempDir = Path.Combine(Path.GetTempPath(), "Caiqelle_SherpaModelTest_" + Guid.NewGuid().ToString("N"));
             try
             {
-                var mgr = new WhisperModelManager(tempDir);
+                var mgr = new SherpaModelManager(tempDir);
                 Assert.False(mgr.IsModelDownloaded);
+                Assert.False(mgr.IsSpeakerModelDownloaded);
                 Assert.Equal(0, mgr.GetDownloadedModelSizeBytes());
-                Assert.EndsWith(WhisperModelManager.ModelFileName, mgr.ModelFilePath);
+                Assert.EndsWith(SherpaModelManager.EncoderFileName, mgr.EncoderPath);
+                Assert.EndsWith(SherpaModelManager.TokensFileName, mgr.TokensPath);
+                Assert.EndsWith(SherpaModelManager.SpeakerModelFileName, mgr.SpeakerModelPath);
 
-                Directory.CreateDirectory(tempDir);
-                File.WriteAllBytes(mgr.ModelFilePath, new byte[1024]); // 50MB 未満の破損ファイルは未ダウンロード扱い
+                Directory.CreateDirectory(mgr.ModelDirectory);
+                File.WriteAllBytes(mgr.EncoderPath, new byte[1024]); // 不完全ファイルは未ダウンロード扱い
                 Assert.False(mgr.IsModelDownloaded);
                 Assert.True(mgr.DeleteModel());
-                Assert.False(File.Exists(mgr.ModelFilePath));
+                Assert.False(Directory.Exists(mgr.ModelDirectory));
             }
             finally
             {
@@ -240,6 +243,339 @@ namespace Caiqelle.Tests
             {
                 try { Directory.Delete(tempDir, true); } catch { }
             }
+        }
+
+        [Fact]
+        public void AudioTranscriptionPreprocessor_NormalizesQuietAudioSafely()
+        {
+            // 小音量 (0.02f) の正弦波が -18 dBFS 付近へ適切に増幅されること
+            var quiet = new float[16000];
+            for (int i = 0; i < quiet.Length; i++)
+            {
+                quiet[i] = 0.02f * MathF.Sin(2.0f * MathF.PI * 440.0f * i / 16000.0f);
+            }
+            AudioTranscriptionPreprocessor.NormalizeQuietAudioInPlace(quiet);
+            float maxAbs = 0.0f;
+            foreach (float s in quiet) maxAbs = Math.Max(maxAbs, MathF.Abs(s));
+            Assert.True(maxAbs > 0.10f && maxAbs <= 0.99f);
+
+            // 完全無音に近いノイズ (0.0002f) は増幅されないこと
+            var silence = new float[16000];
+            Array.Fill(silence, 0.0002f);
+            AudioTranscriptionPreprocessor.NormalizeQuietAudioInPlace(silence);
+            Assert.InRange(silence[0], 0.00019f, 0.00021f);
+        }
+
+        [Fact]
+        public void AudioTranscriptionPreprocessor_VadSkipsLongSilenceAndPreservesOffsets()
+        {
+            // 構成 (計 12秒 @ 16kHz): 0〜2秒 発話 / 2〜8秒 無音(6秒) / 8〜10秒 発話 / 10〜12秒 無音
+            const int sr = AudioTranscriptionPreprocessor.WhisperSampleRate;
+            var audio = new float[sr * 12];
+            for (int i = 0; i < sr * 2; i++)
+            {
+                audio[i] = 0.25f * MathF.Sin(2.0f * MathF.PI * 300.0f * i / sr);
+            }
+            for (int i = sr * 8; i < sr * 10; i++)
+            {
+                audio[i] = 0.25f * MathF.Sin(2.0f * MathF.PI * 300.0f * i / sr);
+            }
+
+            var chunks = AudioTranscriptionPreprocessor.ExtractSpeechChunks(audio);
+            Assert.Equal(2, chunks.Count);
+            Assert.True(chunks[0].Offset.TotalSeconds <= 0.05);
+            Assert.InRange(chunks[1].Offset.TotalSeconds, 7.6, 8.1);
+            // 長い無音区間がスキップされ、合計サンプル数が大幅に削減されていること
+            Assert.True(chunks[0].Samples.Length + chunks[1].Samples.Length < audio.Length * 0.65);
+        }
+
+        [Fact]
+        public void AudioTranscriptionPreprocessor_IsTailSilent_DetectsSpeechEndAccurately()
+        {
+            const int sr = AudioTranscriptionPreprocessor.WhisperSampleRate;
+
+            // 前半 1秒発話 + 末尾 1秒無音 → 末尾 0.65秒は無音と判定されること
+            var endsSilent = new float[sr * 2];
+            for (int i = 0; i < sr; i++)
+            {
+                endsSilent[i] = 0.25f * MathF.Sin(2.0f * MathF.PI * 300.0f * i / sr);
+            }
+            Assert.True(AudioTranscriptionPreprocessor.IsTailSilent(endsSilent, 0.65));
+
+            // 全体 2秒発話継続中 → 末尾は無音ではないと判定されること
+            var stillSpeaking = new float[sr * 2];
+            for (int i = 0; i < sr * 2; i++)
+            {
+                stillSpeaking[i] = 0.25f * MathF.Sin(2.0f * MathF.PI * 300.0f * i / sr);
+            }
+            Assert.False(AudioTranscriptionPreprocessor.IsTailSilent(stillSpeaking, 0.65));
+        }
+
+        [Fact]
+        public void SpeakerSessionTracker_ClustersSimilarAndDistinctEmbeddings()
+        {
+            var tracker = new SpeakerSessionTracker(similarityThreshold: 0.54f);
+
+            // 話者 A に近い2つの埋め込みベクトル → 同じラベル「話者 1」になること
+            string spkA1 = tracker.Identify(new[] { 1.0f, 0.0f, 0.0f, 0.0f }, "話者");
+            string spkA2 = tracker.Identify(new[] { 0.95f, 0.2f, 0.0f, 0.0f }, "話者");
+            // 直交する話者 B → 別ラベル「話者 2」になること
+            string spkB1 = tracker.Identify(new[] { 0.0f, 0.0f, 1.0f, 0.0f }, "話者");
+            // 再び話者 A → 既存の「話者 1」に戻ること
+            string spkA3 = tracker.Identify(new[] { 0.98f, 0.1f, 0.0f, 0.0f }, "話者");
+
+            Assert.Equal("話者 1", spkA1);
+            Assert.Equal("話者 1", spkA2);
+            Assert.Equal("話者 2", spkB1);
+            Assert.Equal("話者 1", spkA3);
+
+            // Reset 後は再び 1 から割り当てられること
+            tracker.Reset();
+            Assert.Equal("相手 1", tracker.Identify(new[] { 0.0f, 1.0f, 0.0f, 0.0f }, "相手"));
+        }
+
+        [Fact]
+        public void SpeakerSessionTracker_PreventsFalseSplitOnContinuousSpeechAndShortUtterances()
+        {
+            var tracker = new SpeakerSessionTracker();
+
+            // 最初の話者登録
+            Assert.Equal("話者 1", tracker.Identify(new[] { 1.0f, 0.0f, 0.0f, 0.0f }, "話者", allowNewSpeaker: true));
+
+            // 同一話者が少し声調を変えた場合（cos類似度 ~0.38: 従来の 0.54 では分裂していた帯域）でも継続維持されること
+            Assert.Equal("話者 1", tracker.Identify(new[] { 0.38f, 0.925f, 0.0f, 0.0f }, "話者", allowNewSpeaker: true));
+
+            // 短い発話（allowNewSpeaker=false）では、類似度が低くても新規話者を作らず既存話者を維持すること
+            Assert.Equal("話者 1", tracker.Identify(new[] { 0.0f, 0.0f, 1.0f, 0.0f }, "話者", allowNewSpeaker: false));
+
+            // 十分長い発話（allowNewSpeaker=true）で明確に別人の声紋なら新規「話者 2」になること
+            Assert.Equal("話者 2", tracker.Identify(new[] { 0.0f, 0.0f, 1.0f, 0.0f }, "話者", allowNewSpeaker: true));
+        }
+
+        [Fact]
+        public void AudioTranscriptionPreprocessor_ExtractVoicedSamplesForSpeaker_TrimsSilence()
+        {
+            const int sr = AudioTranscriptionPreprocessor.WhisperSampleRate;
+            // 1秒無音 + 1秒有声 + 1秒無音 = 計3秒
+            var mixed = new float[sr * 3];
+            for (int i = sr; i < sr * 2; i++)
+            {
+                mixed[i] = 0.25f * MathF.Sin(2.0f * MathF.PI * 300.0f * i / sr);
+            }
+
+            float[] voiced = AudioTranscriptionPreprocessor.ExtractVoicedSamplesForSpeaker(mixed);
+            // 無音が取り除かれ、約 1 秒（マージン込みで 1.0〜1.1 秒）の有声部分だけが抽出されること
+            Assert.InRange(voiced.Length, (int)(sr * 0.95), (int)(sr * 1.15));
+        }
+
+        [Fact]
+        public void AudioTranscriptionResult_IncludesSpeakerLabelsInFormats()
+        {
+            var segments = new[]
+            {
+                new AudioTranscriptSegment(TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(3.0), "おはようございます", "自分"),
+                new AudioTranscriptSegment(TimeSpan.FromSeconds(4.0), TimeSpan.FromSeconds(6.0), "よろしくお願いします", "相手 1")
+            };
+            var result = new AudioTranscriptionResult(string.Empty, segments, "ja");
+
+            Assert.Equal(
+                $"[自分] おはようございます{Environment.NewLine}[相手 1] よろしくお願いします",
+                result.FormatPlainText());
+            Assert.Equal(
+                $"[00:01 - 00:03] [自分] おはようございます{Environment.NewLine}[00:04 - 00:06] [相手 1] よろしくお願いします",
+                result.FormatTimestampedText());
+
+            string srt = result.FormatSrt();
+            Assert.Contains("[自分] おはようございます", srt);
+            Assert.Contains("[相手 1] よろしくお願いします", srt);
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task SherpaTranscriptionService_SpeakerRoutingRespectsSourceMode()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "Caiqelle_MicSelfTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var mgr = new SherpaModelManager(tempDir);
+                using var svc = new SherpaTranscriptionService(mgr);
+                var dummy = new float[16000];
+
+                // Both モードでマイク優勢時は話者モデル不要で即時「自分」と判定されること
+                string selfInBoth = await svc.IdentifyLiveSpeakerAsync(dummy, AudioCaptureSource.Both, 0.85f);
+                Assert.Equal("自分", selfInBoth);
+
+                // MicOnly モードは 3D-Speaker 声紋識別ルートへ進むこと（モデル未配置時は空文字）
+                string micWithoutModel = await svc.IdentifyLiveSpeakerAsync(dummy, AudioCaptureSource.MicOnly, 1.0f);
+                Assert.Equal(string.Empty, micWithoutModel);
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void AudioTranscriptionPreprocessor_ReadsWavFileTo16kHzMono()
+        {
+            string tempWav = Path.Combine(Path.GetTempPath(), "Caiqelle_FileTransTest_" + Guid.NewGuid().ToString("N") + ".wav");
+            try
+            {
+                var wf = new NAudio.Wave.WaveFormat(44100, 16, 2);
+                using (var writer = new NAudio.Wave.WaveFileWriter(tempWav, wf))
+                {
+                    var samples = new float[44100 * 2]; // 1秒ステレオ 440Hz サイン波
+                    for (int f = 0; f < 44100; f++)
+                    {
+                        float val = 0.25f * MathF.Sin(2.0f * MathF.PI * 440.0f * f / 44100.0f);
+                        samples[f * 2] = val;
+                        samples[f * 2 + 1] = val;
+                    }
+                    writer.WriteSamples(samples, 0, samples.Length);
+                }
+
+                var chunks = AudioTranscriptionPreprocessor.PrepareFileForTranscription(tempWav);
+                Assert.Single(chunks);
+                Assert.InRange(chunks[0].Samples.Length, 15500, 16500);
+            }
+            finally
+            {
+                try { if (File.Exists(tempWav)) File.Delete(tempWav); } catch { }
+            }
+        }
+
+        [Fact]
+        public void JapaneseTextNormalizer_ConvertsKanjiNumbersAndPreservesIdioms()
+        {
+            // 位取り漢数字・〇列・助数詞付き漢数字がアラビア数字へ変換され、金額・人数等へ3桁カンマが付与されること
+            Assert.Equal("2026年12月7日に350円を2回払いました",
+                JapaneseTextNormalizer.NormalizeTranscript("二〇二六年十二月七日に三百五十円を二回払いました"));
+            Assert.Equal("合計は12,500円で25パーセント引きです",
+                JapaneseTextNormalizer.NormalizeTranscript("合計は一万二千五百円で二十五パーセント引きです"));
+            Assert.Equal("参加者は3,500人で予算は1,000,000円です",
+                JapaneseTextNormalizer.NormalizeTranscript("参加者は三千五百人で予算は百万円です"));
+            Assert.Equal("AIとCPUでリアルタイム文字起こし",
+                JapaneseTextNormalizer.NormalizeTranscript("エーアイとシーピーユーでリアル タイム文字起し"));
+            Assert.Equal("10分間ほど3人で話しました",
+                JapaneseTextNormalizer.NormalizeTranscript("十分間ほど三人で話しました"));
+            Assert.Equal("約300個あります",
+                JapaneseTextNormalizer.NormalizeTranscript("約三百個あります"));
+
+            // 一般熟語・慣用句は壊さず保護されること
+            Assert.Equal("一番大切なことを一緒に確認して十分です",
+                JapaneseTextNormalizer.NormalizeTranscript("一番大切なことを一緒に確認して十分です"));
+            Assert.Equal("一人で万全の準備をして百均へ行きました",
+                JapaneseTextNormalizer.NormalizeTranscript("一人で万全の準備をして百均へ行きました"));
+            Assert.Equal("二人で一度だけ数千の候補を見ました",
+                JapaneseTextNormalizer.NormalizeTranscript("二人で一度だけ数千の候補を見ました"));
+
+            // 終止表現には句点「。」、接続・途中切れには句点を付けないこと
+            Assert.Equal("今日は会議があります。", JapaneseTextNormalizer.EnsureTerminalPunctuation("今日は会議があります"));
+            Assert.Equal("資料を確認しましたが", JapaneseTextNormalizer.EnsureTerminalPunctuation("資料を確認しましたが"));
+            Assert.Equal("これで進めてください。", JapaneseTextNormalizer.NormalizeTranscript("これで進めてください", appendTerminalPunctuation: true));
+        }
+
+        [Fact]
+        public void AudioTranscriptSegment_MergesSameSpeakerContinuously()
+        {
+            // 終止表現で終わっている場合は句点「。」でつながること
+            var seg1 = new AudioTranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4), "今日はいい天気ですね", "話者 1");
+            var seg2 = new AudioTranscriptSegment(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(9), "午後から会議があります。", "話者 1");
+            var merged = seg1.AppendContinuation(seg2);
+
+            Assert.Equal(TimeSpan.FromSeconds(1), merged.Start);
+            Assert.Equal(TimeSpan.FromSeconds(9), merged.End);
+            Assert.Equal("話者 1", merged.Speaker);
+            Assert.Equal("今日はいい天気ですね。午後から会議があります。", merged.Text);
+
+            // 途中切れ（接続助詞）の場合は読点「、」でつながること
+            var segMid1 = new AudioTranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "資料を確認して", "話者 1");
+            var segMid2 = new AudioTranscriptSegment(TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(6), "すぐに共有します。", "話者 1");
+            Assert.Equal("資料を確認して、すぐに共有します。", segMid1.AppendContinuation(segMid2).Text);
+
+            // 末尾に既に句点がある場合は重複させずそのまま連結すること
+            var seg3 = new AudioTranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "了解しました。", "話者 1");
+            var seg4 = new AudioTranscriptSegment(TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(6), "進めます。", "話者 1");
+            Assert.Equal("了解しました。進めます。", seg3.AppendContinuation(seg4).Text);
+        }
+
+        [Fact]
+        public void Preprocessor_PadSilence_AddsSymmetricZeroPaddingAndPreservesSignal()
+        {
+            var src = new float[] { 0.25f, -0.5f, 0.75f };
+            float[] padded = AudioTranscriptionPreprocessor.PadSilence(src, padSeconds: 0.20);
+
+            int padSamples = (int)Math.Round(0.20 * AudioTranscriptionPreprocessor.WhisperSampleRate);
+            Assert.Equal(src.Length + padSamples * 2, padded.Length);
+            Assert.Equal(0.0f, padded[0]);
+            Assert.Equal(0.0f, padded[padSamples - 1]);
+            Assert.Equal(0.25f, padded[padSamples]);
+            Assert.Equal(-0.5f, padded[padSamples + 1]);
+            Assert.Equal(0.75f, padded[padSamples + 2]);
+            Assert.Equal(0.0f, padded[^1]);
+        }
+
+        [Fact]
+        public void JapaneseTextNormalizer_CustomDictionary_AppliesReplacementsAndExtractsHotwords()
+        {
+            const string dict = "# コメント行\nCaiqelle\nカイケル=>Caiqelle\nリワインド機能=>音声リワインド\n";
+            try
+            {
+                JapaneseTextNormalizer.SetCustomReplacements(dict);
+                string corrected = JapaneseTextNormalizer.ApplyWordCorrections("カイケルのリワインド機能を使います");
+                Assert.Equal("Caiqelleの音声リワインドを使います", corrected);
+
+                var hotwords = JapaneseTextNormalizer.ExtractHotwords(dict);
+                Assert.Equal(2, hotwords.Count);
+                Assert.Contains("Caiqelle", hotwords);
+                Assert.Contains("音声リワインド", hotwords);
+            }
+            finally
+            {
+                JapaneseTextNormalizer.SetCustomReplacements(string.Empty);
+            }
+        }
+
+        [Fact]
+        public void AudioRewindViewModel_EvaluateRewindLifecycle_HandlesWarningAndRotation()
+        {
+            // 書き出し OFF・20分(1200秒)設定: 18分経過では通知もリセットもなし
+            var (warn1, rot1) = ViewModels.AudioRewindViewModel.EvaluateRewindLifecycle(
+                elapsedSeconds: 1080, rewindDurationSeconds: 1200, isAutoExportEnabled: false, alreadyWarned: false);
+            Assert.False(warn1);
+            Assert.False(rot1);
+
+            // 書き出し OFF・残り1分以内(1140秒経過)で1回だけ警告
+            var (warn2, rot2) = ViewModels.AudioRewindViewModel.EvaluateRewindLifecycle(
+                elapsedSeconds: 1140, rewindDurationSeconds: 1200, isAutoExportEnabled: false, alreadyWarned: false);
+            Assert.True(warn2);
+            Assert.False(rot2);
+
+            // 既に警告済みなら再通知しない
+            var (warn3, rot3) = ViewModels.AudioRewindViewModel.EvaluateRewindLifecycle(
+                elapsedSeconds: 1160, rewindDurationSeconds: 1200, isAutoExportEnabled: false, alreadyWarned: true);
+            Assert.False(warn3);
+            Assert.False(rot3);
+
+            // 書き出し ON・残り1分以内では警告せず、20分到達時にローテーション
+            var (warn4, rot4) = ViewModels.AudioRewindViewModel.EvaluateRewindLifecycle(
+                elapsedSeconds: 1150, rewindDurationSeconds: 1200, isAutoExportEnabled: true, alreadyWarned: false);
+            Assert.False(warn4);
+            Assert.False(rot4);
+
+            var (warn5, rot5) = ViewModels.AudioRewindViewModel.EvaluateRewindLifecycle(
+                elapsedSeconds: 1200, rewindDurationSeconds: 1200, isAutoExportEnabled: true, alreadyWarned: false);
+            Assert.False(warn5);
+            Assert.True(rot5);
+        }
+
+        [Fact]
+        public void AudioRewindViewModel_MatchesTranscriptSearch_MatchesTextAndSpeaker()
+        {
+            var seg = new AudioTranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4), "本日の議題はスケジュール確認です。", "田中");
+            Assert.True(ViewModels.AudioRewindViewModel.MatchesTranscriptSearch(seg, string.Empty));
+            Assert.True(ViewModels.AudioRewindViewModel.MatchesTranscriptSearch(seg, "スケジュール"));
+            Assert.True(ViewModels.AudioRewindViewModel.MatchesTranscriptSearch(seg, "田中"));
+            Assert.False(ViewModels.AudioRewindViewModel.MatchesTranscriptSearch(seg, "予算"));
         }
 
         private static byte[] CreateConstantPcm16(int byteLength, short value)

@@ -123,6 +123,13 @@ namespace Caiqelle.Services
         public Audio.AudioExportFormat AudioRewindExportFormat { get; set; } = Audio.AudioExportFormat.Mp3;
         public Audio.AudioQualityPreset AudioRewindQuality { get; set; } = Audio.AudioQualityPreset.Medium;
         public AudioTranscriptionLanguage AudioTranscriptionLanguage { get; set; } = AudioTranscriptionLanguage.Japanese;
+        public bool IsLiveTranscriptionEnabled { get; set; } = true;
+        public bool IsBackgroundTranscriptionEnabled { get; set; } = false;
+        public bool IsAutoExportTranscriptEnabled { get; set; } = false;
+        public string AutoExportTranscriptFolderPath { get; set; } = string.Empty;
+        public string CustomTranscriptionDictionary { get; set; } = string.Empty;
+        public bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
+        public bool IsSavePairedTranscriptFileEnabled { get; set; } = true;
     }
 
     public class ShortcutBinding
@@ -497,6 +504,57 @@ namespace Caiqelle.Services
                 ? value
                 : AudioTranscriptionLanguage.Japanese;
         }
+
+        public bool IsLiveTranscriptionEnabled
+        {
+            get => _data.IsLiveTranscriptionEnabled;
+            set => _data.IsLiveTranscriptionEnabled = value;
+        }
+
+        public bool IsBackgroundTranscriptionEnabled
+        {
+            get => _data.IsBackgroundTranscriptionEnabled;
+            set => _data.IsBackgroundTranscriptionEnabled = value;
+        }
+
+        public bool IsAutoExportTranscriptEnabled
+        {
+            get => _data.IsAutoExportTranscriptEnabled;
+            set => _data.IsAutoExportTranscriptEnabled = value;
+        }
+
+        public string AutoExportTranscriptFolderPath
+        {
+            get => _data.AutoExportTranscriptFolderPath ?? string.Empty;
+            set => _data.AutoExportTranscriptFolderPath = value ?? string.Empty;
+        }
+
+        public string CustomTranscriptionDictionary
+        {
+            get => _data.CustomTranscriptionDictionary ?? string.Empty;
+            set => _data.CustomTranscriptionDictionary = value ?? string.Empty;
+        }
+
+        public bool IsAutoTranscribeAfterSaveEnabled
+        {
+            get => _data.IsAutoTranscribeAfterSaveEnabled;
+            set => _data.IsAutoTranscribeAfterSaveEnabled = value;
+        }
+
+        public bool IsSavePairedTranscriptFileEnabled
+        {
+            get => _data.IsSavePairedTranscriptFileEnabled;
+            set => _data.IsSavePairedTranscriptFileEnabled = value;
+        }
+
+        public event Action? BackgroundTranscriptionSettingChanged;
+        public void NotifyBackgroundTranscriptionSettingChanged() => BackgroundTranscriptionSettingChanged?.Invoke();
+
+        public event Action? CustomTranscriptionDictionaryChanged;
+        public void NotifyCustomTranscriptionDictionaryChanged() => CustomTranscriptionDictionaryChanged?.Invoke();
+
+        public event Action? AudioRewindSourceChanged;
+        public void NotifyAudioRewindSourceChanged() => AudioRewindSourceChanged?.Invoke();
 
         [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
         public SettingsManager() : this(null)

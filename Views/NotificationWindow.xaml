@@ -20,7 +20,7 @@
                 Translation="0,0,16"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
                 Opacity="0" Padding="18,12">
-            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="320">
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
@@ -29,8 +29,8 @@
                 <Border x:Name="IconContainer" Grid.Column="0" Width="28" Height="28" CornerRadius="6" Background="{StaticResource FuncGreenBgBrush}" VerticalAlignment="Center" Margin="0,0,10,0">
                     <FontIcon x:Name="IconElement" FontFamily="Segoe Fluent Icons" Glyph="&#xE73E;" FontSize="16" Foreground="{StaticResource FuncGreenBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
-                <!-- 対象名（長い場合は...で短縮） -->
-                <TextBlock x:Name="MessageText" Grid.Column="1" Text="Notification" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                <!-- 対象名（長文でも2行折り返しで見切れないように表示） -->
+                <TextBlock x:Name="MessageText" Grid.Column="1" Text="Notification" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                 <!-- アクション（「に保存しました」等、必ず右側に固定表示） -->
                 <TextBlock x:Name="SuffixText" Grid.Column="2" Text="" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
             </Grid>

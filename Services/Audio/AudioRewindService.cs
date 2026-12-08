@@ -227,6 +227,9 @@ namespace Caiqelle.Services.Audio
         public int ReadFromAbsolutePosition(long absBytePos, byte[] dest, int offset, int count)
             => _ringBuffer.ReadFromAbsolutePosition(absBytePos, dest, offset, count);
 
+        public float GetAverageMicRatioForAbsoluteRange(long startAbsByte, long endAbsByte)
+            => _ringBuffer.GetAverageMicRatioForAbsoluteRange(startAbsByte, endAbsByte);
+
         private void AllocateMixBuffersUnsafe(AudioQualitySpec spec)
         {
             int framesPerTick = Math.Max(64, spec.SampleRate * MixIntervalMs / 1000);
@@ -276,23 +279,36 @@ namespace Caiqelle.Services.Audio
                         if (useSys && !sysHasAudio) Array.Clear(_sysReadBuf, 0, samplesPerTick);
                         if (useMic && !micHasAudio) Array.Clear(_micReadBuf, 0, samplesPerTick);
 
+                        float micRatio = 0.0f;
                         if (useSys && useMic)
                         {
+                            double sysSumSq = 0.0;
+                            double micSumSq = 0.0;
                             for (int i = 0; i < samplesPerTick; i++)
                             {
-                                _mixBuf[i] = _sysReadBuf[i] * 0.84f + _micReadBuf[i] * 0.90f;
+                                float s = _sysReadBuf[i];
+                                float m = _micReadBuf[i];
+                                sysSumSq += s * s;
+                                micSumSq += m * m;
+                                _mixBuf[i] = s * 0.84f + m * 0.90f;
                             }
+                            double sysRms = Math.Sqrt(sysSumSq / samplesPerTick);
+                            double micRms = Math.Sqrt(micSumSq / samplesPerTick);
+                            double sumRms = sysRms + micRms;
+                            micRatio = sumRms > 1e-5 ? (float)(micRms / sumRms) : 0.0f;
                         }
                         else if (useSys)
                         {
                             Array.Copy(_sysReadBuf, _mixBuf, samplesPerTick);
+                            micRatio = 0.0f;
                         }
                         else
                         {
                             Array.Copy(_micReadBuf, _mixBuf, samplesPerTick);
+                            micRatio = 1.0f;
                         }
 
-                        _ringBuffer.WriteStereoFloatSoftClipped(_mixBuf.AsSpan(0, samplesPerTick), _scratchPcm);
+                        _ringBuffer.WriteStereoFloatSoftClipped(_mixBuf.AsSpan(0, samplesPerTick), _scratchPcm, micRatio);
                     }
                 }
                 catch (Exception ex)

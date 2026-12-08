@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
@@ -21,7 +22,7 @@ namespace Caiqelle.ViewModels
         private readonly AudioRewindService _audioRewindService;
         private readonly AudioExportService _audioExportService;
         private readonly IAudioTranscriptionService _transcriptionService;
-        private readonly WhisperModelManager _modelManager;
+        private readonly SherpaModelManager _modelManager;
         private readonly SettingsManager _settingsManager;
         private readonly NotificationService _notificationService;
 
@@ -30,9 +31,14 @@ namespace Caiqelle.ViewModels
         private WaveOut? _waveOut;
         private LiveRingWaveProvider? _liveProvider;
         private SnapshotWaveProvider? _snapshotProvider;
-        private CancellationTokenSource? _transcriptionCts;
+        private CancellationTokenSource? _modelDownloadCts;
+        private CancellationTokenSource? _fileTranscriptionCts;
+        private CancellationTokenSource? _liveTranscriptionCts;
         private AudioTranscriptionResult? _lastTranscriptionResult;
-        private double _transcriptOffsetSec = 0.0;
+        private readonly List<AudioTranscriptSegment> _rawTranscriptSegments = new();
+        private bool _isFileTranscriptSource;
+        private DateTimeOffset _liveSessionStartUtc;
+        private long _liveTranscribedAbsPos = -1;
         private bool _isPlaying;
         private bool _isUpdatingFromModel;
         private bool _disposed;
@@ -50,6 +56,7 @@ namespace Caiqelle.ViewModels
         private double _editorEndSec = 0.0;
 
         public event Action<float[], TimeSpan, double, double, double, bool, bool, bool>? WaveformStateUpdated;
+        public event Action<bool>? TranscriptWindowVisibilityRequested;
 
         [ObservableProperty] public partial int SelectedSourceIndex { get; set; }
         [ObservableProperty] public partial int SelectedExportFormatIndex { get; set; }
@@ -86,25 +93,139 @@ namespace Caiqelle.ViewModels
         [ObservableProperty] public partial bool HasBufferedAudio { get; set; }
         [ObservableProperty] public partial bool IsExporting { get; set; }
 
-        // 文字起こしオーバーレイ UI 状態
-        [ObservableProperty] public partial bool IsTranscriptionPanelOpen { get; set; }
-        [ObservableProperty] public partial bool IsTranscriptionBusy { get; set; }
-        [ObservableProperty] public partial string TranscriptionStatusText { get; set; } = string.Empty;
-        [ObservableProperty] public partial double TranscriptionProgress { get; set; }
+        // プレビューウィンドウ上部のモデルダウンロード進捗状態
+        [ObservableProperty] public partial bool IsModelDownloading { get; set; }
+        [ObservableProperty] public partial double ModelDownloadProgress { get; set; }
+        [ObservableProperty] public partial string ModelDownloadStatusText { get; set; } = string.Empty;
+
+        // リアルタイム文字起こし ON / 停止 状態
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(LiveToggleButtonText))]
+        [NotifyPropertyChangedFor(nameof(LiveToggleButtonGlyph))]
+        [NotifyPropertyChangedFor(nameof(CanToggleLiveTranscription))]
+        [NotifyPropertyChangedFor(nameof(LiveToggleButtonToolTip))]
+        public partial bool IsLiveTranscriptionRunning { get; set; }
+
+        public const int MinRewindTranscriptionSeconds = 300; // 音声リワインドの文字起こしは 5 分以上設定時のみ有効
+        private const int RecorderArchiveSegmentThreshold = 400;
+        private const long RecorderMemoryLimitBytes = 1200L * 1024L * 1024L; // 1.2 GB
+
+        public string LiveToggleButtonText => IsLiveTranscriptionRunning ? "文字起こしを停止" : "文字起こしをON";
+        public string LiveToggleButtonGlyph => IsLiveTranscriptionRunning ? "\uE71A" : "\uE8D2";
+        public bool CanToggleLiveTranscription =>
+            IsLiveTranscriptionRunning
+            || IsRecorderMode
+            || _settingsManager.AudioRewindDurationSeconds >= MinRewindTranscriptionSeconds;
+        public string LiveToggleButtonToolTip => CanToggleLiveTranscription
+            ? (IsLiveTranscriptionRunning ? "リアルタイム文字起こしを停止" : "リアルタイム文字起こしを開始")
+            : "音声リワインドの文字起こしは5分以上の設定時のみ利用できます";
+
+        // 右横の独立テキスト表示ウィンドウ状態（LIVE・ファイル文字起こし共通）
+        [ObservableProperty] public partial bool IsTranscriptWindowOpen { get; set; }
+        [ObservableProperty] public partial string TranscriptModeBadgeText { get; set; } = "LIVE";
+        [ObservableProperty] public partial string TranscriptStatusText { get; set; } = "文字起こし待機中";
+        [ObservableProperty] public partial bool IsFileTranscriptionBusy { get; set; }
+        [ObservableProperty] public partial double FileTranscriptionProgress { get; set; }
         [ObservableProperty] public partial bool IncludeTimestamps { get; set; } = true;
-        [ObservableProperty] public partial string TranscriptDisplayText { get; set; } = string.Empty;
         [ObservableProperty] public partial bool HasTranscriptResult { get; set; }
 
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasLiveDraft))]
+        public partial string LiveDraftText { get; set; } = string.Empty;
+
+        public bool HasLiveDraft => !string.IsNullOrWhiteSpace(LiveDraftText);
+
+        [ObservableProperty] public partial bool IsTranscriptSearchVisible { get; set; }
+        [ObservableProperty] public partial string TranscriptSearchQuery { get; set; } = string.Empty;
+
         public ObservableCollection<AudioTranscriptSegment> TranscriptSegments { get; } = new();
+        public ObservableCollection<AudioTranscriptSegment> FilteredTranscriptSegments { get; } = new();
+
+        partial void OnTranscriptSearchQueryChanged(string value)
+        {
+            RefreshFilteredTranscriptSegments();
+        }
+
+        [RelayCommand]
+        private void ToggleTranscriptSearch()
+        {
+            IsTranscriptSearchVisible = !IsTranscriptSearchVisible;
+            if (!IsTranscriptSearchVisible)
+            {
+                TranscriptSearchQuery = string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// 指定話者名に一致する全セグメントを一括リネームする
+        /// </summary>
+        public int RenameSpeaker(string oldSpeaker, string newSpeaker)
+        {
+            string oldName = (oldSpeaker ?? string.Empty).Trim();
+            string newName = (newSpeaker ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(oldName) || string.IsNullOrEmpty(newName) || string.Equals(oldName, newName, StringComparison.Ordinal))
+            {
+                return 0;
+            }
+
+            int updated = 0;
+            for (int i = 0; i < TranscriptSegments.Count; i++)
+            {
+                if (string.Equals(TranscriptSegments[i].Speaker, oldName, StringComparison.Ordinal))
+                {
+                    TranscriptSegments[i] = TranscriptSegments[i] with { Speaker = newName };
+                    updated++;
+                }
+            }
+
+            for (int i = 0; i < _rawTranscriptSegments.Count; i++)
+            {
+                if (string.Equals(_rawTranscriptSegments[i].Speaker, oldName, StringComparison.Ordinal))
+                {
+                    _rawTranscriptSegments[i] = _rawTranscriptSegments[i] with { Speaker = newName };
+                }
+            }
+
+            if (updated > 0)
+            {
+                RefreshFilteredTranscriptSegments();
+                TryAutoExportTranscriptInBackground();
+            }
+
+            return updated;
+        }
+
+        public static bool MatchesTranscriptSearch(AudioTranscriptSegment seg, string? query)
+        {
+            if (seg == null) return false;
+            if (string.IsNullOrWhiteSpace(query)) return true;
+            string q = query.Trim();
+            return (seg.Text?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (seg.Speaker?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
+        }
+
+        private void RefreshFilteredTranscriptSegments()
+        {
+            FilteredTranscriptSegments.Clear();
+            string q = TranscriptSearchQuery;
+            for (int i = 0; i < TranscriptSegments.Count; i++)
+            {
+                var seg = TranscriptSegments[i];
+                if (MatchesTranscriptSearch(seg, q))
+                {
+                    FilteredTranscriptSegments.Add(seg);
+                }
+            }
+        }
 
         public bool IsTranscriptionAvailable => _transcriptionService.IsAvailable;
-        public bool IsWhisperModelDownloaded => _modelManager.IsModelDownloaded;
+        public bool IsTranscriptionModelDownloaded => _modelManager.IsModelDownloaded;
 
         public AudioRewindViewModel(
             AudioRewindService audioRewindService,
             AudioExportService audioExportService,
             IAudioTranscriptionService transcriptionService,
-            WhisperModelManager modelManager,
+            SherpaModelManager modelManager,
             SettingsManager settingsManager,
             NotificationService notificationService)
         {
@@ -121,7 +242,163 @@ namespace Caiqelle.ViewModels
             _isUpdatingFromModel = false;
 
             _audioRewindService.StateChanged += OnServiceStateChanged;
+            _settingsManager.BackgroundTranscriptionSettingChanged += OnBackgroundTranscriptionSettingChanged;
+            _settingsManager.CustomTranscriptionDictionaryChanged += OnCustomTranscriptionDictionaryChanged;
+            _settingsManager.AudioRewindSourceChanged += OnAudioRewindSourceChanged;
             RefreshStatusText();
+
+            // バックグラウンド文字起こしが ON かつモデル配置済みなら起動時に自動開始
+            if (_settingsManager.IsBackgroundTranscriptionEnabled && _audioRewindService.IsRunning && _modelManager.IsModelDownloaded)
+            {
+                StartLiveTranscriptionLoop();
+            }
+        }
+
+        private string? _autoExportFilePath;
+        private readonly object _autoExportLock = new();
+        private readonly object _backgroundSegmentsLock = new();
+        private readonly List<AudioTranscriptSegment> _pendingBackgroundSegments = new();
+        private volatile bool _isUiActive;
+        private DateTimeOffset _liveCycleStartUtc = DateTimeOffset.UtcNow;
+        private bool _resetWarningNotified;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsRewindMode))]
+        [NotifyPropertyChangedFor(nameof(RecorderActionButtonText))]
+        [NotifyPropertyChangedFor(nameof(RecorderActionButtonGlyph))]
+        [NotifyPropertyChangedFor(nameof(CanToggleLiveTranscription))]
+        [NotifyPropertyChangedFor(nameof(LiveToggleButtonToolTip))]
+        public partial bool IsRecorderMode { get; set; }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(RecorderActionButtonText))]
+        [NotifyPropertyChangedFor(nameof(RecorderActionButtonGlyph))]
+        [NotifyPropertyChangedFor(nameof(RecorderPauseButtonText))]
+        [NotifyPropertyChangedFor(nameof(RecorderPauseButtonGlyph))]
+        public partial bool IsRecorderRecording { get; set; }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(RecorderPauseButtonText))]
+        [NotifyPropertyChangedFor(nameof(RecorderPauseButtonGlyph))]
+        public partial bool IsRecorderPaused { get; set; }
+
+        [ObservableProperty]
+        public partial string RecorderTimerText { get; set; } = "00:00";
+
+        private DateTimeOffset _recorderStartedUtc;
+        private TimeSpan _recorderAccumulatedElapsed = TimeSpan.Zero;
+
+        public bool IsRewindMode => !IsRecorderMode;
+        public string RecorderActionButtonText => IsRecorderRecording ? "停止して保存" : "録音開始";
+        public string RecorderActionButtonGlyph => IsRecorderRecording ? "\uE71A" : "\uE7C8";
+        public string RecorderPauseButtonText => IsRecorderPaused ? "再開" : "一時停止";
+        public string RecorderPauseButtonGlyph => IsRecorderPaused ? "\uE768" : "\uE769";
+
+        public void SetRecorderMode(bool enableRecorder)
+        {
+            if (IsRecorderMode == enableRecorder) return;
+
+            if (IsRecorderRecording)
+            {
+                IsRecorderRecording = false;
+                IsRecorderPaused = false;
+                _audioRewindService.Stop();
+            }
+
+            IsRecorderMode = enableRecorder;
+            if (IsRecorderMode)
+            {
+                // 通常レコーダーモード: 巻き戻し用バックグラウンド録音を止め、録音開始ボタン待機状態にする
+                if (IsEditorMode) ToggleEditorMode();
+                _audioRewindService.Stop();
+                _recorderAccumulatedElapsed = TimeSpan.Zero;
+                RecorderTimerText = "00:00";
+                StatusTitle = "通常レコーダー待機中（巻き戻しなし）";
+                StatusDetail = "「録音開始」を押すと先頭から録音を開始します";
+            }
+            else
+            {
+                // 音声リワインドモードへ復帰
+                if (_settingsManager.IsAudioRewindEnabled && !_audioRewindService.IsRunning)
+                {
+                    _audioRewindService.Start(clearBuffer: false);
+                }
+                RefreshStatusText();
+            }
+        }
+
+        [RelayCommand]
+        private void ToggleRecorderPause()
+        {
+            if (!IsRecorderMode || !IsRecorderRecording) return;
+
+            if (!IsRecorderPaused)
+            {
+                _recorderAccumulatedElapsed += DateTimeOffset.UtcNow - _recorderStartedUtc;
+                IsRecorderPaused = true;
+                _audioRewindService.Pause();
+                StatusTitle = "レコーダー一時停止中";
+                StatusDetail = "「再開」で続きから録音、「停止して保存」で書き出します";
+            }
+            else
+            {
+                _recorderStartedUtc = DateTimeOffset.UtcNow;
+                IsRecorderPaused = false;
+                _audioRewindService.Resume();
+                StatusTitle = "レコーダー録音中";
+                StatusDetail = "停止すると録音データをそのまま保存できます";
+            }
+        }
+
+        public async Task ToggleRecorderRecordingAsync(IntPtr ownerHwnd)
+        {
+            if (!IsRecorderMode) return;
+
+            if (!IsRecorderRecording)
+            {
+                // バッファをクリアして先頭から通常録音を開始
+                _audioRewindService.Start(clearBuffer: true);
+                _recorderAccumulatedElapsed = TimeSpan.Zero;
+                _recorderStartedUtc = DateTimeOffset.UtcNow;
+                IsRecorderPaused = false;
+                IsRecorderRecording = true;
+                RecorderTimerText = "00:00";
+                StatusTitle = "レコーダー録音中";
+                StatusDetail = "停止すると録音データをそのまま保存できます";
+            }
+            else
+            {
+                IsRecorderRecording = false;
+                IsRecorderPaused = false;
+                if (_audioRewindService.IsRunning)
+                {
+                    _audioRewindService.Pause();
+                }
+
+                // 録音開始から停止までの全区間をそのまま保存ダイアログへ渡す
+                await SaveAudioAsync(ownerHwnd);
+                _audioRewindService.Stop();
+                _recorderAccumulatedElapsed = TimeSpan.Zero;
+                RecorderTimerText = "00:00";
+                StatusTitle = "通常レコーダー待機中（巻き戻しなし）";
+                StatusDetail = "「録音開始」を押すと新しい録音を開始します";
+            }
+        }
+
+        private void OnBackgroundTranscriptionSettingChanged()
+        {
+            if (_disposed) return;
+            if (_settingsManager.IsBackgroundTranscriptionEnabled)
+            {
+                if (!IsLiveTranscriptionRunning && _modelManager.IsModelDownloaded)
+                {
+                    StartLiveTranscriptionLoop();
+                }
+            }
+            else if (!IsTranscriptWindowOpen && IsLiveTranscriptionRunning)
+            {
+                StopLiveTranscription();
+            }
         }
 
         public void StartUiPolling(DispatcherQueue dispatcherQueue)
@@ -133,10 +410,22 @@ namespace Caiqelle.ViewModels
                 _audioRewindService.Start(clearBuffer: false);
             }
 
+            _isUiActive = true;
+            SyncSourceFromSettings();
+            OnPropertyChanged(nameof(CanToggleLiveTranscription));
+            OnPropertyChanged(nameof(LiveToggleButtonToolTip));
+            FlushPendingBackgroundSegmentsToUi();
+
+            if (_settingsManager.IsBackgroundTranscriptionEnabled && !IsLiveTranscriptionRunning && _modelManager.IsModelDownloaded)
+            {
+                StartLiveTranscriptionLoop();
+            }
+
             if (_refreshTimer != null) return;
 
             _refreshTimer = dispatcherQueue.CreateTimer();
-            _refreshTimer.Interval = TimeSpan.FromMilliseconds(50);
+            // 100ms（10Hz）ポーリングへ最適化し、WaveformCanvas 側の補間描画と合わせて CPU 使用率を削減
+            _refreshTimer.Interval = TimeSpan.FromMilliseconds(100);
             _refreshTimer.Tick += (_, _) => OnRefreshTick();
             _refreshTimer.Start();
 
@@ -145,12 +434,46 @@ namespace Caiqelle.ViewModels
 
         public void StopUiPolling()
         {
+            _isUiActive = false;
+            if (!_settingsManager.IsBackgroundTranscriptionEnabled)
+            {
+                StopLiveTranscription();
+            }
             if (_refreshTimer != null)
             {
                 _refreshTimer.Stop();
                 _refreshTimer = null;
             }
             StopPlayback();
+        }
+
+        private void OnAudioRewindSourceChanged()
+        {
+            if (_disposed) return;
+            if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+            {
+                _dispatcherQueue.TryEnqueue(SyncSourceFromSettings);
+            }
+            else
+            {
+                SyncSourceFromSettings();
+            }
+        }
+
+        private void SyncSourceFromSettings()
+        {
+            int idx = (int)_settingsManager.AudioRewindSource;
+            if (SelectedSourceIndex == idx) return;
+            _isUpdatingFromModel = true;
+            try
+            {
+                SelectedSourceIndex = idx;
+                RefreshStatusText();
+            }
+            finally
+            {
+                _isUpdatingFromModel = false;
+            }
         }
 
         partial void OnSelectedSourceIndexChanged(int value)
@@ -160,6 +483,7 @@ namespace Caiqelle.ViewModels
             _settingsManager.AudioRewindSource = source;
             _settingsManager.SaveSettings();
             _audioRewindService.SetSource(source);
+            _settingsManager.NotifyAudioRewindSourceChanged();
             RefreshStatusText();
         }
 
@@ -483,11 +807,13 @@ namespace Caiqelle.ViewModels
             if (file == null) return;
 
             IsExporting = true;
+            string? savedAudioPath = null;
             try
             {
                 var result = await _audioExportService.ExportAsync(clip, file.Path, format);
                 if (result.Success)
                 {
+                    savedAudioPath = file.Path;
                     _notificationService.ShowNotification("音声を保存しました", "\uE74E");
                 }
                 else
@@ -499,71 +825,183 @@ namespace Caiqelle.ViewModels
             {
                 IsExporting = false;
             }
-        }
 
-        partial void OnIncludeTimestampsChanged(bool value)
-        {
-            RefreshTranscriptDisplayText();
-        }
-
-        public async Task StartTranscriptionAsync()
-        {
-            if (!_transcriptionService.IsAvailable) return;
-
-            var clip = ExtractClipForExport();
-            if (clip.PcmBytes.Length == 0)
+            if (!string.IsNullOrWhiteSpace(savedAudioPath)
+                && _settingsManager.IsAutoTranscribeAfterSaveEnabled
+                && _modelManager.IsModelDownloaded)
             {
-                _notificationService.ShowNotification("文字起こしできる録音データがまだありません", "\uE7BA");
-                return;
+                _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: _settingsManager.IsSavePairedTranscriptFileEnabled);
             }
+        }
 
-            CancelTranscription();
-            _transcriptionCts = new CancellationTokenSource();
-            var ct = _transcriptionCts.Token;
+        /// <summary>
+        /// モデル未ダウンロード時に、プレビューウィンドウ上部の進捗バーへ表示しながらダウンロードを実行する。
+        /// </summary>
+        public async Task<bool> EnsureModelDownloadedAsync()
+        {
+            if (_modelManager.IsModelDownloaded) return true;
+            if (IsModelDownloading) return false;
 
-            _transcriptOffsetSec = IsEditorMode ? _editorStartSec : 0.0;
-            _lastTranscriptionResult = null;
-            TranscriptSegments.Clear();
-            TranscriptDisplayText = string.Empty;
-            HasTranscriptResult = false;
-            TranscriptionProgress = 0.0;
-            IsTranscriptionPanelOpen = true;
-            IsTranscriptionBusy = true;
+            CancelModelDownload();
+            _modelDownloadCts = new CancellationTokenSource();
+            var ct = _modelDownloadCts.Token;
+
+            IsModelDownloading = true;
+            ModelDownloadProgress = 0.0;
+            ModelDownloadStatusText = "ReazonSpeech 日本語モデル + 話者識別をダウンロード中... (0%)";
 
             try
             {
-                if (!_modelManager.IsModelDownloaded)
+                var dlProgress = new Progress<double>(p =>
                 {
-                    TranscriptionStatusText = "高精度モデルをダウンロード中... (0%)";
-                    var dlProgress = new Progress<double>(p =>
-                    {
-                        double pct = Math.Clamp(p * 100.0, 0.0, 100.0);
-                        TranscriptionProgress = pct;
-                        TranscriptionStatusText = $"高精度モデルをダウンロード中... ({pct:0}%)";
-                    });
-                    await _modelManager.DownloadModelAsync(dlProgress, ct);
-                }
+                    double pct = Math.Clamp(p * 100.0, 0.0, 100.0);
+                    ModelDownloadProgress = pct;
+                    ModelDownloadStatusText = $"ReazonSpeech 日本語モデル + 話者識別をダウンロード中... ({pct:0}%)";
+                });
 
-                TranscriptionProgress = 0.0;
-                TranscriptionStatusText = "ローカル音声を解析・文字起こし中...";
+                await _modelManager.DownloadModelAsync(dlProgress, ct);
+                ModelDownloadProgress = 100.0;
+                ModelDownloadStatusText = "モデルのダウンロードが完了しました";
+                _notificationService.ShowNotification("文字起こしモデルの準備が完了しました", "\uE73E");
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                ModelDownloadStatusText = "ダウンロードをキャンセルしました";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Model download failed: {ex.Message}");
+                _notificationService.ShowNotification($"モデルダウンロードに失敗しました: {ex.Message}", "\uE7BA");
+                return false;
+            }
+            finally
+            {
+                IsModelDownloading = false;
+            }
+        }
 
+        [RelayCommand]
+        private void CancelModelDownload()
+        {
+            try
+            {
+                _modelDownloadCts?.Cancel();
+                _modelDownloadCts?.Dispose();
+            }
+            catch { }
+            _modelDownloadCts = null;
+        }
+
+        /// <summary>
+        /// 「文字起こしをON / 停止」ボタン押下時のトグル処理。
+        /// ON で右横のテキスト表示ウィンドウを開いてリアルタイム文字起こしを開始し、停止ボタンへ切り替える。
+        /// </summary>
+        public async Task ToggleLiveTranscriptionAsync()
+        {
+            if (!_transcriptionService.IsAvailable) return;
+
+            if (IsLiveTranscriptionRunning)
+            {
+                StopLiveTranscription();
+                return;
+            }
+
+            if (IsModelDownloading) return;
+
+            // 音声リワインドモード時は巻き戻し時間 5 分以上設定時のみ文字起こしを有効化（通常レコーダー時は常に有効）
+            if (!IsRecorderMode && _settingsManager.AudioRewindDurationSeconds < MinRewindTranscriptionSeconds)
+            {
+                _notificationService.ShowNotification("音声リワインドの文字起こしは5分以上の設定時のみ利用できます", "\uE7BA", 5000);
+                return;
+            }
+
+            if (!_modelManager.IsModelDownloaded)
+            {
+                bool ok = await EnsureModelDownloadedAsync();
+                if (!ok) return;
+            }
+
+            CancelFileTranscription();
+            _isFileTranscriptSource = false;
+            _lastTranscriptionResult = null;
+            TranscriptModeBadgeText = "LIVE";
+            TranscriptWindowVisibilityRequested?.Invoke(true);
+            StartLiveTranscriptionLoop();
+        }
+
+        /// <summary>
+        /// 音声ファイル（WAV / M4A / MP3）を選択して文字起こしを実行し、右横のテキスト表示ウィンドウへ結果を表示する。
+        /// </summary>
+        public async Task PickAndTranscribeAudioFileAsync(IntPtr ownerHwnd)
+        {
+            if (!_transcriptionService.IsAvailable || IsModelDownloading) return;
+
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.MusicLibrary,
+                ViewMode = PickerViewMode.List
+            };
+            picker.FileTypeFilter.Add(".wav");
+            picker.FileTypeFilter.Add(".m4a");
+            picker.FileTypeFilter.Add(".mp3");
+            InitializeWithWindow.Initialize(picker, ownerHwnd);
+
+            var file = await picker.PickSingleFileAsync();
+            if (file == null || string.IsNullOrWhiteSpace(file.Path)) return;
+
+            await TranscribeAudioFilePathAsync(file.Path);
+        }
+
+        public async Task TranscribeAudioFilePathAsync(string filePath, bool savePairedTxt = false)
+        {
+            if (!_transcriptionService.IsAvailable || string.IsNullOrWhiteSpace(filePath)) return;
+
+            if (!_modelManager.IsModelDownloaded)
+            {
+                bool ok = await EnsureModelDownloadedAsync();
+                if (!ok) return;
+            }
+
+            StopLiveTranscription();
+            CancelFileTranscription();
+            _fileTranscriptionCts = new CancellationTokenSource();
+            var ct = _fileTranscriptionCts.Token;
+
+            _isFileTranscriptSource = true;
+            _lastTranscriptionResult = null;
+            _rawTranscriptSegments.Clear();
+            TranscriptSegments.Clear();
+            FilteredTranscriptSegments.Clear();
+            LiveDraftText = string.Empty;
+            HasTranscriptResult = false;
+            TranscriptModeBadgeText = "ファイル";
+            FileTranscriptionProgress = 0.0;
+            IsFileTranscriptionBusy = true;
+            TranscriptWindowVisibilityRequested?.Invoke(true);
+
+            string fileName = Path.GetFileName(filePath);
+            TranscriptStatusText = $"ファイルを読み込み中... ({fileName})";
+
+            try
+            {
                 var transProgress = new Progress<double>(p =>
                 {
                     double pct = Math.Clamp(p * 100.0, 0.0, 100.0);
-                    TranscriptionProgress = pct;
-                    TranscriptionStatusText = $"文字起こし中... ({pct:0}%)";
+                    FileTranscriptionProgress = pct;
+                    TranscriptStatusText = $"文字起こし中... ({pct:0}% / {fileName})";
                 });
 
-                var result = await _transcriptionService.TranscribeAsync(
-                    clip,
+                var result = await _transcriptionService.TranscribeAudioFileAsync(
+                    filePath,
                     _settingsManager.AudioTranscriptionLanguage,
                     onSegment: seg =>
                     {
                         void AppendOnUi()
                         {
-                            TranscriptSegments.Add(seg);
+                            AppendOrMergeSegment(seg);
                             HasTranscriptResult = true;
-                            RefreshTranscriptDisplayText();
                         }
                         if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
                         {
@@ -579,45 +1017,84 @@ namespace Caiqelle.ViewModels
 
                 _lastTranscriptionResult = result;
                 HasTranscriptResult = result.Segments.Count > 0 || !string.IsNullOrWhiteSpace(result.FullText);
-                RefreshTranscriptDisplayText();
-                TranscriptionProgress = 100.0;
-                TranscriptionStatusText = HasTranscriptResult
-                    ? $"文字起こし完了（{result.Segments.Count} セグメント）"
-                    : "音声からテキストを検出できませんでした";
+                FileTranscriptionProgress = 100.0;
+                TranscriptStatusText = HasTranscriptResult
+                    ? $"完了（{result.Segments.Count} セグメント / {fileName}）"
+                    : $"音声からテキストを検出できませんでした ({fileName})";
+
+                if (savePairedTxt && HasTranscriptResult)
+                {
+                    try
+                    {
+                        string txtPath = Path.ChangeExtension(filePath, ".txt");
+                        string content = GetFormattedTranscriptText();
+                        if (!string.IsNullOrWhiteSpace(content))
+                        {
+                            await File.WriteAllTextAsync(txtPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), ct);
+                            _notificationService.ShowNotification($"文字起こしテキストを保存しました ({Path.GetFileName(txtPath)})", "\uE74E");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Paired txt save failed: {ex.Message}");
+                    }
+                }
             }
             catch (OperationCanceledException)
             {
-                TranscriptionStatusText = "文字起こしをキャンセルしました";
+                TranscriptStatusText = "ファイル文字起こしをキャンセルしました";
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Transcription failed: {ex.Message}");
-                TranscriptionStatusText = $"エラー: {ex.Message}";
-                _notificationService.ShowNotification($"文字起こしに失敗しました: {ex.Message}", "\uE7BA");
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] File transcription failed: {ex.Message}");
+                TranscriptStatusText = $"エラー: {ex.Message}";
+                _notificationService.ShowNotification($"ファイル文字起こしに失敗しました: {ex.Message}", "\uE7BA");
             }
             finally
             {
-                IsTranscriptionBusy = false;
+                IsFileTranscriptionBusy = false;
             }
         }
 
         [RelayCommand]
-        private void CancelTranscription()
+        private void CancelFileTranscription()
         {
             try
             {
-                _transcriptionCts?.Cancel();
-                _transcriptionCts?.Dispose();
+                _fileTranscriptionCts?.Cancel();
+                _fileTranscriptionCts?.Dispose();
             }
             catch { }
-            _transcriptionCts = null;
+            _fileTranscriptionCts = null;
         }
 
-        [RelayCommand]
-        private void CloseTranscriptionPanel()
+        public void StopLiveTranscription()
         {
-            CancelTranscription();
-            IsTranscriptionPanelOpen = false;
+            bool wasRunning = IsLiveTranscriptionRunning || _liveTranscriptionCts != null;
+            try
+            {
+                _liveTranscriptionCts?.Cancel();
+                _liveTranscriptionCts?.Dispose();
+            }
+            catch { }
+            _liveTranscriptionCts = null;
+
+            IsLiveTranscriptionRunning = false;
+            LiveDraftText = string.Empty;
+            if (wasRunning && !_isFileTranscriptSource)
+            {
+                TranscriptStatusText = "リアルタイム文字起こし停止中";
+            }
+        }
+
+        public void OnTranscriptWindowClosed()
+        {
+            IsTranscriptWindowOpen = false;
+            if (IsLiveTranscriptionRunning && !_settingsManager.IsBackgroundTranscriptionEnabled)
+            {
+                StopLiveTranscription();
+            }
+            CancelFileTranscription();
         }
 
         [RelayCommand]
@@ -660,7 +1137,7 @@ namespace Caiqelle.ViewModels
             try
             {
                 string content = file.Path.EndsWith(".srt", StringComparison.OrdinalIgnoreCase)
-                    ? BuildCurrentResult().FormatSrt()
+                    ? BuildSrtResult().FormatSrt()
                     : text;
                 await File.WriteAllTextAsync(file.Path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
                 _notificationService.ShowNotification("文字起こし結果を保存しました", "\uE74E");
@@ -673,25 +1150,692 @@ namespace Caiqelle.ViewModels
 
         public void SeekToSegment(AudioTranscriptSegment segment)
         {
-            if (segment == null) return;
-            SeekFromStartSeconds(_transcriptOffsetSec + segment.Start.TotalSeconds);
+            if (segment == null || _isFileTranscriptSource) return;
+            SeekFromStartSeconds(segment.Start.TotalSeconds);
+        }
+
+        [RelayCommand]
+        private void ClearTranscript()
+        {
+            _lastTranscriptionResult = null;
+            _rawTranscriptSegments.Clear();
+            LiveDraftText = string.Empty;
+            TranscriptSegments.Clear();
+            FilteredTranscriptSegments.Clear();
+            HasTranscriptResult = false;
+            _liveSessionStartUtc = DateTimeOffset.UtcNow;
+            _transcriptionService.ResetLiveSpeakerSession();
+        }
+
+        private void StartLiveTranscriptionLoop()
+        {
+            if (_disposed || _liveTranscriptionCts != null) return;
+            if (!_transcriptionService.IsAvailable || !_modelManager.IsModelDownloaded) return;
+            if (!IsRecorderMode && _settingsManager.AudioRewindDurationSeconds < MinRewindTranscriptionSeconds) return;
+
+            if (!_audioRewindService.IsRunning)
+            {
+                _settingsManager.IsAudioRewindEnabled = true;
+                _settingsManager.SaveSettings();
+                _audioRewindService.Start(clearBuffer: false);
+            }
+
+            _liveSessionStartUtc = DateTimeOffset.UtcNow;
+            _liveCycleStartUtc = _liveSessionStartUtc;
+            _resetWarningNotified = false;
+            _liveTranscribedAbsPos = -1;
+            _autoExportFilePath = null;
+            _transcriptionService.ResetLiveSpeakerSession();
+            _liveTranscriptionCts = new CancellationTokenSource();
+            var ct = _liveTranscriptionCts.Token;
+
+            IsLiveTranscriptionRunning = true;
+            TranscriptStatusText = "高精度モデルを読み込み中...";
+            _ = Task.Run(() => RunLiveTranscriptionLoopAsync(ct), ct);
+        }
+
+        private void AppendOrMergeSegment(AudioTranscriptSegment seg)
+        {
+            _rawTranscriptSegments.Add(seg);
+            if (TranscriptSegments.Count > 0)
+            {
+                var last = TranscriptSegments[^1];
+                if (string.Equals(last.Speaker, seg.Speaker, StringComparison.Ordinal))
+                {
+                    var merged = last.AppendContinuation(seg);
+                    TranscriptSegments[^1] = merged;
+                    ArchiveOldestRecorderSegmentsIfNeeded();
+                    RefreshFilteredTranscriptSegments();
+                    return;
+                }
+            }
+
+            TranscriptSegments.Add(seg);
+            ArchiveOldestRecorderSegmentsIfNeeded();
+            if (MatchesTranscriptSearch(seg, TranscriptSearchQuery))
+            {
+                FilteredTranscriptSegments.Add(seg);
+            }
+        }
+
+        /// <summary>
+        /// 音声リワインド時の保存期限（ローテーション / 1分前警告）を判定する純粋ロジック（単体テスト可能）
+        /// </summary>
+        public static (bool ShouldWarnOneMinuteBefore, bool ShouldRotateNow) EvaluateRewindLifecycle(
+            double elapsedSeconds,
+            int rewindDurationSeconds,
+            bool isAutoExportEnabled,
+            bool alreadyWarned)
+        {
+            int limitSec = Math.Max(MinRewindTranscriptionSeconds, rewindDurationSeconds);
+            if (elapsedSeconds >= limitSec)
+            {
+                return (false, true);
+            }
+
+            if (!isAutoExportEnabled && !alreadyWarned && (limitSec - elapsedSeconds) <= 60.0)
+            {
+                return (true, false);
+            }
+
+            return (false, false);
+        }
+
+        private string ResolveTranscriptExportFolder()
+        {
+            string folder = _settingsManager.AutoExportTranscriptFolderPath;
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                folder = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "Caiqelle",
+                    "Transcripts");
+            }
+            return folder;
+        }
+
+        private void ArchiveOldestRecorderSegmentsIfNeeded()
+        {
+            if (!IsRecorderMode || _isFileTranscriptSource) return;
+
+            bool nearMemoryLimit = false;
+            try
+            {
+                nearMemoryLimit = Environment.WorkingSet >= RecorderMemoryLimitBytes && TranscriptSegments.Count >= 40;
+            }
+            catch { }
+
+            if (TranscriptSegments.Count < RecorderArchiveSegmentThreshold && !nearMemoryLimit)
+            {
+                return;
+            }
+
+            int archiveCount = Math.Max(1, TranscriptSegments.Count / 2);
+            var toArchive = new List<AudioTranscriptSegment>(archiveCount);
+            for (int i = 0; i < archiveCount; i++)
+            {
+                toArchive.Add(TranscriptSegments[0]);
+                TranscriptSegments.RemoveAt(0);
+            }
+
+            if (_rawTranscriptSegments.Count > archiveCount)
+            {
+                _rawTranscriptSegments.RemoveRange(0, archiveCount);
+            }
+
+            string folder = ResolveTranscriptExportFolder();
+            string archiveText = new AudioTranscriptionResult(string.Empty, toArchive, "ja").FormatTimestampedText();
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(folder);
+                    string filePath = Path.Combine(folder, $"transcript_archive_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
+                    File.WriteAllText(filePath, archiveText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Recorder archive failed: {ex.Message}");
+                }
+            });
+
+            _notificationService.ShowNotification("メモリ上限に近づいたため、古い文字起こしを自動保存しました", "\uE7BA", 6000);
+        }
+
+        private void CheckRewindTranscriptLifecycle()
+        {
+            if (IsRecorderMode || _isFileTranscriptSource || !IsLiveTranscriptionRunning) return;
+
+            double elapsed = (DateTimeOffset.UtcNow - _liveCycleStartUtc).TotalSeconds;
+            bool autoExport = _settingsManager.IsAutoExportTranscriptEnabled;
+            var (shouldWarn, shouldRotate) = EvaluateRewindLifecycle(
+                elapsed,
+                _settingsManager.AudioRewindDurationSeconds,
+                autoExport,
+                _resetWarningNotified);
+
+            if (shouldWarn)
+            {
+                _resetWarningNotified = true;
+                _notificationService.ShowNotification("1分後に文字起こしデータがリセットされます", "\uE7BA", 6000);
+                return;
+            }
+
+            if (shouldRotate)
+            {
+                void RotateOnUi()
+                {
+                    if (_disposed) return;
+                    if (autoExport)
+                    {
+                        // 現在のサイクル分を確実にファイルへ書き出してから新ファイルへ切替
+                        TryAutoExportTranscriptInBackground();
+                        lock (_autoExportLock)
+                        {
+                            _autoExportFilePath = null;
+                        }
+                    }
+
+                    _rawTranscriptSegments.Clear();
+                    TranscriptSegments.Clear();
+                    FilteredTranscriptSegments.Clear();
+                    LiveDraftText = string.Empty;
+                    HasTranscriptResult = false;
+                    _liveSessionStartUtc = DateTimeOffset.UtcNow;
+                    _liveCycleStartUtc = _liveSessionStartUtc;
+                    _resetWarningNotified = false;
+                    _transcriptionService.ResetLiveSpeakerSession();
+                }
+
+                if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+                {
+                    _dispatcherQueue.TryEnqueue(RotateOnUi);
+                }
+                else
+                {
+                    RotateOnUi();
+                }
+            }
+        }
+
+        private void FlushPendingBackgroundSegmentsToUi()
+        {
+            List<AudioTranscriptSegment> pending;
+            lock (_backgroundSegmentsLock)
+            {
+                if (_pendingBackgroundSegments.Count == 0) return;
+                pending = new List<AudioTranscriptSegment>(_pendingBackgroundSegments);
+                _pendingBackgroundSegments.Clear();
+            }
+
+            foreach (var seg in pending)
+            {
+                AppendOrMergeSegment(seg);
+            }
+            if (TranscriptSegments.Count > 0)
+            {
+                HasTranscriptResult = true;
+            }
+        }
+
+        private void UpdateLiveSegmentOnUi(AudioTranscriptSegment? commitSegment, string draftText)
+        {
+            // UI 非表示中（バックグラウンド文字起こし中）は UI スレッドを触らず安全にキューへ蓄積し、再表示時に一括反映する
+            if (!_isUiActive && !IsTranscriptWindowOpen)
+            {
+                if (commitSegment != null && !string.IsNullOrWhiteSpace(commitSegment.Text))
+                {
+                    lock (_backgroundSegmentsLock)
+                    {
+                        _pendingBackgroundSegments.Add(commitSegment);
+                    }
+                    HasTranscriptResult = true;
+                    TryAutoExportTranscriptInBackground();
+                }
+                return;
+            }
+
+            void Apply()
+            {
+                if (_disposed) return;
+                FlushPendingBackgroundSegmentsToUi();
+                if (commitSegment != null && !string.IsNullOrWhiteSpace(commitSegment.Text))
+                {
+                    AppendOrMergeSegment(commitSegment);
+                    HasTranscriptResult = true;
+                    TryAutoExportTranscriptInBackground();
+                }
+
+                LiveDraftText = draftText;
+                if (!HasTranscriptResult && !string.IsNullOrWhiteSpace(draftText))
+                {
+                    HasTranscriptResult = true;
+                }
+            }
+
+            if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+            {
+                _dispatcherQueue.TryEnqueue(Apply);
+            }
+            else if (_dispatcherQueue != null)
+            {
+                Apply();
+            }
+            else if (commitSegment != null && !string.IsNullOrWhiteSpace(commitSegment.Text))
+            {
+                lock (_backgroundSegmentsLock)
+                {
+                    _pendingBackgroundSegments.Add(commitSegment);
+                }
+                TryAutoExportTranscriptInBackground();
+            }
+        }
+
+        private void SetTranscriptStatusOnUi(string status)
+        {
+            if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+            {
+                _dispatcherQueue.TryEnqueue(() => { if (!_disposed) TranscriptStatusText = status; });
+            }
+            else if (!_disposed)
+            {
+                TranscriptStatusText = status;
+            }
+        }
+
+        private void TryAutoExportTranscriptInBackground()
+        {
+            if (!_settingsManager.IsAutoExportTranscriptEnabled || _isFileTranscriptSource) return;
+
+            string content = GetFormattedTranscriptText();
+            if (string.IsNullOrWhiteSpace(content)) return;
+
+            string folder = _settingsManager.AutoExportTranscriptFolderPath;
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                folder = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "Caiqelle",
+                    "Transcripts");
+            }
+
+            _ = Task.Run(() =>
+            {
+                lock (_autoExportLock)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(folder);
+                        if (string.IsNullOrWhiteSpace(_autoExportFilePath))
+                        {
+                            string fileName = $"transcript_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
+                            _autoExportFilePath = Path.Combine(folder, fileName);
+                        }
+                        File.WriteAllText(_autoExportFilePath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Auto export transcript failed: {ex.Message}");
+                    }
+                }
+            });
+        }
+
+        private async Task RunLiveTranscriptionLoopAsync(CancellationToken ct)
+        {
+            // 超省 CPU 設定（常時 5% 以下目標）: 1 スレッド推論 + 1.75 秒間隔 + 最大 6.5 秒窓 + 無音スキップ
+            const double minWindowSeconds = 0.95;
+            const double stepIntervalSeconds = 1.75;
+            const double maxWindowSeconds = 6.5;
+            const double tailSilenceCommitSeconds = 0.55;
+
+            try
+            {
+                await _transcriptionService.WarmupAsync(ct).ConfigureAwait(false);
+                SetTranscriptStatusOnUi($"リアルタイム稼働中・{_transcriptionService.ActiveBackendName}");
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Warmup failed: {ex.Message}");
+                SetTranscriptStatusOnUi($"モデル読み込み失敗: {ex.Message}");
+                _dispatcherQueue?.TryEnqueue(() => { IsLiveTranscriptionRunning = false; });
+                return;
+            }
+
+            long lastEvaluatedNewest = -1;
+            string currentDraft = string.Empty;
+            float[]? lastDraftMono16k = null;
+            long lastDraftStartAbs = -1;
+            long lastDraftEndAbs = -1;
+            DateTimeOffset currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+
+            while (!ct.IsCancellationRequested && !_disposed)
+            {
+                try
+                {
+                    // バックグラウンド稼働中（UI 非表示中）はポーリング間隔を広げて CPU 使用率を 3% 以下へ抑える
+                    bool isBackgroundQuietMode = !_isUiActive && !IsTranscriptWindowOpen;
+                    await Task.Delay(isBackgroundQuietMode ? 900 : 450, ct).ConfigureAwait(false);
+
+                    if (!IsLiveTranscriptionRunning || !_audioRewindService.IsRunning || _audioRewindService.IsPaused)
+                    {
+                        continue;
+                    }
+
+                    CheckRewindTranscriptLifecycle();
+
+                    if (!_modelManager.IsModelDownloaded)
+                    {
+                        continue;
+                    }
+
+                    var spec = _audioRewindService.CurrentQualitySpec;
+                    long newest = _audioRewindService.TotalBytesWritten;
+                    long oldest = _audioRewindService.OldestAvailableBytePosition;
+
+                    if (_liveTranscribedAbsPos < 0 || _liveTranscribedAbsPos > newest)
+                    {
+                        long lookback = AlignToFrame((long)(0.8 * spec.BytesPerSecond), spec.BytesPerFrame);
+                        _liveTranscribedAbsPos = Math.Max(oldest, newest - lookback);
+                        lastEvaluatedNewest = -1;
+                        currentDraft = string.Empty;
+                        lastDraftMono16k = null;
+                        currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+                    }
+                    else if (_liveTranscribedAbsPos < oldest)
+                    {
+                        _liveTranscribedAbsPos = oldest;
+                    }
+
+                    long stepBytes = AlignToFrame((long)(stepIntervalSeconds * spec.BytesPerSecond), spec.BytesPerFrame);
+                    if (lastEvaluatedNewest >= 0 && newest - lastEvaluatedNewest < stepBytes)
+                    {
+                        continue;
+                    }
+
+                    long minWindowBytes = AlignToFrame((long)(minWindowSeconds * spec.BytesPerSecond), spec.BytesPerFrame);
+                    long windowBytes = newest - _liveTranscribedAbsPos;
+                    if (windowBytes < minWindowBytes)
+                    {
+                        continue;
+                    }
+
+                    long maxWindowBytes = AlignToFrame((long)(maxWindowSeconds * spec.BytesPerSecond), spec.BytesPerFrame);
+                    if (windowBytes >= maxWindowBytes)
+                    {
+                        // バックグラウンド省 CPU モード時はドラフトを省略しているため、最大窓到達時にここで 1 回だけ確定推論する
+                        if (isBackgroundQuietMode && string.IsNullOrWhiteSpace(currentDraft))
+                        {
+                            int bgReadLen = (int)AlignToFrame(Math.Min(windowBytes, maxWindowBytes), spec.BytesPerFrame);
+                            if (bgReadLen >= spec.BytesPerFrame)
+                            {
+                                var bgPcm = new byte[bgReadLen];
+                                int bgRead = _audioRewindService.ReadFromAbsolutePosition(_liveTranscribedAbsPos, bgPcm, 0, bgReadLen);
+                                if (bgRead >= spec.BytesPerFrame)
+                                {
+                                    if (bgRead < bgPcm.Length) Array.Resize(ref bgPcm, bgRead);
+                                    var bgClip = new AudioClipSnapshot(bgPcm, spec.SampleRate, spec.Channels, spec.BitsPerSample, DateTimeOffset.UtcNow, _audioRewindService.CurrentSource, spec.Preset);
+                                    float[] bgMono = AudioTranscriptionPreprocessor.PrepareSingleWindowForWhisper(bgClip);
+                                    if (bgMono.Length > 0)
+                                    {
+                                        var seg = await BuildLiveSegmentAsync(string.Empty, bgMono, _liveTranscribedAbsPos, _liveTranscribedAbsPos + bgRead, currentUtteranceStartUtc, ct).ConfigureAwait(false);
+                                        if (!string.IsNullOrWhiteSpace(seg.Text))
+                                        {
+                                            UpdateLiveSegmentOnUi(seg, string.Empty);
+                                        }
+                                    }
+                                    long bgOverlap = AlignToFrame((long)(0.25 * spec.BytesPerSecond), spec.BytesPerFrame);
+                                    _liveTranscribedAbsPos = Math.Max(oldest, _liveTranscribedAbsPos + bgRead - bgOverlap);
+                                    lastEvaluatedNewest = _liveTranscribedAbsPos;
+                                    currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+                                    continue;
+                                }
+                            }
+                        }
+
+                        long committedEndAbs = lastDraftEndAbs;
+                        if (!string.IsNullOrWhiteSpace(currentDraft))
+                        {
+                            var seg = await BuildLiveSegmentAsync(currentDraft, lastDraftMono16k, lastDraftStartAbs, lastDraftEndAbs, currentUtteranceStartUtc, ct).ConfigureAwait(false);
+                            UpdateLiveSegmentOnUi(seg, string.Empty);
+                            currentDraft = string.Empty;
+                            lastDraftMono16k = null;
+                        }
+                        // 言葉飛び防止: 確定済みテキストの終端（committedEndAbs）を基準に次の開始位置を決定し、未推論の末尾を捨てない
+                        long overlapBytes = AlignToFrame((long)(0.25 * spec.BytesPerSecond), spec.BytesPerFrame);
+                        if (committedEndAbs > _liveTranscribedAbsPos && committedEndAbs <= newest)
+                        {
+                            _liveTranscribedAbsPos = Math.Max(oldest, committedEndAbs - overlapBytes);
+                            lastEvaluatedNewest = -1;
+                        }
+                        else
+                        {
+                            _liveTranscribedAbsPos = Math.Max(oldest, newest - overlapBytes);
+                            lastEvaluatedNewest = newest;
+                        }
+                        currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+                        continue;
+                    }
+
+                    int toRead = (int)AlignToFrame(windowBytes, spec.BytesPerFrame);
+                    if (toRead < spec.BytesPerFrame) continue;
+
+                    var pcm = new byte[toRead];
+                    int read = _audioRewindService.ReadFromAbsolutePosition(_liveTranscribedAbsPos, pcm, 0, toRead);
+                    if (read < spec.BytesPerFrame) continue;
+
+                    long windowStartAbsPos = _liveTranscribedAbsPos;
+                    long windowEndAbsPos = _liveTranscribedAbsPos + read;
+                    lastEvaluatedNewest = windowEndAbsPos;
+
+                    if (read < pcm.Length)
+                    {
+                        Array.Resize(ref pcm, read);
+                    }
+
+                    var clip = new AudioClipSnapshot(
+                        pcm,
+                        spec.SampleRate,
+                        spec.Channels,
+                        spec.BitsPerSample,
+                        DateTimeOffset.UtcNow,
+                        _audioRewindService.CurrentSource,
+                        spec.Preset);
+
+                    float[] mono16k = AudioTranscriptionPreprocessor.PrepareSingleWindowForWhisper(clip);
+                    if (mono16k.Length == 0)
+                    {
+                        if (!string.IsNullOrWhiteSpace(currentDraft))
+                        {
+                            var seg = await BuildLiveSegmentAsync(currentDraft, lastDraftMono16k, lastDraftStartAbs, lastDraftEndAbs, currentUtteranceStartUtc, ct).ConfigureAwait(false);
+                            UpdateLiveSegmentOnUi(seg, string.Empty);
+                            currentDraft = string.Empty;
+                            lastDraftMono16k = null;
+                        }
+                        _liveTranscribedAbsPos = windowEndAbsPos;
+                        currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+                        continue;
+                    }
+
+                    double windowSec = (double)mono16k.Length / AudioTranscriptionPreprocessor.WhisperSampleRate;
+                    bool tailSilent = windowSec >= 1.1 && AudioTranscriptionPreprocessor.IsTailSilent(mono16k, tailSilenceCommitSeconds);
+
+                    // 省 CPU 最適化: 末尾が無音になり既にドラフトがあり、前回推論後に新たな発話が含まれていない場合のみ再推論をスキップして確定
+                    double addedSecSinceDraft = lastDraftEndAbs > 0
+                        ? (double)(windowEndAbsPos - lastDraftEndAbs) / Math.Max(1, spec.BytesPerSecond)
+                        : double.MaxValue;
+                    if (tailSilent && !string.IsNullOrWhiteSpace(currentDraft) && addedSecSinceDraft <= tailSilenceCommitSeconds + 0.20)
+                    {
+                        var seg = await BuildLiveSegmentAsync(currentDraft, lastDraftMono16k ?? mono16k, lastDraftStartAbs >= 0 ? lastDraftStartAbs : windowStartAbsPos, lastDraftEndAbs > 0 ? lastDraftEndAbs : windowEndAbsPos, currentUtteranceStartUtc, ct).ConfigureAwait(false);
+                        UpdateLiveSegmentOnUi(seg, string.Empty);
+                        currentDraft = string.Empty;
+                        lastDraftMono16k = null;
+                        _liveTranscribedAbsPos = windowEndAbsPos;
+                        currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+                        continue;
+                    }
+
+                    // 省 CPU 最適化: 新規追加区間が無音かつドラフトも空なら推論を完全スキップ
+                    if (tailSilent && string.IsNullOrWhiteSpace(currentDraft))
+                    {
+                        _liveTranscribedAbsPos = windowEndAbsPos;
+                        currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+                        continue;
+                    }
+
+                    // バックグラウンド省 CPU モード（CPU 3% 以下目標）:
+                    // UI 非表示中は仮表示（ドラフト）推論を完全にスキップし、末尾無音検出時のみ 1 回だけ高精度推論して確定する
+                    if (isBackgroundQuietMode)
+                    {
+                        if (tailSilent)
+                        {
+                            var seg = await BuildLiveSegmentAsync(string.Empty, mono16k, windowStartAbsPos, windowEndAbsPos, currentUtteranceStartUtc, ct).ConfigureAwait(false);
+                            if (!string.IsNullOrWhiteSpace(seg.Text))
+                            {
+                                UpdateLiveSegmentOnUi(seg, string.Empty);
+                            }
+                            currentDraft = string.Empty;
+                            lastDraftMono16k = null;
+                            _liveTranscribedAbsPos = windowEndAbsPos;
+                            currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+                        }
+                        continue;
+                    }
+
+                    string text = await _transcriptionService.TranscribeLiveWindowAsync(
+                        mono16k,
+                        AudioTranscriptionLanguage.Japanese,
+                        highAccuracy: false,
+                        cancellationToken: ct).ConfigureAwait(false);
+
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        if (string.IsNullOrEmpty(currentDraft))
+                        {
+                            currentUtteranceStartUtc = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(windowSec);
+                        }
+
+                        if (tailSilent)
+                        {
+                            var seg = await BuildLiveSegmentAsync(text, mono16k, windowStartAbsPos, windowEndAbsPos, currentUtteranceStartUtc, ct).ConfigureAwait(false);
+                            UpdateLiveSegmentOnUi(seg, string.Empty);
+                            currentDraft = string.Empty;
+                            lastDraftMono16k = null;
+                            _liveTranscribedAbsPos = windowEndAbsPos;
+                            currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+                        }
+                        else
+                        {
+                            currentDraft = text;
+                            lastDraftMono16k = mono16k;
+                            lastDraftStartAbs = windowStartAbsPos;
+                            lastDraftEndAbs = windowEndAbsPos;
+                            UpdateLiveSegmentOnUi(null, currentDraft);
+                        }
+                    }
+                    else if (tailSilent)
+                    {
+                        if (!string.IsNullOrWhiteSpace(currentDraft))
+                        {
+                            var seg = await BuildLiveSegmentAsync(currentDraft, lastDraftMono16k, lastDraftStartAbs, lastDraftEndAbs, currentUtteranceStartUtc, ct).ConfigureAwait(false);
+                            UpdateLiveSegmentOnUi(seg, string.Empty);
+                            currentDraft = string.Empty;
+                            lastDraftMono16k = null;
+                        }
+                        _liveTranscribedAbsPos = windowEndAbsPos;
+                        currentUtteranceStartUtc = DateTimeOffset.UtcNow;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Live transcription error: {ex.Message}");
+                    try { await Task.Delay(1200, ct).ConfigureAwait(false); } catch { break; }
+                }
+            }
+        }
+
+        private async Task<AudioTranscriptSegment> BuildLiveSegmentAsync(
+            string text,
+            float[]? mono16k,
+            long startAbs,
+            long endAbs,
+            DateTimeOffset utteranceStartUtc,
+            CancellationToken ct)
+        {
+            var start = utteranceStartUtc - _liveSessionStartUtc;
+            if (start < TimeSpan.Zero) start = TimeSpan.Zero;
+            var end = DateTimeOffset.UtcNow - _liveSessionStartUtc;
+            if (end < start) end = start + TimeSpan.FromSeconds(1);
+
+            string finalText = text;
+            string speaker = string.Empty;
+            if (mono16k != null && mono16k.Length > 0)
+            {
+                // 確定時のみ modified_beam_search + ホットワードで 1 回だけ高精度再推論（体感速度は落とさず確定ログ精度を向上）
+                try
+                {
+                    string refined = await _transcriptionService.TranscribeLiveWindowAsync(
+                        mono16k,
+                        AudioTranscriptionLanguage.Japanese,
+                        highAccuracy: true,
+                        cancellationToken: ct).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(refined))
+                    {
+                        finalText = refined;
+                    }
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] High-accuracy final decode fallback: {ex.Message}");
+                }
+
+                float avgMic = startAbs >= 0 && endAbs > startAbs
+                    ? _audioRewindService.GetAverageMicRatioForAbsoluteRange(startAbs, endAbs)
+                    : -1.0f;
+                speaker = await _transcriptionService.IdentifyLiveSpeakerAsync(
+                    mono16k,
+                    _audioRewindService.CurrentSource,
+                    avgMic,
+                    ct).ConfigureAwait(false);
+            }
+
+            string normalizedText = JapaneseTextNormalizer.EnsureTerminalPunctuation(finalText);
+            return new AudioTranscriptSegment(start, end, normalizedText, speaker);
         }
 
         private AudioTranscriptionResult BuildCurrentResult()
         {
+            // コピー・.txt 保存は同一話者が一続きにまとまった表示セグメント列を優先する
+            if (TranscriptSegments.Count > 0)
+            {
+                return new AudioTranscriptionResult(LiveDraftText, TranscriptSegments, "ja");
+            }
             if (_lastTranscriptionResult != null) return _lastTranscriptionResult;
-            return new AudioTranscriptionResult(string.Empty, TranscriptSegments, string.Empty);
+            return new AudioTranscriptionResult(LiveDraftText, TranscriptSegments, "ja");
+        }
+
+        private AudioTranscriptionResult BuildSrtResult()
+        {
+            if (_rawTranscriptSegments.Count > 0)
+            {
+                return new AudioTranscriptionResult(string.Empty, _rawTranscriptSegments, "ja");
+            }
+            return BuildCurrentResult();
         }
 
         private string GetFormattedTranscriptText()
         {
             var res = BuildCurrentResult();
             return IncludeTimestamps ? res.FormatTimestampedText() : res.FormatPlainText();
-        }
-
-        private void RefreshTranscriptDisplayText()
-        {
-            TranscriptDisplayText = GetFormattedTranscriptText();
         }
 
         public void ResetRecordedAudio()
@@ -703,6 +1847,16 @@ namespace Caiqelle.ViewModels
             _headFromEndSec = 0.0;
             _editorStartSec = 0.0;
             _editorEndSec = 0.0;
+            _liveTranscribedAbsPos = 0;
+            if (!_isFileTranscriptSource)
+            {
+                _rawTranscriptSegments.Clear();
+                LiveDraftText = string.Empty;
+                TranscriptSegments.Clear();
+                HasTranscriptResult = false;
+                _liveSessionStartUtc = DateTimeOffset.UtcNow;
+                _transcriptionService.ResetLiveSpeakerSession();
+            }
             OnRefreshTick();
             _notificationService.ShowNotification("録音データをリセットしました", "\uE74D");
         }
@@ -745,6 +1899,12 @@ namespace Caiqelle.ViewModels
 
         private void OnRefreshTick()
         {
+            if (IsRecorderMode && IsRecorderRecording && !IsRecorderPaused)
+            {
+                var elapsed = _recorderAccumulatedElapsed + (DateTimeOffset.UtcNow - _recorderStartedUtc);
+                RecorderTimerText = $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
+            }
+
             if (IsEditorMode && _editorSnapshotClip != null && _editorSnapshotPeaks != null)
             {
                 // エディターモード時はライブ録音から切り離し、固定スナップショットのみを表示・再生
@@ -969,12 +2129,24 @@ namespace Caiqelle.ViewModels
             return secs == 0 ? $"{mins}分" : $"{mins}分{secs}秒";
         }
 
+        private void OnCustomTranscriptionDictionaryChanged()
+        {
+            if (_disposed) return;
+            _transcriptionService.ReloadHotwords();
+        }
+
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
             _audioRewindService.StateChanged -= OnServiceStateChanged;
-            CancelTranscription();
+            _settingsManager.BackgroundTranscriptionSettingChanged -= OnBackgroundTranscriptionSettingChanged;
+            _settingsManager.CustomTranscriptionDictionaryChanged -= OnCustomTranscriptionDictionaryChanged;
+            _settingsManager.AudioRewindSourceChanged -= OnAudioRewindSourceChanged;
+            CancelModelDownload();
+            CancelFileTranscription();
+            StopLiveTranscription();
+            _transcriptionService.ReleaseCachedModel();
             StopUiPolling();
             ClearEditorSnapshot();
         }

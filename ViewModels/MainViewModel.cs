@@ -94,7 +94,7 @@ namespace Caiqelle.ViewModels
         private readonly SettingsManager _settings;
         private readonly RewindService _rewindService;
         private readonly Services.Audio.AudioRewindService? _audioRewindService;
-        private readonly Services.Audio.WhisperModelManager? _whisperModelManager;
+        private readonly Services.Audio.SherpaModelManager? _sherpaModelManager;
         private readonly HookService _hookService;
         private readonly ScreenshotService _screenshotService;
         private readonly StartupService _startupService;
@@ -169,11 +169,44 @@ namespace Caiqelle.ViewModels
         [ObservableProperty]
         public partial int SelectedAudioTranscriptionLanguageIndex { get; set; } = 0; // 既定 日本語
 
-        [ObservableProperty]
-        public partial string TranscriptionModelStatusText { get; set; } = "未ダウンロード（初回文字起こし時に自動取得）";
+        private System.Threading.CancellationTokenSource? _modelDownloadCts;
 
         [ObservableProperty]
+        public partial string TranscriptionModelStatusText { get; set; } = "未ダウンロード（ReazonSpeech + 話者識別 / 約 198 MB）";
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanDownloadTranscriptionModel))]
+        [NotifyPropertyChangedFor(nameof(CanDeleteTranscriptionModel))]
         public partial bool IsTranscriptionModelDownloaded { get; set; }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanDownloadTranscriptionModel))]
+        [NotifyPropertyChangedFor(nameof(CanDeleteTranscriptionModel))]
+        public partial bool IsTranscriptionModelDownloading { get; set; }
+
+        [ObservableProperty]
+        public partial double TranscriptionModelDownloadProgress { get; set; }
+
+        public bool CanDownloadTranscriptionModel => !IsTranscriptionModelDownloaded && !IsTranscriptionModelDownloading;
+        public bool CanDeleteTranscriptionModel => IsTranscriptionModelDownloaded && !IsTranscriptionModelDownloading;
+
+        [ObservableProperty]
+        public partial bool IsBackgroundTranscriptionEnabled { get; set; }
+
+        [ObservableProperty]
+        public partial bool IsAutoExportTranscriptEnabled { get; set; }
+
+        [ObservableProperty]
+        public partial string AutoExportTranscriptFolderDisplay { get; set; } = "未指定（ドキュメント\\Caiqelle\\Transcripts）";
+
+        [ObservableProperty]
+        public partial string CustomTranscriptionDictionary { get; set; } = string.Empty;
+
+        [ObservableProperty]
+        public partial bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
+
+        [ObservableProperty]
+        public partial bool IsSavePairedTranscriptFileEnabled { get; set; } = true;
 
         [ObservableProperty]
         public partial bool IsAudioRewindStatusVisible { get; set; }
@@ -482,12 +515,12 @@ namespace Caiqelle.ViewModels
             ActionService? actionService = null,
             UpdateService? updateService = null,
             Services.Audio.AudioRewindService? audioRewindService = null,
-            Services.Audio.WhisperModelManager? whisperModelManager = null)
+            Services.Audio.SherpaModelManager? sherpaModelManager = null)
         {
             _settings = settings;
             _rewindService = rewindService;
             _audioRewindService = audioRewindService;
-            _whisperModelManager = whisperModelManager;
+            _sherpaModelManager = sherpaModelManager;
             _hookService = hookService;
             _screenshotService = screenshotService;
             _startupService = startupService;
@@ -512,6 +545,7 @@ namespace Caiqelle.ViewModels
             }
             _settings.MappingsChanged += Settings_MappingsChanged;
             _settings.AutoCopyChanged += Settings_AutoCopyChanged;
+            _settings.AudioRewindSourceChanged += Settings_AudioRewindSourceChanged;
             Mappings.CollectionChanged += (_, _) =>
             {
                 OnPropertyChanged(nameof(FolderMappingCountText));
@@ -553,6 +587,26 @@ namespace Caiqelle.ViewModels
         }
 
         private void Settings_AutoCopyChanged() => SyncAutoCopyFromSettings();
+
+        private void Settings_AudioRewindSourceChanged()
+        {
+            _dispatcherQueue?.TryEnqueue(() =>
+            {
+                int idx = (int)_settings.AudioRewindSource;
+                if (SelectedAudioRewindSourceIndex == idx) return;
+                bool prev = _isInitializing;
+                _isInitializing = true;
+                try
+                {
+                    SelectedAudioRewindSourceIndex = idx;
+                    UpdateAudioRewindStatusCard();
+                }
+                finally
+                {
+                    _isInitializing = prev;
+                }
+            });
+        }
 
         private void Settings_MappingsChanged()
         {
@@ -746,8 +800,64 @@ namespace Caiqelle.ViewModels
             SelectedAudioRewindExportFormatIndex = (int)_settings.AudioRewindExportFormat;
             SelectedAudioRewindQualityIndex = (int)_settings.AudioRewindQuality;
             SelectedAudioTranscriptionLanguageIndex = (int)_settings.AudioTranscriptionLanguage;
+            IsBackgroundTranscriptionEnabled = _settings.IsBackgroundTranscriptionEnabled;
+            IsAutoExportTranscriptEnabled = _settings.IsAutoExportTranscriptEnabled;
+            AutoExportTranscriptFolderDisplay = string.IsNullOrWhiteSpace(_settings.AutoExportTranscriptFolderPath)
+                ? "未指定（ドキュメント\\Caiqelle\\Transcripts）"
+                : _settings.AutoExportTranscriptFolderPath;
+            CustomTranscriptionDictionary = _settings.CustomTranscriptionDictionary;
+            IsAutoTranscribeAfterSaveEnabled = _settings.IsAutoTranscribeAfterSaveEnabled;
+            IsSavePairedTranscriptFileEnabled = _settings.IsSavePairedTranscriptFileEnabled;
+            Services.Audio.JapaneseTextNormalizer.SetCustomReplacements(_settings.CustomTranscriptionDictionary);
             UpdateAudioRewindMemoryEstimateText();
             RefreshTranscriptionModelStatus();
+        }
+
+        partial void OnIsBackgroundTranscriptionEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsBackgroundTranscriptionEnabled = value;
+            _settings.SaveSettings();
+            _settings.NotifyBackgroundTranscriptionSettingChanged();
+        }
+
+        partial void OnIsAutoExportTranscriptEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsAutoExportTranscriptEnabled = value;
+            _settings.SaveSettings();
+        }
+
+        partial void OnCustomTranscriptionDictionaryChanged(string value)
+        {
+            if (_isInitializing) return;
+            _settings.CustomTranscriptionDictionary = value ?? string.Empty;
+            _settings.SaveSettings();
+            Services.Audio.JapaneseTextNormalizer.SetCustomReplacements(_settings.CustomTranscriptionDictionary);
+            _settings.NotifyCustomTranscriptionDictionaryChanged();
+        }
+
+        partial void OnIsAutoTranscribeAfterSaveEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsAutoTranscribeAfterSaveEnabled = value;
+            _settings.SaveSettings();
+        }
+
+        partial void OnIsSavePairedTranscriptFileEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsSavePairedTranscriptFileEnabled = value;
+            _settings.SaveSettings();
+        }
+
+        public void SetAutoExportTranscriptFolder(string folderPath)
+        {
+            _settings.AutoExportTranscriptFolderPath = folderPath ?? string.Empty;
+            _settings.SaveSettings();
+            AutoExportTranscriptFolderDisplay = string.IsNullOrWhiteSpace(_settings.AutoExportTranscriptFolderPath)
+                ? "未指定（ドキュメント\\Caiqelle\\Transcripts）"
+                : _settings.AutoExportTranscriptFolderPath;
         }
 
         private void UpdateAudioRewindMemoryEstimateText()
@@ -831,6 +941,7 @@ namespace Caiqelle.ViewModels
             _settings.AudioRewindSource = source;
             _settings.SaveSettings();
             _audioRewindService?.SetSource(source);
+            _settings.NotifyAudioRewindSourceChanged();
             UpdateAudioRewindStatusCard();
         }
 
@@ -887,31 +998,93 @@ namespace Caiqelle.ViewModels
 
         public void RefreshTranscriptionModelStatus()
         {
-            if (_whisperModelManager == null)
+            if (IsTranscriptionModelDownloading) return;
+
+            if (_sherpaModelManager == null)
             {
                 IsTranscriptionModelDownloaded = false;
-                TranscriptionModelStatusText = "未ダウンロード（初回文字起こし時に約 190 MB を自動取得）";
+                TranscriptionModelStatusText = "未ダウンロード（ReazonSpeech + 話者識別 / 約 198 MB / Apache 2.0）";
                 return;
             }
 
-            bool downloaded = _whisperModelManager.IsModelDownloaded;
-            IsTranscriptionModelDownloaded = downloaded;
-            if (downloaded)
+            bool ready = _sherpaModelManager.IsModelDownloaded;
+            bool anyFiles = _sherpaModelManager.HasAnyDownloadedModel();
+            IsTranscriptionModelDownloaded = ready || anyFiles;
+
+            if (ready)
             {
-                long bytes = _whisperModelManager.GetDownloadedModelSizeBytes();
+                long bytes = _sherpaModelManager.GetDownloadedModelSizeBytes();
                 double mb = bytes / (1024.0 * 1024.0);
-                TranscriptionModelStatusText = $"ダウンロード済み（高精度 Small / 約 {mb:0} MB）";
+                TranscriptionModelStatusText = $"ダウンロード済み（ReazonSpeech 日本語高精度 + 話者識別 / 約 {mb:0} MB / Apache 2.0）";
+            }
+            else if (anyFiles)
+            {
+                TranscriptionModelStatusText = "一部または旧モデルが残っています（再ダウンロードまたは削除してください）";
             }
             else
             {
-                TranscriptionModelStatusText = "未ダウンロード（初回文字起こし時に約 190 MB を自動取得）";
+                TranscriptionModelStatusText = "未ダウンロード（ReazonSpeech + 話者識別 / 約 198 MB / Apache 2.0）";
             }
+        }
+
+        [RelayCommand]
+        private async Task DownloadTranscriptionModelAsync()
+        {
+            if (_sherpaModelManager == null || IsTranscriptionModelDownloading || _sherpaModelManager.IsModelDownloaded) return;
+
+            CancelTranscriptionModelDownload();
+            _modelDownloadCts = new System.Threading.CancellationTokenSource();
+            var ct = _modelDownloadCts.Token;
+
+            IsTranscriptionModelDownloading = true;
+            TranscriptionModelDownloadProgress = 0.0;
+            TranscriptionModelStatusText = "ReazonSpeech 日本語モデル + 話者識別をダウンロード中... (0%)";
+
+            try
+            {
+                var progress = new Progress<double>(p =>
+                {
+                    double pct = Math.Clamp(p * 100.0, 0.0, 100.0);
+                    TranscriptionModelDownloadProgress = pct;
+                    TranscriptionModelStatusText = $"ReazonSpeech 日本語モデル + 話者識別をダウンロード中... ({pct:0}%)";
+                });
+
+                await _sherpaModelManager.DownloadModelAsync(progress, ct);
+                TranscriptionModelDownloadProgress = 100.0;
+                _notificationService.ShowNotification("文字起こしモデルのダウンロードが完了しました", "\uE73E");
+            }
+            catch (OperationCanceledException)
+            {
+                _notificationService.ShowNotification("モデルのダウンロードをキャンセルしました", "\uE711");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainViewModel] Model download failed: {ex.Message}");
+                _notificationService.ShowNotification($"モデルダウンロードに失敗しました: {ex.Message}", "\uE7BA");
+            }
+            finally
+            {
+                IsTranscriptionModelDownloading = false;
+                RefreshTranscriptionModelStatus();
+            }
+        }
+
+        [RelayCommand]
+        private void CancelTranscriptionModelDownload()
+        {
+            try
+            {
+                _modelDownloadCts?.Cancel();
+                _modelDownloadCts?.Dispose();
+            }
+            catch { }
+            _modelDownloadCts = null;
         }
 
         public void DeleteTranscriptionModel()
         {
-            if (_whisperModelManager == null) return;
-            if (_whisperModelManager.DeleteModel())
+            if (_sherpaModelManager == null || IsTranscriptionModelDownloading) return;
+            if (_sherpaModelManager.DeleteModel())
             {
                 _notificationService.ShowNotification("文字起こしモデルを削除しました", "\uE74D");
             }

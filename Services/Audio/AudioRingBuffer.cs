@@ -89,6 +89,8 @@ namespace Caiqelle.Services.Audio
         public DateTimeOffset CapturedEndUtc { get; }
         public AudioCaptureSource Source { get; }
         public AudioQualityPreset QualityPreset { get; }
+        /// <summary>100ms バケット単位のマイク優勢比率（0.0 = システム音声、1.0 = マイク音声）。録音ソース「両方」時の話者識別に利用</summary>
+        public float[]? MicRatios { get; }
 
         public int BytesPerSample => BitsPerSample / 8;
         public int BytesPerFrame => Channels * BytesPerSample;
@@ -104,7 +106,8 @@ namespace Caiqelle.Services.Audio
             int bitsPerSample,
             DateTimeOffset capturedEndUtc,
             AudioCaptureSource source,
-            AudioQualityPreset qualityPreset = AudioQualityPreset.Medium)
+            AudioQualityPreset qualityPreset = AudioQualityPreset.Medium,
+            float[]? micRatios = null)
         {
             PcmBytes = pcmBytes ?? Array.Empty<byte>();
             SampleRate = sampleRate;
@@ -113,6 +116,25 @@ namespace Caiqelle.Services.Audio
             CapturedEndUtc = capturedEndUtc;
             Source = source;
             QualityPreset = qualityPreset;
+            MicRatios = micRatios;
+        }
+
+        /// <summary>
+        /// 指定区間 [start, end] における平均マイク比率（0.0〜1.0）を返す。データがない場合は -1.0f。
+        /// </summary>
+        public float GetAverageMicRatio(TimeSpan start, TimeSpan end)
+        {
+            if (MicRatios == null || MicRatios.Length == 0) return -1.0f;
+            int firstIdx = Math.Clamp((int)Math.Floor(start.TotalSeconds * AudioRingBuffer.PeakBucketsPerSecond), 0, MicRatios.Length - 1);
+            int lastIdx = Math.Clamp((int)Math.Ceiling(end.TotalSeconds * AudioRingBuffer.PeakBucketsPerSecond), firstIdx, MicRatios.Length - 1);
+            double sum = 0.0;
+            int count = 0;
+            for (int i = firstIdx; i <= lastIdx; i++)
+            {
+                sum += MicRatios[i];
+                count++;
+            }
+            return count > 0 ? (float)(sum / count) : -1.0f;
         }
 
         /// <summary>
@@ -260,8 +282,10 @@ namespace Caiqelle.Services.Audio
         private long _totalBytesWritten;
         private long _validBytes;
 
-        // 波形ピークキュー（最大 18,000 要素 ≒ 72KB、オンデマンド増加・即解放）
+        // 波形ピークキューおよび 100ms 単位のマイク比率キュー（最大 18,000 要素 ≒ 各 72KB、オンデマンド増加・即解放）
         private readonly Queue<float> _peakQueue = new();
+        private readonly Queue<float> _micRatioQueue = new();
+        private float _latestMicRatio;
 
         // 現在の 100ms バケット集計状態（RMS + Peak ハイブリッドで音量の抑揚を鮮明に表現）
         private int _currentBucketBytes;
@@ -344,6 +368,10 @@ namespace Caiqelle.Services.Audio
                     while (_peakQueue.Count > _maxPeakBuckets)
                     {
                         _peakQueue.Dequeue();
+                    }
+                    while (_micRatioQueue.Count > _maxPeakBuckets)
+                    {
+                        _micRatioQueue.Dequeue();
                     }
                 }
                 else
@@ -442,10 +470,14 @@ namespace Caiqelle.Services.Audio
         /// Float32 サンプル列をソフトニー・ピークリミッター＋TPDF ディザ（16bit 時）で高精度 PCM 変換し書き込む。
         /// -1.0 dBFS までは 1:1 の無着色パススルーを維持し、ピーク超過時のみ滑らかにリミットする。
         /// </summary>
-        public void WriteStereoFloatSoftClipped(ReadOnlySpan<float> interleavedSamples, byte[] scratchPcmBuffer)
+        public void WriteStereoFloatSoftClipped(ReadOnlySpan<float> interleavedSamples, byte[] scratchPcmBuffer, float micRatio = 0.0f)
         {
             AudioQualitySpec spec;
-            lock (_lock) { spec = _spec; }
+            lock (_lock)
+            {
+                spec = _spec;
+                _latestMicRatio = Math.Clamp(micRatio, 0.0f, 1.0f);
+            }
 
             int sampleCount = interleavedSamples.Length - (interleavedSamples.Length % spec.Channels);
             if (sampleCount <= 0) return;
@@ -550,7 +582,8 @@ namespace Caiqelle.Services.Audio
                 var output = new byte[copyLen];
                 long oldestAbs = _totalBytesWritten - _validBytes;
                 CopyRangeUnsafe(oldestAbs, output, 0, copyLen);
-                var clip = new AudioClipSnapshot(output, _spec.SampleRate, _spec.Channels, _spec.BitsPerSample, now, source, _spec.Preset);
+                float[]? micRatios = _micRatioQueue.Count > 0 ? _micRatioQueue.ToArray() : null;
+                var clip = new AudioClipSnapshot(output, _spec.SampleRate, _spec.Channels, _spec.BitsPerSample, now, source, _spec.Preset, micRatios);
                 return (waveform, clip);
             }
         }
@@ -580,8 +613,41 @@ namespace Caiqelle.Services.Audio
                 var output = new byte[length];
                 long oldestAbs = _totalBytesWritten - _validBytes;
                 CopyRangeUnsafe(oldestAbs + startByte, output, 0, length);
-                return new AudioClipSnapshot(output, _spec.SampleRate, _spec.Channels, _spec.BitsPerSample, DateTimeOffset.UtcNow, source, _spec.Preset);
+
+                float[]? slicedMicRatios = SliceMicRatiosUnsafe(startFromOldest, endFromOldest);
+                return new AudioClipSnapshot(output, _spec.SampleRate, _spec.Channels, _spec.BitsPerSample, DateTimeOffset.UtcNow, source, _spec.Preset, slicedMicRatios);
             }
+        }
+
+        /// <summary>
+        /// 絶対バイト範囲 [startAbsByte, endAbsByte] の平均マイク比率（0.0〜1.0）を取得する（ライブ文字起こし話者判定用）
+        /// </summary>
+        public float GetAverageMicRatioForAbsoluteRange(long startAbsByte, long endAbsByte)
+        {
+            lock (_lock)
+            {
+                if (_micRatioQueue.Count == 0 || _validBytes <= 0) return -1.0f;
+                long oldestAbs = _totalBytesWritten - _validBytes;
+                double startSec = Math.Max(0.0, (double)(startAbsByte - oldestAbs) / _spec.BytesPerSecond);
+                double endSec = Math.Max(startSec, (double)(endAbsByte - oldestAbs) / _spec.BytesPerSecond);
+                float[]? slice = SliceMicRatiosUnsafe(TimeSpan.FromSeconds(startSec), TimeSpan.FromSeconds(endSec));
+                if (slice == null || slice.Length == 0) return -1.0f;
+                double sum = 0.0;
+                for (int i = 0; i < slice.Length; i++) sum += slice[i];
+                return (float)(sum / slice.Length);
+            }
+        }
+
+        private float[]? SliceMicRatiosUnsafe(TimeSpan startFromOldest, TimeSpan endFromOldest)
+        {
+            if (_micRatioQueue.Count == 0) return null;
+            float[] all = _micRatioQueue.ToArray();
+            int firstIdx = Math.Clamp((int)Math.Floor(Math.Max(0.0, startFromOldest.TotalSeconds) * PeakBucketsPerSecond), 0, all.Length - 1);
+            int lastIdx = Math.Clamp((int)Math.Ceiling(Math.Max(0.0, endFromOldest.TotalSeconds) * PeakBucketsPerSecond), firstIdx, all.Length - 1);
+            int count = lastIdx - firstIdx + 1;
+            var result = new float[count];
+            Array.Copy(all, firstIdx, result, 0, count);
+            return result;
         }
 
         public AudioClipSnapshot ExtractTail(TimeSpan duration, AudioCaptureSource source)
@@ -671,6 +737,9 @@ namespace Caiqelle.Services.Audio
             _chunks.TrimExcess();
             _peakQueue.Clear();
             _peakQueue.TrimExcess();
+            _micRatioQueue.Clear();
+            _micRatioQueue.TrimExcess();
+            _latestMicRatio = 0.0f;
             _firstChunkAbsPos = 0;
             _totalBytesWritten = 0;
             _validBytes = 0;
@@ -761,6 +830,12 @@ namespace Caiqelle.Services.Audio
             while (_peakQueue.Count > _maxPeakBuckets)
             {
                 _peakQueue.Dequeue();
+            }
+
+            _micRatioQueue.Enqueue(_latestMicRatio);
+            while (_micRatioQueue.Count > _maxPeakBuckets)
+            {
+                _micRatioQueue.Dequeue();
             }
 
             _currentBucketBytes = 0;

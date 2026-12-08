@@ -17,6 +17,7 @@ namespace Caiqelle.Views
         private readonly IntPtr _hwnd;
         private readonly AppWindow _appWindow;
         private readonly ThemeService? _themeService;
+        private AudioTranscriptWindow? _transcriptWindow;
         private bool _isSyncingSeekSlider;
 
         [DllImport("user32.dll")]
@@ -58,11 +59,11 @@ namespace Caiqelle.Views
             NativeMethods.DwmExtendFrameIntoClientArea(_hwnd, ref margins);
             NativeMethods.RemoveWindowBorder(_hwnd);
 
-            // 初期サイズ（シークバー込みで余裕のある 792x500）とモニター中央配置
+            // 初期サイズ（スッキリしたプレビュー 860x496）とモニター中央配置
             double dpiScale = NativeMethods.GetDpiForWindow(_hwnd) / 96.0;
             if (dpiScale <= 0) dpiScale = 1.0;
-            int width = (int)Math.Round(792 * dpiScale);
-            int height = (int)Math.Round(500 * dpiScale);
+            int width = (int)Math.Round(860 * dpiScale);
+            int height = (int)Math.Round(496 * dpiScale);
             _appWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
 
             var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
@@ -74,7 +75,8 @@ namespace Caiqelle.Views
                     wa.Y + (wa.Height - height) / 2));
             }
 
-            // 録音ソース SelectorBar の初期選択を同期
+            // モード SelectorBar と録音ソース SelectorBar の初期選択を同期
+            ModeSelectorBar.SelectedItem = ViewModel.IsRecorderMode ? ModeItemRecorder : ModeItemRewind;
             SourceSelectorBar.SelectedItem = ViewModel.SelectedSourceIndex switch
             {
                 1 => SourceItemMic,
@@ -89,6 +91,8 @@ namespace Caiqelle.Views
             WaveformCanvas.EditorZoomChanged += OnEditorZoomChanged;
             ViewModel.WaveformStateUpdated += WaveformCanvas.UpdateState;
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+            ViewModel.TranscriptWindowVisibilityRequested += OnTranscriptWindowVisibilityRequested;
+            _appWindow.Changed += OnAppWindowChanged;
 
             StartRecordingDotPulseAnimation();
             WaveformCanvas.StartAnimation();
@@ -100,6 +104,12 @@ namespace Caiqelle.Views
 
             Closed += OnWindowClosed;
             ViewModel.StartUiPolling(DispatcherQueue);
+
+            // バックグラウンドで既に文字起こしが稼働中、または履歴が残っている場合は自動でテキスト表示ウィンドウを開く
+            if (ViewModel.IsLiveTranscriptionRunning || ViewModel.HasTranscriptResult)
+            {
+                OnTranscriptWindowVisibilityRequested(true);
+            }
         }
 
         private void StartRecordingDotPulseAnimation()
@@ -154,6 +164,12 @@ namespace Caiqelle.Views
             });
         }
 
+        private void ModeSelectorBar_SelectionChanged(Microsoft.UI.Xaml.Controls.SelectorBar sender, Microsoft.UI.Xaml.Controls.SelectorBarSelectionChangedEventArgs args)
+        {
+            bool isRecorder = sender.SelectedItem == ModeItemRecorder;
+            ViewModel.SetRecorderMode(isRecorder);
+        }
+
         private void SourceSelectorBar_SelectionChanged(Microsoft.UI.Xaml.Controls.SelectorBar sender, Microsoft.UI.Xaml.Controls.SelectorBarSelectionChangedEventArgs args)
         {
             if (sender.SelectedItem == SourceItemMic)
@@ -189,54 +205,94 @@ namespace Caiqelle.Views
             }
         }
 
-        private async void TranscribeButton_Click(object sender, RoutedEventArgs e)
+        private async void ToggleLiveTranscription_Click(object sender, RoutedEventArgs e)
         {
             if (!ViewModel.IsTranscriptionAvailable)
             {
-                var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
-                {
-                    Title = "文字起こし",
-                    Content = "現在は使用できません",
-                    CloseButtonText = "OK",
-                    DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
-                    XamlRoot = RootGrid.XamlRoot
-                };
-                await dialog.ShowAsync();
+                await ShowUnavailableDialogAsync();
                 return;
             }
 
-            if (!ViewModel.IsWhisperModelDownloaded)
+            if (!ViewModel.IsLiveTranscriptionRunning && !ViewModel.IsTranscriptionModelDownloaded)
             {
-                var confirm = new Microsoft.UI.Xaml.Controls.ContentDialog
-                {
-                    Title = "音声認識モデルのダウンロード",
-                    Content = "初回のみ高精度音声認識モデル（約 190 MB）を GitHub Releases からダウンロードします。\nダウンロード完了後はオフラインで利用でき、アプリを更新しても再ダウンロードは不要です。\n\nダウンロードして文字起こしを開始しますか？",
-                    PrimaryButtonText = "ダウンロードして開始",
-                    CloseButtonText = "キャンセル",
-                    DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Primary,
-                    XamlRoot = RootGrid.XamlRoot,
-                    RequestedTheme = RootGrid.ActualTheme
-                };
-                var result = await confirm.ShowAsync();
-                if (result != Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary)
-                {
-                    return;
-                }
+                if (!await ConfirmModelDownloadAsync()) return;
             }
 
-            await ViewModel.StartTranscriptionAsync();
+            await ViewModel.ToggleLiveTranscriptionAsync();
         }
 
-        private async void SaveTranscriptButton_Click(object sender, RoutedEventArgs e)
+        private async void TranscribeFileButton_Click(object sender, RoutedEventArgs e)
         {
-            await ViewModel.SaveTranscriptAsync(_hwnd);
-        }
-
-        private void TranscriptSegmentList_ItemClick(object sender, Microsoft.UI.Xaml.Controls.ItemClickEventArgs e)
-        {
-            if (e.ClickedItem is Services.Audio.AudioTranscriptSegment seg)
+            if (!ViewModel.IsTranscriptionAvailable)
             {
-                ViewModel.SeekToSegment(seg);
+                await ShowUnavailableDialogAsync();
+                return;
+            }
+
+            if (!ViewModel.IsTranscriptionModelDownloaded)
+            {
+                if (!await ConfirmModelDownloadAsync()) return;
+            }
+
+            await ViewModel.PickAndTranscribeAudioFileAsync(_hwnd);
+        }
+
+        private async System.Threading.Tasks.Task ShowUnavailableDialogAsync()
+        {
+            var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                Title = "文字起こし",
+                Content = "現在は使用できません",
+                CloseButtonText = "OK",
+                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
+                XamlRoot = RootGrid.XamlRoot
+            };
+            await dialog.ShowAsync();
+        }
+
+        private async System.Threading.Tasks.Task<bool> ConfirmModelDownloadAsync()
+        {
+            var confirm = new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                Title = "日本語音声認識・話者識別モデルのダウンロード",
+                Content = "初回のみ日本語高精度モデル + 話者識別モデル（ReazonSpeech k2-v2 INT8 + 3D-Speaker / 約 198 MB / Apache 2.0）を公式サーバーからダウンロードします。\nダウンロード状況はプレビューウィンドウ上部に表示され、完了後はオフラインで動作します。\n\nダウンロードを開始しますか？",
+                PrimaryButtonText = "ダウンロードして開始",
+                CloseButtonText = "キャンセル",
+                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Primary,
+                XamlRoot = RootGrid.XamlRoot,
+                RequestedTheme = RootGrid.ActualTheme
+            };
+            var result = await confirm.ShowAsync();
+            return result == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary;
+        }
+
+        private void OnTranscriptWindowVisibilityRequested(bool show)
+        {
+            DispatcherQueue?.TryEnqueue(() =>
+            {
+                if (show)
+                {
+                    if (_transcriptWindow == null)
+                    {
+                        _transcriptWindow = new AudioTranscriptWindow(ViewModel, _themeService);
+                        _transcriptWindow.Closed += (_, _) => _transcriptWindow = null;
+                    }
+                    _transcriptWindow.DockNextTo(_appWindow.Position, _appWindow.Size);
+                    _transcriptWindow.ShowDocked();
+                }
+                else
+                {
+                    try { _transcriptWindow?.Close(); } catch { }
+                    _transcriptWindow = null;
+                }
+            });
+        }
+
+        private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+        {
+            if (_transcriptWindow != null && (args.DidPositionChange || args.DidSizeChange))
+            {
+                _transcriptWindow.DockNextTo(sender.Position, sender.Size);
             }
         }
 
@@ -285,23 +341,49 @@ namespace Caiqelle.Views
             await ViewModel.SaveAudioAsync(_hwnd);
         }
 
+        private async void RecorderToggleButton_Click(object sender, RoutedEventArgs e)
+        {
+            await ViewModel.ToggleRecorderRecordingAsync(_hwnd);
+        }
+
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             Close();
+        }
+
+        private void RootGrid_DragOver(object sender, DragEventArgs e)
+        {
+            if (e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
+            {
+                e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+            }
+        }
+
+        private async void RootGrid_Drop(object sender, DragEventArgs e)
+        {
+            if (!e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+            var items = await e.DataView.GetStorageItemsAsync();
+            foreach (var item in items)
+            {
+                if (item is Windows.Storage.StorageFile file)
+                {
+                    string ext = System.IO.Path.GetExtension(file.Path);
+                    if (ext.Equals(".wav", StringComparison.OrdinalIgnoreCase)
+                        || ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase)
+                        || ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await ViewModel.TranscribeAudioFilePathAsync(file.Path);
+                        break;
+                    }
+                }
+            }
         }
 
         private async void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
         {
             if (e.Key == Windows.System.VirtualKey.Escape)
             {
-                if (ViewModel.IsTranscriptionPanelOpen)
-                {
-                    ViewModel.CloseTranscriptionPanelCommand.Execute(null);
-                }
-                else
-                {
-                    Close();
-                }
+                Close();
                 e.Handled = true;
             }
             else if (e.Key == Windows.System.VirtualKey.Space)
@@ -322,6 +404,11 @@ namespace Caiqelle.Views
 
         private void OnWindowClosed(object sender, WindowEventArgs args)
         {
+            _appWindow.Changed -= OnAppWindowChanged;
+            ViewModel.TranscriptWindowVisibilityRequested -= OnTranscriptWindowVisibilityRequested;
+            try { _transcriptWindow?.Close(); } catch { }
+            _transcriptWindow = null;
+
             WaveformCanvas.StopAnimation();
             if (_themeService != null)
             {
@@ -332,7 +419,8 @@ namespace Caiqelle.Views
             WaveformCanvas.EditorZoomChanged -= OnEditorZoomChanged;
             ViewModel.WaveformStateUpdated -= WaveformCanvas.UpdateState;
             ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
-            ViewModel.Dispose();
+            // Singleton の ViewModel はウィンドウを閉じても破棄せず UI ポーリングのみ停止（バックグラウンド文字起こしを維持）
+            ViewModel.StopUiPolling();
         }
     }
 }

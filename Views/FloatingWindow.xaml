@@ -20,9 +20,20 @@
                 <Border Background="{StaticResource WindowTopGlowBrush}" CornerRadius="12" IsHitTestVisible="False" />
 
                 <StackPanel x:Name="CaptureButtonsPanel" VerticalAlignment="Center" Padding="14,12" Spacing="12" Visibility="Visible">
-                    <!-- 上段: キャプチャ (左 ヒーローカード / 右 3行リスト) -->
+                    <!-- 上段: キャプチャ + 上部「自動クリップボードコピー」トグル -->
                     <StackPanel Spacing="6">
-                        <TextBlock Text="キャプチャ" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="6,0,0,0" />
+                        <Grid Margin="6,0,4,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="キャプチャ" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="自動クリップボードコピー" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                <ToggleSwitch IsOn="{x:Bind ViewModel.IsAutoCopyToClipboard, Mode=TwoWay}"
+                                              OnContent="" OffContent="" MinWidth="0" Padding="0" Margin="0,-4,-8,-4" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
 
                         <Grid ColumnSpacing="14" Padding="4,3">
                             <Grid.ColumnDefinitions>

@@ -10,7 +10,12 @@
     mc:Ignorable="d"
     Title="Caiqelle - 音声リワインド">
 
-    <Grid x:Name="RootGrid" Background="Transparent" KeyDown="RootGrid_KeyDown">
+    <Grid x:Name="RootGrid"
+          Background="Transparent"
+          KeyDown="RootGrid_KeyDown"
+          AllowDrop="True"
+          DragOver="RootGrid_DragOver"
+          Drop="RootGrid_Drop">
         <Border Background="{StaticResource BentoWindowSurfaceBrush}"
                 BorderBrush="{StaticResource BentoCardBorderBrush}"
                 BorderThickness="1"
@@ -37,10 +42,12 @@
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE720;" FontSize="18" Foreground="{StaticResource FluentPrimaryBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="音声リワインド" FontSize="17" FontWeight="Bold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                            <Border Background="{StaticResource FluentPrimaryBrush}" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
-                                <TextBlock Text="Preview" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource FluentOnPrimaryBrush}" />
-                            </Border>
+                            <SelectorBar x:Name="ModeSelectorBar"
+                                         SelectionChanged="ModeSelectorBar_SelectionChanged"
+                                         VerticalAlignment="Center">
+                                <SelectorBarItem x:Name="ModeItemRewind" Text="音声リワインド" />
+                                <SelectorBarItem x:Name="ModeItemRecorder" Text="通常レコーダー" />
+                            </SelectorBar>
                         </StackPanel>
 
                         <SelectorBar Grid.Column="1"
@@ -112,6 +119,44 @@
                             </Grid>
                         </Border>
 
+                        <!-- モデルダウンロード進捗バナー（ダウンロード中のみプレビュー上部に表示） -->
+                        <Border Visibility="{x:Bind ViewModel.IsModelDownloading, Mode=OneWay}"
+                                Background="{StaticResource FluentPrimaryContainerGlassBrush}"
+                                BorderBrush="{StaticResource HeroCardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="12,8">
+                            <Grid ColumnSpacing="10" RowSpacing="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0"
+                                           Text="{x:Bind ViewModel.ModelDownloadStatusText, Mode=OneWay}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                                <Button Grid.Row="0" Grid.Column="1" Grid.RowSpan="2"
+                                        Content="キャンセル"
+                                        Style="{StaticResource FluentSubtleDangerButtonStyle}"
+                                        Command="{x:Bind ViewModel.CancelModelDownloadCommand}"
+                                        Padding="10,4"
+                                        CornerRadius="6"
+                                        FontSize="11.5"
+                                        VerticalAlignment="Center" />
+                                <ProgressBar Grid.Row="1" Grid.Column="0"
+                                             Minimum="0" Maximum="100"
+                                             Value="{x:Bind ViewModel.ModelDownloadProgress, Mode=OneWay}"
+                                             VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+
                         <InfoBar IsOpen="{x:Bind ViewModel.HasWarning, Mode=OneWay}"
                                  IsClosable="False"
                                  Severity="Warning"
@@ -134,8 +179,8 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <!-- 中央ヒーロータイマー（エディター時のみ切り出し範囲を 1 行表示） -->
-                            <StackPanel Grid.Row="0" HorizontalAlignment="Center" Spacing="2">
+                            <!-- 中央ヒーロータイマー（リワインド時 / 通常レコーダー時で切替） -->
+                            <StackPanel Grid.Row="0" HorizontalAlignment="Center" Spacing="2" Visibility="{x:Bind ViewModel.IsRewindMode, Mode=OneWay}">
                                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <TextBlock Text="{x:Bind ViewModel.MainTimerText, Mode=OneWay}"
                                                FontSize="28"
@@ -166,11 +211,28 @@
                                            Visibility="{x:Bind ViewModel.IsEditorMode, Mode=OneWay}" />
                             </StackPanel>
 
+                            <StackPanel Grid.Row="0" HorizontalAlignment="Center" Spacing="2" Visibility="{x:Bind ViewModel.IsRecorderMode, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind ViewModel.RecorderTimerText, Mode=OneWay}"
+                                               FontSize="30"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <Border Background="{StaticResource FluentPrimaryBrush}"
+                                            CornerRadius="4"
+                                            Padding="6,2"
+                                            VerticalAlignment="Center"
+                                            Visibility="{x:Bind ViewModel.IsRecorderRecording, Mode=OneWay}">
+                                        <TextBlock Text="REC" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource FluentOnPrimaryBrush}" />
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+
                             <!-- Win2D 波形（プレビュー：中央→右端スクロール / エディター：全体トリミング） -->
                             <views:AudioWaveformCanvas x:Name="WaveformCanvas" Grid.Row="1" MinHeight="152" />
 
-                            <!-- プレビュー・エディター共通シークバー -->
-                            <Grid Grid.Row="2" ColumnSpacing="10" Margin="4,0">
+                            <!-- プレビュー・エディター共通シークバー（通常レコーダーモード時は非表示） -->
+                            <Grid Grid.Row="2" ColumnSpacing="10" Margin="4,0" Visibility="{x:Bind ViewModel.IsRewindMode, Mode=OneWay}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
@@ -221,7 +283,7 @@
                         </Grid>
                     </Border>
 
-                    <!-- Row 3: 再生コントロール & 書き出しバー -->
+                    <!-- Row 3: 再生コントロール & 文字起こし・書き出しバー -->
                     <Grid Grid.Row="3" ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -229,8 +291,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- 左: 再生・スキップ・経過時間 -->
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <!-- 左: リワインド時は再生・スキップ / 通常レコーダー時は録音開始・一時停止・停止 -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Visibility="{x:Bind ViewModel.IsRewindMode, Mode=OneWay}">
                             <Button Width="42" Height="42"
                                     CornerRadius="21"
                                     Padding="0"
@@ -264,33 +326,70 @@
                             </Button>
                         </StackPanel>
 
-                        <!-- 右: エディター切替・文字起こし・保存形式・保存ボタン -->
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Visibility="{x:Bind ViewModel.IsRecorderMode, Mode=OneWay}">
+                            <Button Style="{StaticResource FluentFilledPrimaryButtonStyle}"
+                                    Click="RecorderToggleButton_Click"
+                                    Padding="14,8"
+                                    CornerRadius="6"
+                                    ToolTipService.ToolTip="通常レコーダーの録音開始 / 停止して保存">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.RecorderActionButtonGlyph, Mode=OneWay}" FontSize="13" />
+                                    <TextBlock Text="{x:Bind ViewModel.RecorderActionButtonText, Mode=OneWay}" FontSize="12.5" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Style="{StaticResource FluentPillTonalButtonStyle}"
+                                    Command="{x:Bind ViewModel.ToggleRecorderPauseCommand}"
+                                    Visibility="{x:Bind ViewModel.IsRecorderRecording, Mode=OneWay}"
+                                    Padding="11,8"
+                                    CornerRadius="6"
+                                    ToolTipService.ToolTip="録音を一時停止 / 再開">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.RecorderPauseButtonGlyph, Mode=OneWay}" FontSize="12.5" />
+                                    <TextBlock Text="{x:Bind ViewModel.RecorderPauseButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- 右: エディター切替・リアルタイム文字起こしON/停止・ファイル文字起こし・保存 -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                             <Button Style="{StaticResource FluentPillTonalButtonStyle}"
                                     Command="{x:Bind ViewModel.ToggleEditorModeCommand}"
+                                    Visibility="{x:Bind ViewModel.IsRewindMode, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.HasBufferedAudio, Mode=OneWay}"
-                                    Padding="12,7"
+                                    Padding="10,7"
                                     CornerRadius="6"
                                     ToolTipService.ToolTip="トリミング編集モード切替">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.EditorToggleGlyph, Mode=OneWay}" FontSize="13" />
-                                    <TextBlock Text="{x:Bind ViewModel.EditorToggleText, Mode=OneWay}" FontSize="12.5" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.EditorToggleGlyph, Mode=OneWay}" FontSize="12.5" />
+                                    <TextBlock Text="{x:Bind ViewModel.EditorToggleText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Button>
 
                             <Button Style="{StaticResource FluentPillTonalButtonStyle}"
-                                    Click="TranscribeButton_Click"
-                                    IsEnabled="{x:Bind ViewModel.HasBufferedAudio, Mode=OneWay}"
-                                    Padding="12,7"
+                                    Click="ToggleLiveTranscription_Click"
+                                    IsEnabled="{x:Bind ViewModel.CanToggleLiveTranscription, Mode=OneWay}"
+                                    Padding="10,7"
                                     CornerRadius="6"
-                                    ToolTipService.ToolTip="ローカル高精度モデルで文字起こし">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8D2;" FontSize="13" />
-                                    <TextBlock Text="文字起こし" FontSize="12.5" />
+                                    ToolTipService.ToolTip="{x:Bind ViewModel.LiveToggleButtonToolTip, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.LiveToggleButtonGlyph, Mode=OneWay}" FontSize="12.5" />
+                                    <TextBlock Text="{x:Bind ViewModel.LiveToggleButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Button>
 
-                            <ComboBox Width="88"
+                            <Button Style="{StaticResource FluentPillTonalButtonStyle}"
+                                    Click="TranscribeFileButton_Click"
+                                    Padding="10,7"
+                                    CornerRadius="6"
+                                    ToolTipService.ToolTip="WAV / M4A / MP3 ファイルを指定して文字起こし">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8E5;" FontSize="12.5" />
+                                    <TextBlock Text="ファイル文字起こし" FontSize="12" />
+                                </StackPanel>
+                            </Button>
+
+                            <ComboBox Width="82"
                                       SelectedIndex="{x:Bind ViewModel.SelectedExportFormatIndex, Mode=TwoWay}"
                                       VerticalAlignment="Center">
                                 <ComboBoxItem Content="M4A" />
@@ -300,163 +399,18 @@
 
                             <Button Style="{StaticResource FluentFilledPrimaryButtonStyle}"
                                     Click="SaveButton_Click"
+                                    Visibility="{x:Bind ViewModel.IsRewindMode, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.HasBufferedAudio, Mode=OneWay}"
-                                    Padding="16,7"
+                                    Padding="14,7"
                                     CornerRadius="6"
                                     ToolTipService.ToolTip="保存 (Ctrl+S)">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74E;" FontSize="13" />
-                                    <TextBlock Text="{x:Bind ViewModel.SaveButtonText, Mode=OneWay}" FontSize="12.5" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74E;" FontSize="12.5" />
+                                    <TextBlock Text="{x:Bind ViewModel.SaveButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Button>
                         </StackPanel>
                     </Grid>
-                </Grid>
-
-                <!-- 文字起こし結果オーバーレイパネル -->
-                <Grid Visibility="{x:Bind ViewModel.IsTranscriptionPanelOpen, Mode=OneWay}"
-                      Background="#99000000"
-                      CornerRadius="12"
-                      Padding="24">
-                    <Border Background="{StaticResource BentoWindowSurfaceBrush}"
-                            BorderBrush="{StaticResource BentoCardBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="12"
-                            Padding="18,16">
-                        <Grid RowSpacing="12">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <!-- ヘッダー -->
-                            <Grid Grid.Row="0" ColumnSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8D2;" FontSize="16" Foreground="{StaticResource FluentPrimaryBrush}" />
-                                    <TextBlock Text="文字起こし結果" FontSize="15.5" FontWeight="Bold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                </StackPanel>
-                                <TextBlock Grid.Column="1"
-                                           Text="{x:Bind ViewModel.TranscriptionStatusText, Mode=OneWay}"
-                                           FontSize="12"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           VerticalAlignment="Center"
-                                           HorizontalAlignment="Right"
-                                           TextTrimming="CharacterEllipsis" />
-                                <Button Grid.Column="2"
-                                        Style="{StaticResource FluentIconButtonStyle}"
-                                        Width="30" Height="30"
-                                        Command="{x:Bind ViewModel.CloseTranscriptionPanelCommand}"
-                                        ToolTipService.ToolTip="閉じる (Esc)">
-                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="12" />
-                                </Button>
-                            </Grid>
-
-                            <!-- 進捗バー（処理中のみ表示） -->
-                            <Grid Grid.Row="1" ColumnSpacing="10" Visibility="{x:Bind ViewModel.IsTranscriptionBusy, Mode=OneWay}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ProgressBar Grid.Column="0"
-                                             Minimum="0" Maximum="100"
-                                             Value="{x:Bind ViewModel.TranscriptionProgress, Mode=OneWay}"
-                                             VerticalAlignment="Center" />
-                                <Button Grid.Column="1"
-                                        Content="キャンセル"
-                                        Style="{StaticResource FluentSubtleDangerButtonStyle}"
-                                        Command="{x:Bind ViewModel.CancelTranscriptionCommand}"
-                                        Padding="10,4"
-                                        CornerRadius="6"
-                                        FontSize="12" />
-                            </Grid>
-
-                            <!-- セグメント一覧（クリックで該当時刻へシーク） -->
-                            <Border Grid.Row="2"
-                                    Background="{StaticResource BentoCardBackgroundBrush}"
-                                    BorderBrush="{StaticResource BentoCardBorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="8"
-                                    Padding="8">
-                                <ListView ItemsSource="{x:Bind ViewModel.TranscriptSegments}"
-                                          IsItemClickEnabled="True"
-                                          SelectionMode="None"
-                                          ItemClick="TranscriptSegmentList_ItemClick">
-                                    <ListView.ItemTemplate>
-                                        <DataTemplate x:DataType="audio:AudioTranscriptSegment">
-                                            <Grid Padding="6,5" ColumnSpacing="10">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0"
-                                                        Background="{StaticResource FluentPrimaryContainerGlassBrush}"
-                                                        CornerRadius="4"
-                                                        Padding="6,2"
-                                                        VerticalAlignment="Top">
-                                                    <TextBlock Text="{x:Bind TimestampLabel}"
-                                                               FontSize="11"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                </Border>
-                                                <TextBlock Grid.Column="1"
-                                                           Text="{x:Bind Text}"
-                                                           FontSize="13"
-                                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                           TextWrapping="Wrap"
-                                                           IsTextSelectionEnabled="True" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ListView.ItemTemplate>
-                                </ListView>
-                            </Border>
-
-                            <!-- フッター操作バー -->
-                            <Grid Grid.Row="3" ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <CheckBox Grid.Column="0"
-                                          Content="コピー・保存時にタイムスタンプを含める"
-                                          IsChecked="{x:Bind ViewModel.IncludeTimestamps, Mode=TwoWay}"
-                                          FontSize="12"
-                                          VerticalAlignment="Center" />
-
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                                    <Button Style="{StaticResource FluentPillTonalButtonStyle}"
-                                            Command="{x:Bind ViewModel.CopyTranscriptCommand}"
-                                            IsEnabled="{x:Bind ViewModel.HasTranscriptResult, Mode=OneWay}"
-                                            Padding="12,6"
-                                            CornerRadius="6">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C8;" FontSize="12.5" />
-                                            <TextBlock Text="コピー" FontSize="12.5" FontWeight="SemiBold" />
-                                        </StackPanel>
-                                    </Button>
-
-                                    <Button Style="{StaticResource FluentFilledPrimaryButtonStyle}"
-                                            Click="SaveTranscriptButton_Click"
-                                            IsEnabled="{x:Bind ViewModel.HasTranscriptResult, Mode=OneWay}"
-                                            Padding="14,6"
-                                            CornerRadius="6">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74E;" FontSize="12.5" />
-                                            <TextBlock Text="テキスト保存" FontSize="12.5" FontWeight="SemiBold" />
-                                        </StackPanel>
-                                    </Button>
-                                </StackPanel>
-                            </Grid>
-                        </Grid>
-                    </Border>
                 </Grid>
             </Grid>
         </Border>

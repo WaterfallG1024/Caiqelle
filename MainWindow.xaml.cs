@@ -766,10 +766,33 @@ namespace Caiqelle
         {
             bool confirmed = await ShowConfirmDialogAsync(
                 "文字起こしモデルを削除しますか？",
-                "ダウンロード済みの高精度音声認識モデル（約 190 MB）を PC から削除します。次回文字起こし実行時に再度ダウンロードが必要になります。");
+                "ダウンロード済みの日本語音声認識・話者識別モデル（ReazonSpeech + 3D-Speaker / 約 198 MB）を PC から削除します。次回文字起こし実行時に再度ダウンロードが必要になります。");
             if (confirmed)
             {
                 ViewModel.DeleteTranscriptionModel();
+            }
+        }
+
+        private async void BrowseAutoExportTranscriptFolderBtn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FolderPicker
+                {
+                    SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary
+                };
+                picker.FileTypeFilter.Add("*");
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+                var folder = await picker.PickSingleFolderAsync();
+                if (folder != null && !string.IsNullOrWhiteSpace(folder.Path))
+                {
+                    ViewModel.SetAutoExportTranscriptFolder(folder.Path);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] BrowseAutoExportTranscriptFolder error: {ex.Message}");
             }
         }
 

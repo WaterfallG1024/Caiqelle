@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Caiqelle.Views.AudioTranscriptWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:audio="using:Caiqelle.Services.Audio"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Title="Caiqelle - 文字起こし">
+
+    <Grid x:Name="RootGrid"
+          Background="Transparent"
+          KeyDown="RootGrid_KeyDown"
+          AllowDrop="True"
+          DragOver="RootGrid_DragOver"
+          Drop="RootGrid_Drop">
+        <Border Background="{StaticResource BentoWindowSurfaceBrush}"
+                BorderBrush="{StaticResource BentoCardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Row 0: Notion AI 風ミニマルヘッダー + フラットアクションバー -->
+                <Grid Grid.Row="0" Padding="20,14,14,10" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <!-- 稼働インジケータードット -->
+                        <Ellipse x:Name="LivePulseDot"
+                                 Width="8" Height="8"
+                                 Fill="{StaticResource FluentPrimaryBrush}"
+                                 VerticalAlignment="Center"
+                                 Visibility="{x:Bind ViewModel.IsLiveTranscriptionRunning, Mode=OneWay}" />
+                        <FontIcon FontFamily="Segoe Fluent Icons"
+                                  Glyph="&#xE8D2;"
+                                  FontSize="15"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                  VerticalAlignment="Center" />
+                        <TextBlock Text="文字起こし"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center" />
+                        <Border Background="{StaticResource FluentPrimaryContainerGlassBrush}"
+                                CornerRadius="10"
+                                Padding="8,2"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind ViewModel.TranscriptModeBadgeText, Mode=OneWay}"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource FluentPrimaryBrush}" />
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 右上アイコンアクション群 -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                        <Button Style="{StaticResource FluentIconButtonStyle}"
+                                Width="30" Height="30"
+                                Click="SearchToggleButton_Click"
+                                ToolTipService.ToolTip="検索 (Ctrl+F)">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE721;" FontSize="12.5" />
+                        </Button>
+                        <Button Style="{StaticResource FluentIconButtonStyle}"
+                                Width="30" Height="30"
+                                Command="{x:Bind ViewModel.CopyTranscriptCommand}"
+                                IsEnabled="{x:Bind ViewModel.HasTranscriptResult, Mode=OneWay}"
+                                ToolTipService.ToolTip="すべてコピー">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C8;" FontSize="12.5" />
+                        </Button>
+                        <Button Style="{StaticResource FluentIconButtonStyle}"
+                                Width="30" Height="30"
+                                Click="SaveTranscriptButton_Click"
+                                IsEnabled="{x:Bind ViewModel.HasTranscriptResult, Mode=OneWay}"
+                                ToolTipService.ToolTip="テキスト / SRT 保存">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74E;" FontSize="12.5" />
+                        </Button>
+                        <Button Style="{StaticResource FluentIconButtonStyle}"
+                                Width="30" Height="30"
+                                Command="{x:Bind ViewModel.ClearTranscriptCommand}"
+                                IsEnabled="{x:Bind ViewModel.HasTranscriptResult, Mode=OneWay}"
+                                ToolTipService.ToolTip="表示をクリア">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74D;" FontSize="12.5" />
+                        </Button>
+                        <Border Width="1" Height="16" Background="{StaticResource BentoCardBorderBrush}" Margin="4,0" VerticalAlignment="Center" />
+                        <Button Style="{StaticResource FluentIconButtonStyle}"
+                                Width="30" Height="30"
+                                Click="CloseButton_Click"
+                                ToolTipService.ToolTip="閉じる (Esc)">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="12" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Row 1: さりげない区切り線 + 検索バー + ファイル処理時のみ表示されるスリム進捗バー -->
+                <StackPanel Grid.Row="1">
+                    <Border Height="1" Background="{StaticResource BentoCardBorderBrush}" Opacity="0.6" />
+                    <Grid Padding="20,8,16,4" ColumnSpacing="6" Visibility="{x:Bind ViewModel.IsTranscriptSearchVisible, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="TranscriptSearchBox"
+                                 Grid.Column="0"
+                                 PlaceholderText="テキスト・話者名で検索..."
+                                 Text="{x:Bind ViewModel.TranscriptSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 FontSize="12.5" />
+                        <Button Grid.Column="1"
+                                Style="{StaticResource FluentIconButtonStyle}"
+                                Width="28" Height="28"
+                                Command="{x:Bind ViewModel.ToggleTranscriptSearchCommand}"
+                                ToolTipService.ToolTip="検索を閉じる (Esc)">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="11" />
+                        </Button>
+                    </Grid>
+                    <Grid Padding="20,8,20,4" ColumnSpacing="10" Visibility="{x:Bind ViewModel.IsFileTranscriptionBusy, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ProgressBar Grid.Column="0"
+                                     Minimum="0" Maximum="100"
+                                     Value="{x:Bind ViewModel.FileTranscriptionProgress, Mode=OneWay}"
+                                     VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Content="キャンセル"
+                                Style="{StaticResource FluentSubtleDangerButtonStyle}"
+                                Command="{x:Bind ViewModel.CancelFileTranscriptionCommand}"
+                                Padding="8,3"
+                                CornerRadius="6"
+                                FontSize="11" />
+                    </Grid>
+                </StackPanel>
+
+                <!-- Row 2: Notion AI 風 クリーン・ドキュメント本文キャンバス -->
+                <Grid Grid.Row="2" Padding="20,8,12,8" RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 発話一覧（カード枠線なしのゆったりした議事録スタイル） -->
+                    <ListView Grid.Row="0"
+                              x:Name="TranscriptSegmentList"
+                              ItemsSource="{x:Bind ViewModel.FilteredTranscriptSegments}"
+                              IsItemClickEnabled="True"
+                              SelectionMode="None"
+                              ItemClick="TranscriptSegmentList_ItemClick">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="4,7,10,7" />
+                                <Setter Property="MinHeight" Value="0" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="audio:AudioTranscriptSegment">
+                                <StackPanel Spacing="3">
+                                    <!-- 話者名（クリックで一括リネーム） + 控えめな時刻 -->
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Button Visibility="{x:Bind HasSpeaker}"
+                                                Tag="{x:Bind SpeakerBadge}"
+                                                Click="SpeakerBadgeButton_Click"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Padding="2,0"
+                                                MinWidth="0"
+                                                MinHeight="0"
+                                                VerticalAlignment="Center"
+                                                ToolTipService.ToolTip="クリックして話者名を一括変更">
+                                            <TextBlock Text="{x:Bind SpeakerBadge}"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource FluentPrimaryBrush}" />
+                                        </Button>
+                                        <TextBlock Text="{x:Bind ShortTimeLabel}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   Opacity="0.65"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <!-- 読みやすい広め行間の本文 -->
+                                    <TextBlock Text="{x:Bind Text}"
+                                               FontSize="14.5"
+                                               LineHeight="24"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                               TextWrapping="Wrap"
+                                               IsTextSelectionEnabled="True" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <!-- ライブ発話中の仮テキスト（Notion AI のリアルタイム入力ライン風） -->
+                    <Grid Grid.Row="1"
+                          Visibility="{x:Bind ViewModel.HasLiveDraft, Mode=OneWay}"
+                          ColumnSpacing="10"
+                          Margin="4,2,10,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0"
+                                Width="2.5"
+                                CornerRadius="2"
+                                Background="{StaticResource FluentPrimaryBrush}"
+                                Opacity="0.75"
+                                Margin="0,3" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{x:Bind ViewModel.LiveDraftText, Mode=OneWay}"
+                                   FontSize="14"
+                                   LineHeight="22"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap" />
+                    </Grid>
+                </Grid>
+
+                <!-- Row 3: スリムな Notion 風ステータスフッター -->
+                <Border Grid.Row="3"
+                        BorderBrush="{StaticResource BentoCardBorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        Padding="20,7,16,8">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="{x:Bind ViewModel.TranscriptStatusText, Mode=OneWay}"
+                                   FontSize="11.5"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Opacity="0.8"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <CheckBox Grid.Column="1"
+                                  Content="時刻付き"
+                                  IsChecked="{x:Bind ViewModel.IncludeTimestamps, Mode=TwoWay}"
+                                  FontSize="11.5"
+                                  MinWidth="0"
+                                  Padding="6,0,0,0"
+                                  VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -354,8 +354,8 @@ namespace Caiqelle
             services.AddSingleton<RewindService>();
             services.AddSingleton<Services.Audio.AudioRewindService>();
             services.AddSingleton<Services.Audio.AudioExportService>();
-            services.AddSingleton<Services.Audio.WhisperModelManager>();
-            services.AddSingleton<Services.Audio.IAudioTranscriptionService, Services.Audio.WhisperTranscriptionService>();
+            services.AddSingleton<Services.Audio.SherpaModelManager>();
+            services.AddSingleton<Services.Audio.IAudioTranscriptionService, Services.Audio.SherpaTranscriptionService>();
             services.AddSingleton<HookService>();
             services.AddSingleton<ScreenshotService>();
             services.AddSingleton<OcrService>();
@@ -369,7 +369,7 @@ namespace Caiqelle
             services.AddTransient<ViewModels.FolderSelectionViewModel>();
             services.AddTransient<ViewModels.FloatingViewModel>();
             services.AddTransient<ViewModels.EditorViewModel>();
-            services.AddTransient<ViewModels.AudioRewindViewModel>();
+            services.AddSingleton<ViewModels.AudioRewindViewModel>();
             return services.BuildServiceProvider();
         }
 
@@ -627,6 +627,7 @@ namespace Caiqelle
             try { _trayIcon?.Dispose(); } catch { }
             try { Services.GetService<HookService>()?.Stop(); } catch { }
             try { Services.GetService<RewindService>()?.Stop(); } catch { }
+            try { Services.GetService<ViewModels.AudioRewindViewModel>()?.Dispose(); } catch { }
             try { Services.GetService<Services.Audio.AudioRewindService>()?.Dispose(); } catch { }
             try { Services.GetService<Services.Audio.AudioExportService>()?.Dispose(); } catch { }
             try { Services.GetService<ActionService>()?.Dispose(); } catch { }
