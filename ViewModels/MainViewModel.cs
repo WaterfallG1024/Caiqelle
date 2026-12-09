@@ -209,6 +209,12 @@ namespace Caiqelle.ViewModels
         public partial int SelectedRecorderAutoExportModeIndex { get; set; } = 2; // 既定 テキストと音声
 
         [ObservableProperty]
+        public partial bool IsRecorderCaiqelleBarEnabled { get; set; } = true;
+
+        [ObservableProperty]
+        public partial int SelectedCaiqelleBarPositionIndex { get; set; } = 0; // 既定 上部中央
+
+        [ObservableProperty]
         public partial bool IsAudioRewindStatusVisible { get; set; }
 
         [ObservableProperty]
@@ -808,6 +814,8 @@ namespace Caiqelle.ViewModels
             CustomTranscriptionDictionary = _settings.CustomTranscriptionDictionary;
             IsAutoTranscribeAfterSaveEnabled = _settings.IsAutoTranscribeAfterSaveEnabled;
             SelectedRecorderAutoExportModeIndex = (int)_settings.RecorderAutoExportMode;
+            IsRecorderCaiqelleBarEnabled = _settings.IsRecorderCaiqelleBarEnabled;
+            SelectedCaiqelleBarPositionIndex = (int)_settings.CaiqelleBarPosition;
             Services.Audio.JapaneseTextNormalizer.SetCustomReplacements(_settings.CustomTranscriptionDictionary);
             UpdateAudioRewindMemoryEstimateText();
             RefreshTranscriptionModelStatus();
@@ -849,6 +857,22 @@ namespace Caiqelle.ViewModels
             if (_isInitializing) return;
             _settings.RecorderAutoExportMode = (RecorderAutoExportMode)Math.Clamp(value, 0, 2);
             _settings.SaveSettings();
+        }
+
+        partial void OnIsRecorderCaiqelleBarEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsRecorderCaiqelleBarEnabled = value;
+            _settings.SaveSettings();
+            _settings.NotifyCaiqelleBarSettingsChanged();
+        }
+
+        partial void OnSelectedCaiqelleBarPositionIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            _settings.CaiqelleBarPosition = (CaiqelleBarPosition)Math.Clamp(value, 0, 3);
+            _settings.SaveSettings();
+            _settings.NotifyCaiqelleBarSettingsChanged();
         }
 
         public void SetAutoExportTranscriptFolder(string folderPath)

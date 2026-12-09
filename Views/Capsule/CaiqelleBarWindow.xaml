@@ -1,0 +1,223 @@
+<winuiex:WindowEx
+    x:Class="Caiqelle.Views.Capsule.CaiqelleBarWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:winuiex="using:WinUIEx"
+    Title="CaiqelleBar">
+
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <Grid.Resources>
+            <Storyboard x:Name="ExpandStoryboard">
+                <DoubleAnimation x:Name="ExpandWidthAnim"
+                                 Storyboard.TargetName="ExpandedBorder"
+                                 Storyboard.TargetProperty="Width"
+                                 EnableDependentAnimation="True"
+                                 To="400"
+                                 Duration="0:0:0.35">
+                    <DoubleAnimation.EasingFunction>
+                        <ExponentialEase EasingMode="EaseOut" Exponent="6"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation x:Name="ExpandHeightAnim"
+                                 Storyboard.TargetName="ExpandedBorder"
+                                 Storyboard.TargetProperty="Height"
+                                 EnableDependentAnimation="True"
+                                 To="248"
+                                 Duration="0:0:0.35">
+                    <DoubleAnimation.EasingFunction>
+                        <ExponentialEase EasingMode="EaseOut" Exponent="6"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="ExpandedHost"
+                                 Storyboard.TargetProperty="Opacity"
+                                 To="1"
+                                 Duration="0:0:0.28">
+                    <DoubleAnimation.EasingFunction>
+                        <ExponentialEase EasingMode="EaseOut" Exponent="4"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="ExpandedBorder"
+                                 Storyboard.TargetProperty="Opacity"
+                                 To="1"
+                                 Duration="0:0:0.12"/>
+            </Storyboard>
+
+            <Storyboard x:Name="CollapseStoryboard">
+                <DoubleAnimation x:Name="CollapseWidthAnim"
+                                 Storyboard.TargetName="ExpandedBorder"
+                                 Storyboard.TargetProperty="Width"
+                                 EnableDependentAnimation="True"
+                                 To="210"
+                                 Duration="0:0:0.3">
+                    <DoubleAnimation.EasingFunction>
+                        <ExponentialEase EasingMode="EaseOut" Exponent="6"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation x:Name="CollapseHeightAnim"
+                                 Storyboard.TargetName="ExpandedBorder"
+                                 Storyboard.TargetProperty="Height"
+                                 EnableDependentAnimation="True"
+                                 To="0"
+                                 Duration="0:0:0.3">
+                    <DoubleAnimation.EasingFunction>
+                        <ExponentialEase EasingMode="EaseOut" Exponent="6"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="ExpandedHost"
+                                 Storyboard.TargetProperty="Opacity"
+                                 To="0"
+                                 Duration="0:0:0.15"/>
+                <DoubleAnimation Storyboard.TargetName="ExpandedBorder"
+                                 Storyboard.TargetProperty="Opacity"
+                                 To="0"
+                                 BeginTime="0:0:0.2"
+                                 Duration="0:0:0.1"/>
+            </Storyboard>
+
+            <Storyboard x:Name="ShowCapsuleStoryboard">
+                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleX"
+                                 From="0.72" To="1.0"
+                                 Duration="0:0:0.32">
+                    <DoubleAnimation.EasingFunction>
+                        <BackEase EasingMode="EaseOut" Amplitude="0.35"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleY"
+                                 From="0.72" To="1.0"
+                                 Duration="0:0:0.32">
+                    <DoubleAnimation.EasingFunction>
+                        <BackEase EasingMode="EaseOut" Amplitude="0.35"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="CapsuleBorder"
+                                 Storyboard.TargetProperty="Opacity"
+                                 From="0" To="1"
+                                 Duration="0:0:0.18"/>
+            </Storyboard>
+
+            <Storyboard x:Name="HideCapsuleStoryboard">
+                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleX"
+                                 To="0.72"
+                                 Duration="0:0:0.2">
+                    <DoubleAnimation.EasingFunction>
+                        <ExponentialEase EasingMode="EaseIn" Exponent="4"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleY"
+                                 To="0.72"
+                                 Duration="0:0:0.2">
+                    <DoubleAnimation.EasingFunction>
+                        <ExponentialEase EasingMode="EaseIn" Exponent="4"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="CapsuleBorder"
+                                 Storyboard.TargetProperty="Opacity"
+                                 To="0"
+                                 Duration="0:0:0.18"/>
+            </Storyboard>
+
+            <Storyboard x:Name="HoverOnStoryboard">
+                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleX"
+                                 To="0.98"
+                                 Duration="0:0:0.12"/>
+                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleY"
+                                 To="0.98"
+                                 Duration="0:0:0.12"/>
+            </Storyboard>
+
+            <Storyboard x:Name="HoverOffStoryboard">
+                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleX"
+                                 To="1.0"
+                                 Duration="0:0:0.2">
+                    <DoubleAnimation.EasingFunction>
+                        <BackEase EasingMode="EaseOut" Amplitude="0.25"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleY"
+                                 To="1.0"
+                                 Duration="0:0:0.2">
+                    <DoubleAnimation.EasingFunction>
+                        <BackEase EasingMode="EaseOut" Amplitude="0.25"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+            </Storyboard>
+        </Grid.Resources>
+
+        <!-- 展開時の長方形パネル（汎用コンテンツスロット） -->
+        <Border x:Name="ExpandedBorder"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Margin="0,68,0,0"
+                Width="210"
+                Height="0"
+                Opacity="0"
+                CornerRadius="16"
+                BorderThickness="1.2"
+                IsHitTestVisible="False"
+                AllowDrop="True"
+                DragOver="OnSurfaceDragOver"
+                Drop="OnSurfaceDrop"
+                SizeChanged="OnLayoutRegionChanged">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#F00A0A0D" Offset="0.0"/>
+                    <GradientStop Color="#ED1A090F" Offset="0.58"/>
+                    <GradientStop Color="#E84E0B1A" Offset="1.0"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#38FFFFFF" Offset="0.0"/>
+                    <GradientStop Color="#66DC143C" Offset="1.0"/>
+                </LinearGradientBrush>
+            </Border.BorderBrush>
+            <ContentPresenter x:Name="ExpandedHost"
+                              Opacity="0"
+                              Margin="14,12,14,12"/>
+        </Border>
+
+        <!-- カプセル本体（汎用バースロット） -->
+        <Border x:Name="CapsuleBorder"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Margin="0,8,0,0"
+                Width="210"
+                Height="52"
+                Opacity="0"
+                CornerRadius="26"
+                BorderThickness="1.2"
+                RenderTransformOrigin="0.5,0.5"
+                PointerEntered="CapsuleBorder_PointerEntered"
+                PointerExited="CapsuleBorder_PointerExited"
+                AllowDrop="True"
+                DragOver="OnSurfaceDragOver"
+                Drop="OnSurfaceDrop"
+                SizeChanged="OnLayoutRegionChanged">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#EE09090C" Offset="0.0"/>
+                    <GradientStop Color="#EC230911" Offset="0.55"/>
+                    <GradientStop Color="#E87A1026" Offset="1.0"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#44FFFFFF" Offset="0.0"/>
+                    <GradientStop Color="#88DC143C" Offset="1.0"/>
+                </LinearGradientBrush>
+            </Border.BorderBrush>
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="CapsuleScale" ScaleX="1.0" ScaleY="1.0"/>
+            </Border.RenderTransform>
+            <ContentPresenter x:Name="CapsuleHost"/>
+        </Border>
+    </Grid>
+</winuiex:WindowEx>

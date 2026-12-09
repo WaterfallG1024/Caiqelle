@@ -90,6 +90,17 @@ namespace Caiqelle.Services
         TextAndAudio = 2
     }
 
+    /// <summary>
+    /// CaiqelleBar（カプセル型ステータスUI）の表示位置
+    /// </summary>
+    public enum CaiqelleBarPosition
+    {
+        Top = 0,
+        Bottom = 1,
+        Left = 2,
+        Right = 3
+    }
+
     public class SettingsData
     {
         public List<FolderMapping> ImageFolderMappings { get; set; } = new();
@@ -140,6 +151,8 @@ namespace Caiqelle.Services
         public string CustomTranscriptionDictionary { get; set; } = string.Empty;
         public bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
         public RecorderAutoExportMode RecorderAutoExportMode { get; set; } = RecorderAutoExportMode.TextAndAudio;
+        public bool IsRecorderCaiqelleBarEnabled { get; set; } = true;
+        public CaiqelleBarPosition CaiqelleBarPosition { get; set; } = CaiqelleBarPosition.Top;
     }
 
     public class ShortcutBinding
@@ -558,6 +571,23 @@ namespace Caiqelle.Services
                 ? value
                 : RecorderAutoExportMode.TextAndAudio;
         }
+
+        public bool IsRecorderCaiqelleBarEnabled
+        {
+            get => _data.IsRecorderCaiqelleBarEnabled;
+            set => _data.IsRecorderCaiqelleBarEnabled = value;
+        }
+
+        public CaiqelleBarPosition CaiqelleBarPosition
+        {
+            get => _data.CaiqelleBarPosition;
+            set => _data.CaiqelleBarPosition = Enum.IsDefined(typeof(CaiqelleBarPosition), value)
+                ? value
+                : CaiqelleBarPosition.Top;
+        }
+
+        public event Action? CaiqelleBarSettingsChanged;
+        public void NotifyCaiqelleBarSettingsChanged() => CaiqelleBarSettingsChanged?.Invoke();
 
         public event Action? BackgroundTranscriptionSettingChanged;
         public void NotifyBackgroundTranscriptionSettingChanged() => BackgroundTranscriptionSettingChanged?.Invoke();

@@ -250,6 +250,43 @@ namespace Caiqelle.ViewModels
         private readonly object _backgroundSegmentsLock = new();
         private readonly List<AudioTranscriptSegment> _pendingBackgroundSegments = new();
         private volatile bool _isUiActive;
+        private volatile bool _isCapsuleTranscriptActive;
+
+        /// <summary>
+        /// CaiqelleBar 展開パネルの文字起こし表示状態を設定する（プレビューウィンドウ非表示でもリアルタイム反映）
+        /// </summary>
+        public void SetCapsuleTranscriptActive(bool active, DispatcherQueue? dispatcherQueue = null)
+        {
+            if (dispatcherQueue != null)
+            {
+                _dispatcherQueue ??= dispatcherQueue;
+            }
+            _isCapsuleTranscriptActive = active;
+            if (active)
+            {
+                if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+                {
+                    _dispatcherQueue.TryEnqueue(FlushPendingBackgroundSegmentsToUi);
+                }
+                else
+                {
+                    FlushPendingBackgroundSegmentsToUi();
+                }
+            }
+        }
+
+        /// <summary>
+        /// プレビューウィンドウ非表示時でも最新の通常レコーダー経過時間文字列を取得する
+        /// </summary>
+        public string GetCurrentRecorderTimerText()
+        {
+            if (!IsRecorderRecording) return RecorderTimerText;
+            var elapsed = IsRecorderPaused
+                ? _recorderAccumulatedElapsed
+                : _recorderAccumulatedElapsed + (DateTimeOffset.UtcNow - _recorderStartedUtc);
+            if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+            return $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
+        }
         private DateTimeOffset _liveCycleStartUtc = DateTimeOffset.UtcNow;
         private bool _resetWarningNotified;
 
@@ -284,6 +321,29 @@ namespace Caiqelle.ViewModels
         public string RecorderActionButtonGlyph => IsRecorderRecording ? "\uE71A" : "\uE7C8";
         public string RecorderPauseButtonText => IsRecorderPaused ? "再開" : "一時停止";
         public string RecorderPauseButtonGlyph => IsRecorderPaused ? "\uE768" : "\uE769";
+
+        /// <summary>
+        /// CaiqelleBar 等のコンパクト波形表示向けに直近ピーク配列を取得する
+        /// </summary>
+        public float[] GetRecentWaveformPeaks(int count)
+        {
+            if (count <= 0) return Array.Empty<float>();
+            try
+            {
+                var snap = _audioRewindService.GetWaveformSnapshot();
+                var src = snap.Peaks;
+                if (src == null || src.Length == 0) return Array.Empty<float>();
+
+                int take = Math.Min(count, src.Length);
+                var result = new float[take];
+                Array.Copy(src, src.Length - take, result, 0, take);
+                return result;
+            }
+            catch
+            {
+                return Array.Empty<float>();
+            }
+        }
 
         public void SetRecorderMode(bool enableRecorder)
         {
@@ -1444,7 +1504,7 @@ namespace Caiqelle.ViewModels
         private void UpdateLiveSegmentOnUi(AudioTranscriptSegment? commitSegment, string draftText)
         {
             // UI 非表示中（バックグラウンド文字起こし中）は UI スレッドを触らず安全にキューへ蓄積し、再表示時に一括反映する
-            if (!_isUiActive && !IsTranscriptWindowOpen)
+            if (!_isUiActive && !IsTranscriptWindowOpen && !_isCapsuleTranscriptActive)
             {
                 if (commitSegment != null && !string.IsNullOrWhiteSpace(commitSegment.Text))
                 {
@@ -1588,7 +1648,7 @@ namespace Caiqelle.ViewModels
                 try
                 {
                     // バックグラウンド稼働中（UI 非表示中）はポーリング間隔を広げて CPU 使用率を 3% 以下へ抑える
-                    bool isBackgroundQuietMode = !_isUiActive && !IsTranscriptWindowOpen;
+                    bool isBackgroundQuietMode = !_isUiActive && !IsTranscriptWindowOpen && !_isCapsuleTranscriptActive;
                     await Task.Delay(isBackgroundQuietMode ? 900 : 450, ct).ConfigureAwait(false);
 
                     if (!IsLiveTranscriptionRunning || !_audioRewindService.IsRunning || _audioRewindService.IsPaused)
@@ -1995,6 +2055,20 @@ namespace Caiqelle.ViewModels
                 return;
             }
 
+            if (IsRecorderMode && !IsRecorderRecording)
+            {
+                WaveformStateUpdated?.Invoke(
+                    Array.Empty<float>(),
+                    TimeSpan.Zero,
+                    0.0,
+                    0.0,
+                    0.0,
+                    false,
+                    false,
+                    false);
+                return;
+            }
+
             var snapshot = _audioRewindService.GetWaveformSnapshot();
             _bufferedDuration = snapshot.BufferedDuration;
             HasBufferedAudio = _bufferedDuration.TotalSeconds >= 0.3;
@@ -2004,6 +2078,24 @@ namespace Caiqelle.ViewModels
                 long newest = _audioRewindService.TotalBytesWritten;
                 long diffBytes = Math.Max(0, newest - _liveProvider.CurrentAbsolutePosition);
                 _headFromEndSec = Math.Clamp((double)diffBytes / _liveProvider.Spec.BytesPerSecond, 0.0, _bufferedDuration.TotalSeconds);
+            }
+
+            if (IsRecorderMode && !IsRecorderRecording)
+            {
+                // 通常レコーダー待機中は音声リワインドの波形を描画せず静止状態にする
+                _bufferedDuration = TimeSpan.Zero;
+                HasBufferedAudio = false;
+                UpdateTimeDisplay();
+                WaveformStateUpdated?.Invoke(
+                    Array.Empty<float>(),
+                    TimeSpan.Zero,
+                    0.0,
+                    0.0,
+                    0.0,
+                    false,
+                    false,
+                    false);
+                return;
             }
 
             UpdateTimeDisplay();
@@ -2031,6 +2123,20 @@ namespace Caiqelle.ViewModels
                     false,
                     _isPlaying,
                     true);
+                return;
+            }
+
+            if (IsRecorderMode && !IsRecorderRecording)
+            {
+                WaveformStateUpdated?.Invoke(
+                    Array.Empty<float>(),
+                    TimeSpan.Zero,
+                    0.0,
+                    0.0,
+                    0.0,
+                    false,
+                    false,
+                    false);
                 return;
             }
 

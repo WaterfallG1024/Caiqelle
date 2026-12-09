@@ -570,6 +570,25 @@ namespace Caiqelle
             }
         }
 
+        /// <summary>
+        /// クイックアクセスウィンドウのリワインド＞音声リワインド設定タブへ直接遷移する
+        /// </summary>
+        public void NavigateToAudioRewindSettingsTab()
+        {
+            void ApplySelection()
+            {
+                ViewModel.NavigateToRewindCommand.Execute(null);
+                ViewModel.SelectedRewindSubTabIndex = 1;
+                if (RewindSubTabBar != null && RewindSubTabAudio != null)
+                {
+                    RewindSubTabBar.SelectedItem = RewindSubTabAudio;
+                }
+            }
+
+            ApplySelection();
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ApplySelection);
+        }
+
         private void RewindCombo_DropDownOpened(object? sender, object e)
         {
             if (sender is not ComboBox combo) return;

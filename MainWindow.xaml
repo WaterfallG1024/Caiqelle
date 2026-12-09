@@ -926,6 +926,39 @@
                                  </Border>
 
                                  <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                     <StackPanel Spacing="10">
+                                         <Grid ColumnSpacing="12">
+                                             <Grid.ColumnDefinitions>
+                                                 <ColumnDefinition Width="*"/>
+                                                 <ColumnDefinition Width="Auto"/>
+                                             </Grid.ColumnDefinitions>
+                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                 <TextBlock Text="CaiqelleBar（通常レコーダー専用）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                                 <TextBlock Text="通常レコーダーの録音中のみ、リアルタイム波形と停止ボタンを備えたカプセル型ステータスUIを表示します"
+                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                             </StackPanel>
+                                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsRecorderCaiqelleBarEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                         </Grid>
+                                         <Grid ColumnSpacing="12">
+                                             <Grid.ColumnDefinitions>
+                                                 <ColumnDefinition Width="*"/>
+                                                 <ColumnDefinition Width="Auto"/>
+                                             </Grid.ColumnDefinitions>
+                                             <TextBlock Grid.Column="0" Text="CaiqelleBar の表示位置" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                             <ComboBox Grid.Column="1"
+                                                       Width="170"
+                                                       SelectedIndex="{x:Bind ViewModel.SelectedCaiqelleBarPositionIndex, Mode=TwoWay}"
+                                                       IsEnabled="{x:Bind ViewModel.IsRecorderCaiqelleBarEnabled, Mode=OneWay}">
+                                                 <ComboBoxItem Content="上部中央"/>
+                                                 <ComboBoxItem Content="下部中央"/>
+                                                 <ComboBoxItem Content="左中央"/>
+                                                 <ComboBoxItem Content="右中央"/>
+                                             </ComboBox>
+                                         </Grid>
+                                     </StackPanel>
+                                 </Border>
+
+                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
                                      <StackPanel Spacing="8">
                                          <StackPanel>
                                              <TextBlock Text="カスタム辞書・ホットワード（文字起こし精度向上）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>

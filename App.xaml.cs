@@ -365,6 +365,7 @@ namespace Caiqelle
             services.AddSingleton<ClipboardService>();
             services.AddSingleton<StickyTextService>();
             services.AddSingleton<UpdateService>();
+            services.AddSingleton<CaiqelleBarManager>();
             services.AddTransient<ViewModels.MainViewModel>();
             services.AddTransient<ViewModels.FolderSelectionViewModel>();
             services.AddTransient<ViewModels.FloatingViewModel>();
@@ -443,6 +444,9 @@ namespace Caiqelle
                 // バックグラウンド自動更新ループの開始（設定がONの場合のみ起動後10秒にチェック＆4時間毎に定期実行）
                 var updateService = Services.GetRequiredService<UpdateService>();
                 updateService.StartAutoUpdateLoop();
+
+                // 通常レコーダー起動時のみ CaiqelleBar を表示する連動ブリッジを初期化
+                InitializeRecorderCaiqelleBarBridge();
 
                 // 軽量な CaptureManager 初期化（内部ウィンドウはアイドル時に段階分散して事前生成）
                 CaptureManager = new CaptureManager(Services.GetRequiredService<ScreenshotService>());
@@ -864,6 +868,110 @@ namespace Caiqelle
         {
             public int X;
             public int Y;
+        }
+
+        private Views.Capsule.RecorderCapsuleBarControl? _recorderCapsuleBarControl;
+        private Views.Capsule.RecorderCapsuleExpandedControl? _recorderCapsuleExpandedControl;
+
+        /// <summary>
+        /// 通常レコーダーの録音状態と CaiqelleBar の表示／非表示を連動させる
+        /// </summary>
+        private void InitializeRecorderCaiqelleBarBridge()
+        {
+            var audioVm = Services.GetRequiredService<ViewModels.AudioRewindViewModel>();
+            var settings = Services.GetRequiredService<SettingsManager>();
+            var barManager = Services.GetRequiredService<CaiqelleBarManager>();
+
+            void SyncBarVisibility()
+            {
+                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+                dispatcher?.TryEnqueue(() =>
+                {
+                    if (audioVm.IsRecorderRecording && settings.IsRecorderCaiqelleBarEnabled)
+                    {
+                        if (_recorderCapsuleBarControl == null)
+                        {
+                            _recorderCapsuleBarControl = new Views.Capsule.RecorderCapsuleBarControl(audioVm);
+                            _recorderCapsuleBarControl.WaveAreaClicked += () => barManager.ToggleExpand();
+                            _recorderCapsuleBarControl.StopClicked += () =>
+                            {
+                                IntPtr ownerHwnd = _audioRewindWindow != null
+                                    ? WinRT.Interop.WindowNative.GetWindowHandle(_audioRewindWindow)
+                                    : (_hiddenTrayWindow != null
+                                        ? WinRT.Interop.WindowNative.GetWindowHandle(_hiddenTrayWindow)
+                                        : IntPtr.Zero);
+                                _ = audioVm.ToggleRecorderRecordingAsync(ownerHwnd);
+                            };
+                        }
+
+                        if (_recorderCapsuleExpandedControl == null)
+                        {
+                            _recorderCapsuleExpandedControl = new Views.Capsule.RecorderCapsuleExpandedControl(
+                                audioVm,
+                                settings,
+                                () => OpenAudioRewindWindow(),
+                                () => OpenMainWindowAtAudioRewindTab(),
+                                () =>
+                                {
+                                    IntPtr ownerHwnd = _audioRewindWindow != null
+                                        ? WinRT.Interop.WindowNative.GetWindowHandle(_audioRewindWindow)
+                                        : (_hiddenTrayWindow != null
+                                            ? WinRT.Interop.WindowNative.GetWindowHandle(_hiddenTrayWindow)
+                                            : IntPtr.Zero);
+                                    _ = audioVm.SaveTranscriptAsync(ownerHwnd);
+                                });
+                        }
+
+                        _recorderCapsuleBarControl.StartAnimation();
+                        barManager.Show(
+                            "recorder",
+                            _recorderCapsuleBarControl,
+                            _recorderCapsuleExpandedControl,
+                            isVertical => _recorderCapsuleBarControl?.SetOrientation(isVertical),
+                            files =>
+                            {
+                                string? audioFile = System.Linq.Enumerable.FirstOrDefault(files, f =>
+                                {
+                                    string ext = System.IO.Path.GetExtension(f).ToLowerInvariant();
+                                    return ext is ".wav" or ".mp3" or ".m4a" or ".flac" or ".ogg" or ".aac" or ".wma";
+                                });
+                                if (!string.IsNullOrWhiteSpace(audioFile))
+                                {
+                                    barManager.SetExpanded(true);
+                                    _recorderCapsuleExpandedControl?.SelectTranscriptTab();
+                                    _ = audioVm.TranscribeAudioFilePathAsync(audioFile);
+                                }
+                            });
+                    }
+                    else
+                    {
+                        _recorderCapsuleBarControl?.StopAnimation();
+                        barManager.Hide("recorder");
+                    }
+                });
+            }
+
+            audioVm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(ViewModels.AudioRewindViewModel.IsRecorderRecording))
+                {
+                    SyncBarVisibility();
+                }
+            };
+
+            settings.CaiqelleBarSettingsChanged += SyncBarVisibility;
+        }
+
+        /// <summary>
+        /// クイックアクセスウィンドウを開き、リワインド＞音声リワインド設定タブへ遷移する
+        /// </summary>
+        public void OpenMainWindowAtAudioRewindTab()
+        {
+            ShowMainWindowAtTab(ViewModels.MainTab.Rewind);
+            if (_window is MainWindow mainWin)
+            {
+                mainWin.NavigateToAudioRewindSettingsTab();
+            }
         }
     }
 }
