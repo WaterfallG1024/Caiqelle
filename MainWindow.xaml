@@ -851,8 +851,8 @@
                                              <ColumnDefinition Width="Auto"/>
                                          </Grid.ColumnDefinitions>
                                          <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                             <TextBlock Text="バックグラウンドで文字起こしをON" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                             <TextBlock Text="プレビュー画面や文字起こし画面を閉じている間も、音声リワインド稼働中に自動で文字起こしを継続します"
+                                             <TextBlock Text="バックグラウンドで文字起こしをON（通常レコーダー専用）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                             <TextBlock Text="通常レコーダーで文字起こし稼働中、プレビュー画面や文字起こし画面を閉じた後もバックグラウンドで継続します"
                                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                          </StackPanel>
                                          <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsBackgroundTranscriptionEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -867,11 +867,26 @@
                                                  <ColumnDefinition Width="Auto"/>
                                              </Grid.ColumnDefinitions>
                                              <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                 <TextBlock Text="指定フォルダーへ文字起こしを自動書き出し" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                                 <TextBlock Text="リアルタイム文字起こしの内容を、指定したフォルダーへテキストファイルとして自動保存します"
+                                                 <TextBlock Text="指定フォルダーへ自動保存（通常レコーダー専用）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                                 <TextBlock Text="通常レコーダーの録音・文字起こしデータを指定フォルダーへ自動保存します"
                                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                              </StackPanel>
                                              <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoExportTranscriptEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                         </Grid>
+                                         <Grid ColumnSpacing="12">
+                                             <Grid.ColumnDefinitions>
+                                                 <ColumnDefinition Width="*"/>
+                                                 <ColumnDefinition Width="Auto"/>
+                                             </Grid.ColumnDefinitions>
+                                             <TextBlock Grid.Column="0" Text="自動保存するデータ" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                             <ComboBox Grid.Column="1"
+                                                       Width="170"
+                                                       SelectedIndex="{x:Bind ViewModel.SelectedRecorderAutoExportModeIndex, Mode=TwoWay}"
+                                                       IsEnabled="{x:Bind ViewModel.IsAutoExportTranscriptEnabled, Mode=OneWay}">
+                                                 <ComboBoxItem Content="テキストのみ"/>
+                                                 <ComboBoxItem Content="音声のみ"/>
+                                                 <ComboBoxItem Content="テキストと音声"/>
+                                             </ComboBox>
                                          </Grid>
                                          <Grid ColumnSpacing="8">
                                              <Grid.ColumnDefinitions>
@@ -896,32 +911,18 @@
                                  </Border>
 
                                  <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
-                                     <StackPanel Spacing="12">
-                                         <Grid ColumnSpacing="12">
-                                             <Grid.ColumnDefinitions>
-                                                 <ColumnDefinition Width="*"/>
-                                                 <ColumnDefinition Width="Auto"/>
-                                             </Grid.ColumnDefinitions>
-                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                 <TextBlock Text="録音保存後に自動で高精度文字起こしを実行" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                                 <TextBlock Text="通常レコーダーや音声リワインドで音声を保存した直後に、高精度モデルで一括文字起こしを自動実行します"
-                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                             </StackPanel>
-                                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoTranscribeAfterSaveEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                         </Grid>
-                                         <Grid ColumnSpacing="12">
-                                             <Grid.ColumnDefinitions>
-                                                 <ColumnDefinition Width="*"/>
-                                                 <ColumnDefinition Width="Auto"/>
-                                             </Grid.ColumnDefinitions>
-                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                 <TextBlock Text="録音ファイルと同名のテキスト (.txt) を自動保存" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                                 <TextBlock Text="録音後の自動文字起こし完了時に、音声ファイルと同じフォルダーへ同名の .txt ファイルを自動保存します"
-                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                             </StackPanel>
-                                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsSavePairedTranscriptFileEnabled, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.IsAutoTranscribeAfterSaveEnabled, Mode=OneWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                         </Grid>
-                                     </StackPanel>
+                                     <Grid ColumnSpacing="12">
+                                         <Grid.ColumnDefinitions>
+                                             <ColumnDefinition Width="*"/>
+                                             <ColumnDefinition Width="Auto"/>
+                                         </Grid.ColumnDefinitions>
+                                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                             <TextBlock Text="録音保存後に自動で高精度文字起こしを実行" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                             <TextBlock Text="音声リワインドや通常レコーダーで音声を保存した直後に、高精度モデルで一括文字起こしを自動実行します"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                         </StackPanel>
+                                         <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoTranscribeAfterSaveEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                     </Grid>
                                  </Border>
 
                                  <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">

@@ -80,6 +80,16 @@ namespace Caiqelle.Services
         English = 2
     }
 
+    /// <summary>
+    /// 通常レコーダーの指定フォルダー自動保存内容
+    /// </summary>
+    public enum RecorderAutoExportMode
+    {
+        TextOnly = 0,
+        AudioOnly = 1,
+        TextAndAudio = 2
+    }
+
     public class SettingsData
     {
         public List<FolderMapping> ImageFolderMappings { get; set; } = new();
@@ -129,7 +139,7 @@ namespace Caiqelle.Services
         public string AutoExportTranscriptFolderPath { get; set; } = string.Empty;
         public string CustomTranscriptionDictionary { get; set; } = string.Empty;
         public bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
-        public bool IsSavePairedTranscriptFileEnabled { get; set; } = true;
+        public RecorderAutoExportMode RecorderAutoExportMode { get; set; } = RecorderAutoExportMode.TextAndAudio;
     }
 
     public class ShortcutBinding
@@ -541,10 +551,12 @@ namespace Caiqelle.Services
             set => _data.IsAutoTranscribeAfterSaveEnabled = value;
         }
 
-        public bool IsSavePairedTranscriptFileEnabled
+        public RecorderAutoExportMode RecorderAutoExportMode
         {
-            get => _data.IsSavePairedTranscriptFileEnabled;
-            set => _data.IsSavePairedTranscriptFileEnabled = value;
+            get => _data.RecorderAutoExportMode;
+            set => _data.RecorderAutoExportMode = Enum.IsDefined(typeof(RecorderAutoExportMode), value)
+                ? value
+                : RecorderAutoExportMode.TextAndAudio;
         }
 
         public event Action? BackgroundTranscriptionSettingChanged;

@@ -312,6 +312,21 @@ namespace Caiqelle.Views
 
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            if (e.PropertyName == nameof(AudioRewindViewModel.SelectedSourceIndex))
+            {
+                var targetItem = ViewModel.SelectedSourceIndex switch
+                {
+                    1 => SourceItemMic,
+                    2 => SourceItemBoth,
+                    _ => SourceItemSystem
+                };
+                if (SourceSelectorBar.SelectedItem != targetItem)
+                {
+                    SourceSelectorBar.SelectedItem = targetItem;
+                }
+                return;
+            }
+
             if (e.PropertyName == nameof(AudioRewindViewModel.SeekBarValue)
                 || e.PropertyName == nameof(AudioRewindViewModel.SeekBarMaximum))
             {

@@ -98,27 +98,24 @@ namespace Caiqelle.ViewModels
         [ObservableProperty] public partial double ModelDownloadProgress { get; set; }
         [ObservableProperty] public partial string ModelDownloadStatusText { get; set; } = string.Empty;
 
-        // リアルタイム文字起こし ON / 停止 状態
+        // リアルタイム文字起こし ON / 停止 状態（通常レコーダー専用）
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(LiveToggleButtonText))]
         [NotifyPropertyChangedFor(nameof(LiveToggleButtonGlyph))]
-        [NotifyPropertyChangedFor(nameof(CanToggleLiveTranscription))]
+        [NotifyPropertyChangedFor(nameof(CanSwitchMode))]
         [NotifyPropertyChangedFor(nameof(LiveToggleButtonToolTip))]
         public partial bool IsLiveTranscriptionRunning { get; set; }
 
-        public const int MinRewindTranscriptionSeconds = 300; // 音声リワインドの文字起こしは 5 分以上設定時のみ有効
+        public const int MinRewindTranscriptionSeconds = 300;
         private const int RecorderArchiveSegmentThreshold = 400;
         private const long RecorderMemoryLimitBytes = 1200L * 1024L * 1024L; // 1.2 GB
 
+        public bool CanSwitchMode => !IsRecorderRecording && !IsLiveTranscriptionRunning;
         public string LiveToggleButtonText => IsLiveTranscriptionRunning ? "文字起こしを停止" : "文字起こしをON";
         public string LiveToggleButtonGlyph => IsLiveTranscriptionRunning ? "\uE71A" : "\uE8D2";
-        public bool CanToggleLiveTranscription =>
-            IsLiveTranscriptionRunning
-            || IsRecorderMode
-            || _settingsManager.AudioRewindDurationSeconds >= MinRewindTranscriptionSeconds;
-        public string LiveToggleButtonToolTip => CanToggleLiveTranscription
-            ? (IsLiveTranscriptionRunning ? "リアルタイム文字起こしを停止" : "リアルタイム文字起こしを開始")
-            : "音声リワインドの文字起こしは5分以上の設定時のみ利用できます";
+        public string LiveToggleButtonToolTip => IsLiveTranscriptionRunning
+            ? "リアルタイム文字起こしを停止"
+            : "リアルタイム文字起こしを開始（通常レコーダー専用）";
 
         // 右横の独立テキスト表示ウィンドウ状態（LIVE・ファイル文字起こし共通）
         [ObservableProperty] public partial bool IsTranscriptWindowOpen { get; set; }
@@ -246,12 +243,6 @@ namespace Caiqelle.ViewModels
             _settingsManager.CustomTranscriptionDictionaryChanged += OnCustomTranscriptionDictionaryChanged;
             _settingsManager.AudioRewindSourceChanged += OnAudioRewindSourceChanged;
             RefreshStatusText();
-
-            // バックグラウンド文字起こしが ON かつモデル配置済みなら起動時に自動開始
-            if (_settingsManager.IsBackgroundTranscriptionEnabled && _audioRewindService.IsRunning && _modelManager.IsModelDownloaded)
-            {
-                StartLiveTranscriptionLoop();
-            }
         }
 
         private string? _autoExportFilePath;
@@ -266,7 +257,6 @@ namespace Caiqelle.ViewModels
         [NotifyPropertyChangedFor(nameof(IsRewindMode))]
         [NotifyPropertyChangedFor(nameof(RecorderActionButtonText))]
         [NotifyPropertyChangedFor(nameof(RecorderActionButtonGlyph))]
-        [NotifyPropertyChangedFor(nameof(CanToggleLiveTranscription))]
         [NotifyPropertyChangedFor(nameof(LiveToggleButtonToolTip))]
         public partial bool IsRecorderMode { get; set; }
 
@@ -275,6 +265,7 @@ namespace Caiqelle.ViewModels
         [NotifyPropertyChangedFor(nameof(RecorderActionButtonGlyph))]
         [NotifyPropertyChangedFor(nameof(RecorderPauseButtonText))]
         [NotifyPropertyChangedFor(nameof(RecorderPauseButtonGlyph))]
+        [NotifyPropertyChangedFor(nameof(CanSwitchMode))]
         public partial bool IsRecorderRecording { get; set; }
 
         [ObservableProperty]
@@ -296,25 +287,18 @@ namespace Caiqelle.ViewModels
 
         public void SetRecorderMode(bool enableRecorder)
         {
-            if (IsRecorderMode == enableRecorder) return;
+            if (IsRecorderMode == enableRecorder || !CanSwitchMode) return;
 
-            if (IsRecorderRecording)
-            {
-                IsRecorderRecording = false;
-                IsRecorderPaused = false;
-                _audioRewindService.Stop();
-            }
-
+            StopPlayback();
             IsRecorderMode = enableRecorder;
             if (IsRecorderMode)
             {
-                // 通常レコーダーモード: 巻き戻し用バックグラウンド録音を止め、録音開始ボタン待機状態にする
+                // タブを切り替えただけでは音声リワインドの履歴を消さず、「録音開始」押下時に排他切替する
                 if (IsEditorMode) ToggleEditorMode();
-                _audioRewindService.Stop();
                 _recorderAccumulatedElapsed = TimeSpan.Zero;
                 RecorderTimerText = "00:00";
                 StatusTitle = "通常レコーダー待機中（巻き戻しなし）";
-                StatusDetail = "「録音開始」を押すと先頭から録音を開始します";
+                StatusDetail = "「録音開始」を押すと音声リワインドから切り替えて先頭から録音を開始します";
             }
             else
             {
@@ -375,27 +359,112 @@ namespace Caiqelle.ViewModels
                     _audioRewindService.Pause();
                 }
 
-                // 録音開始から停止までの全区間をそのまま保存ダイアログへ渡す
-                await SaveAudioAsync(ownerHwnd);
+                // 指定フォルダー自動保存（通常レコーダー専用）が ON なら選択モード（テキストのみ/音声のみ/テキストと音声）で自動保存
+                if (_settingsManager.IsAutoExportTranscriptEnabled)
+                {
+                    await AutoSaveRecorderOutputAsync();
+                }
+                else
+                {
+                    await SaveAudioAsync(ownerHwnd);
+                }
+
                 _audioRewindService.Stop();
                 _recorderAccumulatedElapsed = TimeSpan.Zero;
                 RecorderTimerText = "00:00";
+
+                // 排他利用の自動復帰: 音声リワインド設定が ON なら自動でバックグラウンド録音を再開
+                if (_settingsManager.IsAudioRewindEnabled)
+                {
+                    _audioRewindService.Start(clearBuffer: true);
+                }
+
                 StatusTitle = "通常レコーダー待機中（巻き戻しなし）";
                 StatusDetail = "「録音開始」を押すと新しい録音を開始します";
+            }
+        }
+
+        private async Task AutoSaveRecorderOutputAsync()
+        {
+            var clip = ExtractClipForExport();
+            string folder = ResolveTranscriptExportFolder();
+            Directory.CreateDirectory(folder);
+            string baseName = $"Caiqelle_Recorder_{DateTime.Now:yyyyMMdd_HHmmss}";
+            var mode = _settingsManager.RecorderAutoExportMode;
+            var format = (AudioExportFormat)Math.Clamp(SelectedExportFormatIndex, 0, 2);
+            string ext = format switch
+            {
+                AudioExportFormat.M4a => ".m4a",
+                AudioExportFormat.Mp3 => ".mp3",
+                _ => ".wav"
+            };
+
+            string? savedAudioPath = null;
+            if ((mode == RecorderAutoExportMode.AudioOnly || mode == RecorderAutoExportMode.TextAndAudio) && clip.PcmBytes.Length > 0)
+            {
+                string audioPath = Path.Combine(folder, baseName + ext);
+                var res = await _audioExportService.ExportAsync(clip, audioPath, format);
+                if (res.Success)
+                {
+                    savedAudioPath = audioPath;
+                }
+            }
+
+            if (mode == RecorderAutoExportMode.TextOnly || mode == RecorderAutoExportMode.TextAndAudio)
+            {
+                string existingText = GetFormattedTranscriptText();
+                if (!string.IsNullOrWhiteSpace(existingText))
+                {
+                    string txtPath = Path.Combine(folder, baseName + ".txt");
+                    await File.WriteAllTextAsync(txtPath, existingText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                    _notificationService.ShowNotification(
+                        mode == RecorderAutoExportMode.TextAndAudio
+                            ? "音声とテキストを指定フォルダーへ自動保存しました"
+                            : "テキストを指定フォルダーへ自動保存しました",
+                        "\uE74E");
+                }
+                else if (!string.IsNullOrWhiteSpace(savedAudioPath) && _settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
+                {
+                    await TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: true);
+                }
+                else if (mode == RecorderAutoExportMode.TextOnly && clip.PcmBytes.Length > 0 && _modelManager.IsModelDownloaded)
+                {
+                    string tempWav = Path.Combine(Path.GetTempPath(), $"{baseName}.wav");
+                    try
+                    {
+                        var tempRes = await _audioExportService.ExportAsync(clip, tempWav, AudioExportFormat.Wav);
+                        if (tempRes.Success)
+                        {
+                            await TranscribeAudioFilePathAsync(tempWav, savePairedTxt: false);
+                            string generatedText = GetFormattedTranscriptText();
+                            if (!string.IsNullOrWhiteSpace(generatedText))
+                            {
+                                string txtPath = Path.Combine(folder, baseName + ".txt");
+                                await File.WriteAllTextAsync(txtPath, generatedText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                                _notificationService.ShowNotification("テキストを指定フォルダーへ自動保存しました", "\uE74E");
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(tempWav)) File.Delete(tempWav); } catch { }
+                    }
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(savedAudioPath))
+            {
+                _notificationService.ShowNotification("音声を指定フォルダーへ自動保存しました", "\uE74E");
+                if (_settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
+                {
+                    _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false);
+                }
             }
         }
 
         private void OnBackgroundTranscriptionSettingChanged()
         {
             if (_disposed) return;
-            if (_settingsManager.IsBackgroundTranscriptionEnabled)
-            {
-                if (!IsLiveTranscriptionRunning && _modelManager.IsModelDownloaded)
-                {
-                    StartLiveTranscriptionLoop();
-                }
-            }
-            else if (!IsTranscriptWindowOpen && IsLiveTranscriptionRunning)
+            if (!_settingsManager.IsBackgroundTranscriptionEnabled && !IsTranscriptWindowOpen && IsLiveTranscriptionRunning)
             {
                 StopLiveTranscription();
             }
@@ -412,14 +481,9 @@ namespace Caiqelle.ViewModels
 
             _isUiActive = true;
             SyncSourceFromSettings();
-            OnPropertyChanged(nameof(CanToggleLiveTranscription));
+            OnPropertyChanged(nameof(CanSwitchMode));
             OnPropertyChanged(nameof(LiveToggleButtonToolTip));
             FlushPendingBackgroundSegmentsToUi();
-
-            if (_settingsManager.IsBackgroundTranscriptionEnabled && !IsLiveTranscriptionRunning && _modelManager.IsModelDownloaded)
-            {
-                StartLiveTranscriptionLoop();
-            }
 
             if (_refreshTimer != null) return;
 
@@ -830,7 +894,7 @@ namespace Caiqelle.ViewModels
                 && _settingsManager.IsAutoTranscribeAfterSaveEnabled
                 && _modelManager.IsModelDownloaded)
             {
-                _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: _settingsManager.IsSavePairedTranscriptFileEnabled);
+                _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false);
             }
         }
 
@@ -910,10 +974,9 @@ namespace Caiqelle.ViewModels
 
             if (IsModelDownloading) return;
 
-            // 音声リワインドモード時は巻き戻し時間 5 分以上設定時のみ文字起こしを有効化（通常レコーダー時は常に有効）
-            if (!IsRecorderMode && _settingsManager.AudioRewindDurationSeconds < MinRewindTranscriptionSeconds)
+            // ライブ文字起こしは通常レコーダー専用
+            if (!IsRecorderMode)
             {
-                _notificationService.ShowNotification("音声リワインドの文字起こしは5分以上の設定時のみ利用できます", "\uE7BA", 5000);
                 return;
             }
 
@@ -1170,8 +1233,8 @@ namespace Caiqelle.ViewModels
         private void StartLiveTranscriptionLoop()
         {
             if (_disposed || _liveTranscriptionCts != null) return;
+            if (!IsRecorderMode) return;
             if (!_transcriptionService.IsAvailable || !_modelManager.IsModelDownloaded) return;
-            if (!IsRecorderMode && _settingsManager.AudioRewindDurationSeconds < MinRewindTranscriptionSeconds) return;
 
             if (!_audioRewindService.IsRunning)
             {
@@ -1445,7 +1508,14 @@ namespace Caiqelle.ViewModels
 
         private void TryAutoExportTranscriptInBackground()
         {
-            if (!_settingsManager.IsAutoExportTranscriptEnabled || _isFileTranscriptSource) return;
+            // 指定フォルダーへの自動書き出しは通常レコーダー専用（テキストを含むモード時のみ）
+            if (!IsRecorderMode
+                || !_settingsManager.IsAutoExportTranscriptEnabled
+                || _settingsManager.RecorderAutoExportMode == RecorderAutoExportMode.AudioOnly
+                || _isFileTranscriptSource)
+            {
+                return;
+            }
 
             string content = GetFormattedTranscriptText();
             if (string.IsNullOrWhiteSpace(content)) return;

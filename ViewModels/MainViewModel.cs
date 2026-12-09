@@ -206,7 +206,7 @@ namespace Caiqelle.ViewModels
         public partial bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
 
         [ObservableProperty]
-        public partial bool IsSavePairedTranscriptFileEnabled { get; set; } = true;
+        public partial int SelectedRecorderAutoExportModeIndex { get; set; } = 2; // 既定 テキストと音声
 
         [ObservableProperty]
         public partial bool IsAudioRewindStatusVisible { get; set; }
@@ -807,7 +807,7 @@ namespace Caiqelle.ViewModels
                 : _settings.AutoExportTranscriptFolderPath;
             CustomTranscriptionDictionary = _settings.CustomTranscriptionDictionary;
             IsAutoTranscribeAfterSaveEnabled = _settings.IsAutoTranscribeAfterSaveEnabled;
-            IsSavePairedTranscriptFileEnabled = _settings.IsSavePairedTranscriptFileEnabled;
+            SelectedRecorderAutoExportModeIndex = (int)_settings.RecorderAutoExportMode;
             Services.Audio.JapaneseTextNormalizer.SetCustomReplacements(_settings.CustomTranscriptionDictionary);
             UpdateAudioRewindMemoryEstimateText();
             RefreshTranscriptionModelStatus();
@@ -844,10 +844,10 @@ namespace Caiqelle.ViewModels
             _settings.SaveSettings();
         }
 
-        partial void OnIsSavePairedTranscriptFileEnabledChanged(bool value)
+        partial void OnSelectedRecorderAutoExportModeIndexChanged(int value)
         {
             if (_isInitializing) return;
-            _settings.IsSavePairedTranscriptFileEnabled = value;
+            _settings.RecorderAutoExportMode = (RecorderAutoExportMode)Math.Clamp(value, 0, 2);
             _settings.SaveSettings();
         }
 
