@@ -31,6 +31,9 @@ namespace Caiqelle.Services.Audio
         private OfflineRecognizer? _draftRecognizer;
         private OfflineRecognizer? _accurateRecognizer;
         private SpeakerEmbeddingExtractor? _speakerExtractor;
+        private TranscriptionAccuracyMode _cachedDraftMode = TranscriptionAccuracyMode.Balanced;
+        private TranscriptionAccuracyMode _cachedAccurateMode = TranscriptionAccuracyMode.Balanced;
+        private TranscriptionAccuracyMode _cachedSpeakerMode = TranscriptionAccuracyMode.Balanced;
         private Timer? _idleTimer;
         private bool _disposed;
 
@@ -59,9 +62,10 @@ namespace Caiqelle.Services.Audio
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    _ = GetOrLoadDraftRecognizer();
-                    _ = GetOrLoadAccurateRecognizer();
-                    _ = GetOrLoadSpeakerExtractor();
+                    var liveMode = _settingsManager?.LiveTranscriptionAccuracyMode ?? TranscriptionAccuracyMode.Balanced;
+                    _ = GetOrLoadDraftRecognizer(liveMode);
+                    _ = GetOrLoadAccurateRecognizer(liveMode);
+                    _ = GetOrLoadSpeakerExtractor(liveMode);
                 }
                 finally
                 {
@@ -75,12 +79,15 @@ namespace Caiqelle.Services.Audio
             float[] mono16k,
             AudioTranscriptionLanguage language = AudioTranscriptionLanguage.Japanese,
             bool highAccuracy = false,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            TranscriptionAccuracyMode? accuracyMode = null)
         {
             if (mono16k == null || mono16k.Length == 0 || !_modelManager.IsModelDownloaded)
             {
                 return Task.FromResult(string.Empty);
             }
+
+            var mode = accuracyMode ?? _settingsManager?.LiveTranscriptionAccuracyMode ?? TranscriptionAccuracyMode.Balanced;
 
             return Task.Run(async () =>
             {
@@ -88,7 +95,7 @@ namespace Caiqelle.Services.Audio
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var recognizer = highAccuracy ? GetOrLoadAccurateRecognizer() : GetOrLoadDraftRecognizer();
+                    var recognizer = highAccuracy ? GetOrLoadAccurateRecognizer(mode) : GetOrLoadDraftRecognizer(mode);
                     return DecodeSingleChunk(recognizer, mono16k, appendTerminalPunctuation: highAccuracy);
                 }
                 finally
@@ -121,7 +128,8 @@ namespace Caiqelle.Services.Audio
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var extractor = GetOrLoadSpeakerExtractor();
+                    var liveMode = _settingsManager?.LiveTranscriptionAccuracyMode ?? TranscriptionAccuracyMode.Balanced;
+                    var extractor = GetOrLoadSpeakerExtractor(liveMode);
                     var (emb, voicedSamples) = ExtractEmbeddingSafe(extractor, mono16k);
                     string prefix = source == AudioCaptureSource.Both ? "相手" : "話者";
                     return _liveSpeakerTracker.Identify(emb, prefix, allowNewSpeaker: voicedSamples >= MinNewSpeakerSamples);
@@ -144,7 +152,8 @@ namespace Caiqelle.Services.Audio
             AudioTranscriptionLanguage language = AudioTranscriptionLanguage.Japanese,
             Action<AudioTranscriptSegment>? onSegment = null,
             IProgress<double>? progress = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            TranscriptionAccuracyMode? accuracyMode = null)
         {
             if (clip == null || clip.PcmBytes.Length == 0)
             {
@@ -155,6 +164,8 @@ namespace Caiqelle.Services.Audio
             {
                 throw new FileNotFoundException("音声認識モデルが見つかりません。先にモデルをダウンロードしてください。", _modelManager.ModelDirectory);
             }
+
+            var mode = accuracyMode ?? _settingsManager?.PostRecordTranscriptionAccuracyMode ?? TranscriptionAccuracyMode.Balanced;
 
             return Task.Run(async () =>
             {
@@ -174,8 +185,8 @@ namespace Caiqelle.Services.Audio
                     foreach (var chunk in speechChunks) totalSpeechSamples += chunk.Samples.Length;
                     double totalSpeechSeconds = Math.Max(0.1, (double)totalSpeechSamples / AudioTranscriptionPreprocessor.WhisperSampleRate);
 
-                    var recognizer = GetOrLoadAccurateRecognizer();
-                    var extractor = GetOrLoadSpeakerExtractor();
+                    var recognizer = GetOrLoadAccurateRecognizer(mode);
+                    var extractor = GetOrLoadSpeakerExtractor(mode);
                     var batchSpeakerTracker = new SpeakerSessionTracker();
 
                     var segments = new List<AudioTranscriptSegment>();
@@ -222,7 +233,8 @@ namespace Caiqelle.Services.Audio
             AudioTranscriptionLanguage language = AudioTranscriptionLanguage.Japanese,
             Action<AudioTranscriptSegment>? onSegment = null,
             IProgress<double>? progress = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            TranscriptionAccuracyMode? accuracyMode = null)
         {
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
             {
@@ -233,6 +245,8 @@ namespace Caiqelle.Services.Audio
             {
                 throw new FileNotFoundException("音声認識モデルが見つかりません。先にモデルをダウンロードしてください。", _modelManager.ModelDirectory);
             }
+
+            var mode = accuracyMode ?? _settingsManager?.FileTranscriptionAccuracyMode ?? TranscriptionAccuracyMode.Balanced;
 
             return Task.Run(async () =>
             {
@@ -253,8 +267,8 @@ namespace Caiqelle.Services.Audio
                     foreach (var chunk in speechChunks) totalSpeechSamples += chunk.Samples.Length;
                     double totalSpeechSeconds = Math.Max(0.1, (double)totalSpeechSamples / AudioTranscriptionPreprocessor.WhisperSampleRate);
 
-                    var recognizer = GetOrLoadAccurateRecognizer();
-                    var extractor = GetOrLoadSpeakerExtractor();
+                    var recognizer = GetOrLoadAccurateRecognizer(mode);
+                    var extractor = GetOrLoadSpeakerExtractor(mode);
                     var speakerTracker = new SpeakerSessionTracker();
 
                     var segments = new List<AudioTranscriptSegment>();
@@ -442,33 +456,67 @@ namespace Caiqelle.Services.Audio
             return JapaneseTextNormalizer.NormalizeTranscript(raw, appendTerminalPunctuation);
         }
 
-        private OfflineRecognizer GetOrLoadDraftRecognizer()
+        private static int ResolveRecognizerThreads(TranscriptionAccuracyMode mode) => mode switch
+        {
+            TranscriptionAccuracyMode.PowerSaving => 1,
+            TranscriptionAccuracyMode.UltraPerformance => Math.Clamp(Environment.ProcessorCount / 2, 4, 8),
+            _ => Math.Clamp(Environment.ProcessorCount / 4, 2, 4)
+        };
+
+        private static int ResolveSpeakerThreads(TranscriptionAccuracyMode mode) => mode switch
+        {
+            TranscriptionAccuracyMode.PowerSaving => 1,
+            TranscriptionAccuracyMode.UltraPerformance => Math.Clamp(Environment.ProcessorCount / 4, 2, 4),
+            _ => 2
+        };
+
+        private OfflineRecognizer GetOrLoadDraftRecognizer(TranscriptionAccuracyMode mode)
         {
             lock (_cacheLock)
             {
                 _idleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-                if (_draftRecognizer != null) return _draftRecognizer;
+                if (_draftRecognizer != null && _cachedDraftMode == mode) return _draftRecognizer;
 
-                var config = CreateBaseRecognizerConfig("greedy_search");
+                try { _draftRecognizer?.Dispose(); } catch { }
+                _draftRecognizer = null;
+
+                int threads = ResolveRecognizerThreads(mode);
+                // ウルトラパフォーマンス時はドラフトもビームサーチ(幅4)で精度を最大化
+                string method = mode == TranscriptionAccuracyMode.UltraPerformance ? "modified_beam_search" : "greedy_search";
+                var config = CreateBaseRecognizerConfig(method, threads);
+                if (mode == TranscriptionAccuracyMode.UltraPerformance)
+                {
+                    config.MaxActivePaths = 4;
+                }
                 _draftRecognizer = new OfflineRecognizer(config);
+                _cachedDraftMode = mode;
                 return _draftRecognizer;
             }
         }
 
-        private OfflineRecognizer GetOrLoadAccurateRecognizer()
+        private OfflineRecognizer GetOrLoadAccurateRecognizer(TranscriptionAccuracyMode mode)
         {
             lock (_cacheLock)
             {
                 _idleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-                if (_accurateRecognizer != null) return _accurateRecognizer;
+                if (_accurateRecognizer != null && _cachedAccurateMode == mode) return _accurateRecognizer;
 
+                try { _accurateRecognizer?.Dispose(); } catch { }
+                _accurateRecognizer = null;
+
+                int threads = ResolveRecognizerThreads(mode);
                 string hotwordsPath = PrepareHotwordsFile();
-                var config = CreateBaseRecognizerConfig("modified_beam_search");
-                config.MaxActivePaths = 4;
+                var config = CreateBaseRecognizerConfig("modified_beam_search", threads);
+                config.MaxActivePaths = mode switch
+                {
+                    TranscriptionAccuracyMode.PowerSaving => 2,
+                    TranscriptionAccuracyMode.UltraPerformance => 8,
+                    _ => 4
+                };
                 if (!string.IsNullOrEmpty(hotwordsPath))
                 {
                     config.HotwordsFile = hotwordsPath;
-                    config.HotwordsScore = 1.5f;
+                    config.HotwordsScore = mode == TranscriptionAccuracyMode.UltraPerformance ? 2.0f : 1.5f;
                 }
 
                 try
@@ -482,11 +530,12 @@ namespace Caiqelle.Services.Audio
                     _accurateRecognizer = new OfflineRecognizer(config);
                 }
 
+                _cachedAccurateMode = mode;
                 return _accurateRecognizer;
             }
         }
 
-        private OfflineRecognizerConfig CreateBaseRecognizerConfig(string decodingMethod)
+        private OfflineRecognizerConfig CreateBaseRecognizerConfig(string decodingMethod, int numThreads)
         {
             return new OfflineRecognizerConfig
             {
@@ -505,7 +554,7 @@ namespace Caiqelle.Services.Audio
                     },
                     Tokens = _modelManager.TokensPath,
                     ModelType = "transducer",
-                    NumThreads = 1,
+                    NumThreads = numThreads,
                     Provider = "cpu",
                     Debug = 0
                 },
@@ -532,22 +581,27 @@ namespace Caiqelle.Services.Audio
             }
         }
 
-        private SpeakerEmbeddingExtractor? GetOrLoadSpeakerExtractor()
+        private SpeakerEmbeddingExtractor? GetOrLoadSpeakerExtractor(TranscriptionAccuracyMode mode)
         {
             if (!_modelManager.IsSpeakerModelDownloaded) return null;
             lock (_cacheLock)
             {
-                if (_speakerExtractor != null) return _speakerExtractor;
+                if (_speakerExtractor != null && _cachedSpeakerMode == mode) return _speakerExtractor;
+
+                try { _speakerExtractor?.Dispose(); } catch { }
+                _speakerExtractor = null;
+
                 try
                 {
                     var config = new SpeakerEmbeddingExtractorConfig
                     {
                         Model = _modelManager.SpeakerModelPath,
-                        NumThreads = 1,
+                        NumThreads = ResolveSpeakerThreads(mode),
                         Debug = 0,
                         Provider = "cpu"
                     };
                     _speakerExtractor = new SpeakerEmbeddingExtractor(config);
+                    _cachedSpeakerMode = mode;
                     return _speakerExtractor;
                 }
                 catch (Exception ex)

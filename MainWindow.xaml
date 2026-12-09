@@ -959,6 +959,61 @@
                                  </Border>
 
                                  <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                     <StackPanel Spacing="10">
+                                         <StackPanel>
+                                             <TextBlock Text="文字起こし精度設定" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                             <TextBlock Text="ライブ・録音後自動・ファイル文字起こしごとに独立して精度と処理負荷を設定できます（文字起こし中は変更不可）"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                         </StackPanel>
+                                         <Grid ColumnSpacing="12">
+                                             <Grid.ColumnDefinitions>
+                                                 <ColumnDefinition Width="*"/>
+                                                 <ColumnDefinition Width="Auto"/>
+                                             </Grid.ColumnDefinitions>
+                                             <TextBlock Grid.Column="0" Text="ライブ文字起こし" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                             <ComboBox Grid.Column="1"
+                                                       Width="200"
+                                                       SelectedIndex="{x:Bind ViewModel.SelectedLiveAccuracyIndex, Mode=TwoWay}"
+                                                       IsEnabled="{x:Bind ViewModel.CanChangeTranscriptionAccuracy, Mode=OneWay}">
+                                                 <ComboBoxItem Content="省電力"/>
+                                                 <ComboBoxItem Content="バランス"/>
+                                                 <ComboBoxItem Content="ウルトラパフォーマンス"/>
+                                             </ComboBox>
+                                         </Grid>
+                                         <Grid ColumnSpacing="12">
+                                             <Grid.ColumnDefinitions>
+                                                 <ColumnDefinition Width="*"/>
+                                                 <ColumnDefinition Width="Auto"/>
+                                             </Grid.ColumnDefinitions>
+                                             <TextBlock Grid.Column="0" Text="録音後自動文字起こし" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                             <ComboBox Grid.Column="1"
+                                                       Width="200"
+                                                       SelectedIndex="{x:Bind ViewModel.SelectedPostRecordAccuracyIndex, Mode=TwoWay}"
+                                                       IsEnabled="{x:Bind ViewModel.CanChangeTranscriptionAccuracy, Mode=OneWay}">
+                                                 <ComboBoxItem Content="省電力"/>
+                                                 <ComboBoxItem Content="バランス"/>
+                                                 <ComboBoxItem Content="ウルトラパフォーマンス"/>
+                                             </ComboBox>
+                                         </Grid>
+                                         <Grid ColumnSpacing="12">
+                                             <Grid.ColumnDefinitions>
+                                                 <ColumnDefinition Width="*"/>
+                                                 <ColumnDefinition Width="Auto"/>
+                                             </Grid.ColumnDefinitions>
+                                             <TextBlock Grid.Column="0" Text="ファイル文字起こし" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                             <ComboBox Grid.Column="1"
+                                                       Width="200"
+                                                       SelectedIndex="{x:Bind ViewModel.SelectedFileAccuracyIndex, Mode=TwoWay}"
+                                                       IsEnabled="{x:Bind ViewModel.CanChangeTranscriptionAccuracy, Mode=OneWay}">
+                                                 <ComboBoxItem Content="省電力"/>
+                                                 <ComboBoxItem Content="バランス"/>
+                                                 <ComboBoxItem Content="ウルトラパフォーマンス"/>
+                                             </ComboBox>
+                                         </Grid>
+                                     </StackPanel>
+                                 </Border>
+
+                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
                                      <StackPanel Spacing="8">
                                          <StackPanel>
                                              <TextBlock Text="カスタム辞書・ホットワード（文字起こし精度向上）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>

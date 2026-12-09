@@ -364,19 +364,27 @@ namespace Caiqelle.Views
 
         private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
         {
-            if (e.Key == Windows.System.VirtualKey.F)
+            var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
+            bool isCtrlDown = (ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
+
+            if (isCtrlDown && e.Key == Windows.System.VirtualKey.C)
             {
-                var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
-                if ((ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down)
+                if (TryCopySelectedTranscriptText(TranscriptSegmentList))
                 {
-                    if (!ViewModel.IsTranscriptSearchVisible)
-                    {
-                        ViewModel.IsTranscriptSearchVisible = true;
-                    }
-                    DispatcherQueue?.TryEnqueue(() => TranscriptSearchBox.Focus(FocusState.Programmatic));
                     e.Handled = true;
                     return;
                 }
+            }
+
+            if (isCtrlDown && e.Key == Windows.System.VirtualKey.F)
+            {
+                if (!ViewModel.IsTranscriptSearchVisible)
+                {
+                    ViewModel.IsTranscriptSearchVisible = true;
+                }
+                DispatcherQueue?.TryEnqueue(() => TranscriptSearchBox.Focus(FocusState.Programmatic));
+                e.Handled = true;
+                return;
             }
 
             if (e.Key == Windows.System.VirtualKey.Escape)
@@ -390,6 +398,40 @@ namespace Caiqelle.Views
                 Close();
                 e.Handled = true;
             }
+        }
+
+        private static bool TryCopySelectedTranscriptText(DependencyObject root)
+        {
+            string? selected = FindSelectedTextRecursive(root);
+            if (string.IsNullOrEmpty(selected)) return false;
+
+            try
+            {
+                var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                pkg.SetText(selected);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string? FindSelectedTextRecursive(DependencyObject root)
+        {
+            int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+                if (child is Microsoft.UI.Xaml.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.SelectedText))
+                {
+                    return tb.SelectedText;
+                }
+                string? nested = FindSelectedTextRecursive(child);
+                if (!string.IsNullOrEmpty(nested)) return nested;
+            }
+            return null;
         }
 
         private void OnWindowClosed(object sender, WindowEventArgs args)

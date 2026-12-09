@@ -215,6 +215,20 @@ namespace Caiqelle.ViewModels
         public partial int SelectedCaiqelleBarPositionIndex { get; set; } = 0; // 既定 上部中央
 
         [ObservableProperty]
+        public partial int SelectedLiveAccuracyIndex { get; set; } = 1; // 既定 バランス
+
+        [ObservableProperty]
+        public partial int SelectedPostRecordAccuracyIndex { get; set; } = 1; // 既定 バランス
+
+        [ObservableProperty]
+        public partial int SelectedFileAccuracyIndex { get; set; } = 1; // 既定 バランス
+
+        [ObservableProperty]
+        public partial bool CanChangeTranscriptionAccuracy { get; set; } = true;
+
+        private bool _isTranscriptionActiveSubscribed;
+
+        [ObservableProperty]
         public partial bool IsAudioRewindStatusVisible { get; set; }
 
         [ObservableProperty]
@@ -816,6 +830,15 @@ namespace Caiqelle.ViewModels
             SelectedRecorderAutoExportModeIndex = (int)_settings.RecorderAutoExportMode;
             IsRecorderCaiqelleBarEnabled = _settings.IsRecorderCaiqelleBarEnabled;
             SelectedCaiqelleBarPositionIndex = (int)_settings.CaiqelleBarPosition;
+            SelectedLiveAccuracyIndex = (int)_settings.LiveTranscriptionAccuracyMode;
+            SelectedPostRecordAccuracyIndex = (int)_settings.PostRecordTranscriptionAccuracyMode;
+            SelectedFileAccuracyIndex = (int)_settings.FileTranscriptionAccuracyMode;
+            CanChangeTranscriptionAccuracy = !_settings.IsTranscriptionActive;
+            if (!_isTranscriptionActiveSubscribed)
+            {
+                _isTranscriptionActiveSubscribed = true;
+                _settings.TranscriptionActiveStateChanged += OnTranscriptionActiveStateChanged;
+            }
             Services.Audio.JapaneseTextNormalizer.SetCustomReplacements(_settings.CustomTranscriptionDictionary);
             UpdateAudioRewindMemoryEstimateText();
             RefreshTranscriptionModelStatus();
@@ -873,6 +896,57 @@ namespace Caiqelle.ViewModels
             _settings.CaiqelleBarPosition = (CaiqelleBarPosition)Math.Clamp(value, 0, 3);
             _settings.SaveSettings();
             _settings.NotifyCaiqelleBarSettingsChanged();
+        }
+
+        private void OnTranscriptionActiveStateChanged(bool isActive)
+        {
+            if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+            {
+                _dispatcherQueue.TryEnqueue(() => CanChangeTranscriptionAccuracy = !isActive);
+            }
+            else
+            {
+                CanChangeTranscriptionAccuracy = !isActive;
+            }
+        }
+
+        partial void OnSelectedLiveAccuracyIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            if (_settings.IsTranscriptionActive)
+            {
+                SelectedLiveAccuracyIndex = (int)_settings.LiveTranscriptionAccuracyMode;
+                return;
+            }
+            _settings.LiveTranscriptionAccuracyMode = (TranscriptionAccuracyMode)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+            _settings.NotifyTranscriptionAccuracySettingsChanged();
+        }
+
+        partial void OnSelectedPostRecordAccuracyIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            if (_settings.IsTranscriptionActive)
+            {
+                SelectedPostRecordAccuracyIndex = (int)_settings.PostRecordTranscriptionAccuracyMode;
+                return;
+            }
+            _settings.PostRecordTranscriptionAccuracyMode = (TranscriptionAccuracyMode)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+            _settings.NotifyTranscriptionAccuracySettingsChanged();
+        }
+
+        partial void OnSelectedFileAccuracyIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            if (_settings.IsTranscriptionActive)
+            {
+                SelectedFileAccuracyIndex = (int)_settings.FileTranscriptionAccuracyMode;
+                return;
+            }
+            _settings.FileTranscriptionAccuracyMode = (TranscriptionAccuracyMode)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+            _settings.NotifyTranscriptionAccuracySettingsChanged();
         }
 
         public void SetAutoExportTranscriptFolder(string folderPath)

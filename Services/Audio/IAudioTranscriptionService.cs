@@ -150,7 +150,8 @@ namespace Caiqelle.Services.Audio
             AudioTranscriptionLanguage language = AudioTranscriptionLanguage.Japanese,
             Action<AudioTranscriptSegment>? onSegment = null,
             IProgress<double>? progress = null,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            TranscriptionAccuracyMode? accuracyMode = null);
 
         /// <summary>指定された音声ファイル（WAV / M4A / MP3）を読み込んで文字起こし＋話者識別する</summary>
         Task<AudioTranscriptionResult> TranscribeAudioFileAsync(
@@ -158,14 +159,16 @@ namespace Caiqelle.Services.Audio
             AudioTranscriptionLanguage language = AudioTranscriptionLanguage.Japanese,
             Action<AudioTranscriptSegment>? onSegment = null,
             IProgress<double>? progress = null,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            TranscriptionAccuracyMode? accuracyMode = null);
 
-        /// <summary>ライブ文字起こしのスライディングウィンドウ（16kHz Mono 済み）を推論する（highAccuracy=true で modified_beam_search）</summary>
+        /// <summary>ライブ文字起こしのスライディングウィンドウ（16kHz Mono 済み）を推論する（highAccuracy=true で高精度デコード）</summary>
         Task<string> TranscribeLiveWindowAsync(
             float[] mono16k,
             AudioTranscriptionLanguage language = AudioTranscriptionLanguage.Japanese,
             bool highAccuracy = false,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            TranscriptionAccuracyMode? accuracyMode = null);
 
         /// <summary>ライブ確定発話の話者ラベルを判定する（両方モード時の自分判定＋3D-Speaker 声紋識別）</summary>
         Task<string> IdentifyLiveSpeakerAsync(
@@ -200,7 +203,8 @@ namespace Caiqelle.Services.Audio
             AudioTranscriptionLanguage language = AudioTranscriptionLanguage.Japanese,
             Action<AudioTranscriptSegment>? onSegment = null,
             IProgress<double>? progress = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            TranscriptionAccuracyMode? accuracyMode = null)
         {
             throw new NotSupportedException(UnavailableReason);
         }
@@ -210,7 +214,8 @@ namespace Caiqelle.Services.Audio
             AudioTranscriptionLanguage language = AudioTranscriptionLanguage.Japanese,
             Action<AudioTranscriptSegment>? onSegment = null,
             IProgress<double>? progress = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            TranscriptionAccuracyMode? accuracyMode = null)
         {
             throw new NotSupportedException(UnavailableReason);
         }
@@ -219,7 +224,8 @@ namespace Caiqelle.Services.Audio
             float[] mono16k,
             AudioTranscriptionLanguage language = AudioTranscriptionLanguage.Japanese,
             bool highAccuracy = false,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            TranscriptionAccuracyMode? accuracyMode = null)
         {
             return Task.FromResult(string.Empty);
         }

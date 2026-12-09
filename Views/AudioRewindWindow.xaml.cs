@@ -556,7 +556,18 @@ namespace Caiqelle.Views
 
         private async void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
         {
-            if (e.Key == Windows.System.VirtualKey.Escape)
+            var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
+            bool isCtrlDown = (ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
+
+            if (isCtrlDown && e.Key == Windows.System.VirtualKey.C)
+            {
+                if (TryCopySelectedTranscriptText(IntegratedTranscriptPane))
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+            else if (e.Key == Windows.System.VirtualKey.Escape)
             {
                 Close();
                 e.Handled = true;
@@ -566,15 +577,48 @@ namespace Caiqelle.Views
                 ViewModel.TogglePlayPauseCommand.Execute(null);
                 e.Handled = true;
             }
-            else if (e.Key == Windows.System.VirtualKey.S)
+            else if (isCtrlDown && e.Key == Windows.System.VirtualKey.S)
             {
-                var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
-                if ((ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down)
-                {
-                    e.Handled = true;
-                    await ViewModel.SaveAudioAsync(_hwnd);
-                }
+                e.Handled = true;
+                await ViewModel.SaveAudioAsync(_hwnd);
             }
+        }
+
+        /// <summary>
+        /// 文字起こしペイン内でドラッグ選択されている TextBlock の文字列をクリップボードへコピーする
+        /// </summary>
+        private static bool TryCopySelectedTranscriptText(DependencyObject root)
+        {
+            string? selected = FindSelectedTextRecursive(root);
+            if (string.IsNullOrEmpty(selected)) return false;
+
+            try
+            {
+                var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                pkg.SetText(selected);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string? FindSelectedTextRecursive(DependencyObject root)
+        {
+            int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+                if (child is Microsoft.UI.Xaml.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.SelectedText))
+                {
+                    return tb.SelectedText;
+                }
+                string? nested = FindSelectedTextRecursive(child);
+                if (!string.IsNullOrEmpty(nested)) return nested;
+            }
+            return null;
         }
 
         private void OnWindowClosed(object sender, WindowEventArgs args)

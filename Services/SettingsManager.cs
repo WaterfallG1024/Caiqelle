@@ -101,6 +101,16 @@ namespace Caiqelle.Services
         Right = 3
     }
 
+    /// <summary>
+    /// 文字起こし精度・パフォーマンス設定（省電力 / バランス / ウルトラパフォーマンス）
+    /// </summary>
+    public enum TranscriptionAccuracyMode
+    {
+        PowerSaving = 0,
+        Balanced = 1,
+        UltraPerformance = 2
+    }
+
     public class SettingsData
     {
         public List<FolderMapping> ImageFolderMappings { get; set; } = new();
@@ -153,6 +163,9 @@ namespace Caiqelle.Services
         public RecorderAutoExportMode RecorderAutoExportMode { get; set; } = RecorderAutoExportMode.TextAndAudio;
         public bool IsRecorderCaiqelleBarEnabled { get; set; } = true;
         public CaiqelleBarPosition CaiqelleBarPosition { get; set; } = CaiqelleBarPosition.Top;
+        public TranscriptionAccuracyMode LiveTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
+        public TranscriptionAccuracyMode PostRecordTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
+        public TranscriptionAccuracyMode FileTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
     }
 
     public class ShortcutBinding
@@ -584,6 +597,43 @@ namespace Caiqelle.Services
             set => _data.CaiqelleBarPosition = Enum.IsDefined(typeof(CaiqelleBarPosition), value)
                 ? value
                 : CaiqelleBarPosition.Top;
+        }
+
+        public TranscriptionAccuracyMode LiveTranscriptionAccuracyMode
+        {
+            get => _data.LiveTranscriptionAccuracyMode;
+            set => _data.LiveTranscriptionAccuracyMode = Enum.IsDefined(typeof(TranscriptionAccuracyMode), value)
+                ? value
+                : TranscriptionAccuracyMode.Balanced;
+        }
+
+        public TranscriptionAccuracyMode PostRecordTranscriptionAccuracyMode
+        {
+            get => _data.PostRecordTranscriptionAccuracyMode;
+            set => _data.PostRecordTranscriptionAccuracyMode = Enum.IsDefined(typeof(TranscriptionAccuracyMode), value)
+                ? value
+                : TranscriptionAccuracyMode.Balanced;
+        }
+
+        public TranscriptionAccuracyMode FileTranscriptionAccuracyMode
+        {
+            get => _data.FileTranscriptionAccuracyMode;
+            set => _data.FileTranscriptionAccuracyMode = Enum.IsDefined(typeof(TranscriptionAccuracyMode), value)
+                ? value
+                : TranscriptionAccuracyMode.Balanced;
+        }
+
+        public event Action? TranscriptionAccuracySettingsChanged;
+        public void NotifyTranscriptionAccuracySettingsChanged() => TranscriptionAccuracySettingsChanged?.Invoke();
+
+        private bool _isTranscriptionActive;
+        public bool IsTranscriptionActive => _isTranscriptionActive;
+        public event Action<bool>? TranscriptionActiveStateChanged;
+        public void SetTranscriptionActiveState(bool isActive)
+        {
+            if (_isTranscriptionActive == isActive) return;
+            _isTranscriptionActive = isActive;
+            TranscriptionActiveStateChanged?.Invoke(isActive);
         }
 
         public event Action? CaiqelleBarSettingsChanged;

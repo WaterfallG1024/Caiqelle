@@ -125,6 +125,23 @@ namespace Caiqelle.ViewModels
         private const int RecorderArchiveSegmentThreshold = 400;
         private const long RecorderMemoryLimitBytes = 1200L * 1024L * 1024L; // 1.2 GB
 
+        public bool IsAnyTranscriptionActive => IsLiveTranscriptionRunning || IsFileTranscriptionBusy;
+        public event Action<bool>? TranscriptionActiveStateChanged;
+
+        partial void OnIsLiveTranscriptionRunningChanged(bool value)
+        {
+            OnPropertyChanged(nameof(IsAnyTranscriptionActive));
+            _settingsManager.SetTranscriptionActiveState(IsAnyTranscriptionActive);
+            TranscriptionActiveStateChanged?.Invoke(IsAnyTranscriptionActive);
+        }
+
+        partial void OnIsFileTranscriptionBusyChanged(bool value)
+        {
+            OnPropertyChanged(nameof(IsAnyTranscriptionActive));
+            _settingsManager.SetTranscriptionActiveState(IsAnyTranscriptionActive);
+            TranscriptionActiveStateChanged?.Invoke(IsAnyTranscriptionActive);
+        }
+
         public bool CanSwitchMode => !IsRecorderRecording && !IsLiveTranscriptionRunning;
         public string LiveToggleButtonText => IsLiveTranscriptionRunning ? "文字起こしを停止" : "文字起こしをON";
         public string LiveToggleButtonGlyph => IsLiveTranscriptionRunning ? "\uE71A" : "\uE8D2";
@@ -519,7 +536,7 @@ namespace Caiqelle.ViewModels
                     _notificationService.ShowNotification($"過去のリワインドデータを保存しました: {Path.GetFileName(filePath)}", "\uE74E");
                     if (_settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
                     {
-                        _ = TranscribeAudioFilePathAsync(filePath, savePairedTxt: false);
+                        _ = TranscribeAudioFilePathAsync(filePath, savePairedTxt: false, isPostRecordAuto: true);
                     }
                 }
             }
@@ -616,7 +633,7 @@ namespace Caiqelle.ViewModels
                 }
                 else if (!string.IsNullOrWhiteSpace(savedAudioPath) && _settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
                 {
-                    await TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: true);
+                    await TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: true, isPostRecordAuto: true);
                 }
                 else if (mode == RecorderAutoExportMode.TextOnly && clip.PcmBytes.Length > 0 && _modelManager.IsModelDownloaded)
                 {
@@ -626,7 +643,7 @@ namespace Caiqelle.ViewModels
                         var tempRes = await _audioExportService.ExportAsync(clip, tempWav, AudioExportFormat.Wav);
                         if (tempRes.Success)
                         {
-                            await TranscribeAudioFilePathAsync(tempWav, savePairedTxt: false);
+                            await TranscribeAudioFilePathAsync(tempWav, savePairedTxt: false, isPostRecordAuto: true);
                             string generatedText = GetFormattedTranscriptText();
                             if (!string.IsNullOrWhiteSpace(generatedText))
                             {
@@ -647,7 +664,7 @@ namespace Caiqelle.ViewModels
                 _notificationService.ShowNotification("音声を指定フォルダーへ自動保存しました", "\uE74E");
                 if (_settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
                 {
-                    _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false);
+                    _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false, isPostRecordAuto: true);
                 }
             }
         }
@@ -1085,7 +1102,7 @@ namespace Caiqelle.ViewModels
                 && _settingsManager.IsAutoTranscribeAfterSaveEnabled
                 && _modelManager.IsModelDownloaded)
             {
-                _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false);
+                _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false, isPostRecordAuto: true);
             }
         }
 
@@ -1225,6 +1242,14 @@ namespace Caiqelle.ViewModels
         {
             if (!_transcriptionService.IsAvailable || IsModelDownloading) return;
 
+            if (IsLiveTranscriptionRunning || IsFileTranscriptionBusy)
+            {
+                _notificationService.ShowNotification(
+                    "ライブ文字起こしまたは録音後自動文字起こしが動作中のため、ファイル文字起こしは実行できません",
+                    "\uE7BA");
+                return;
+            }
+
             var picker = new FileOpenPicker
             {
                 SuggestedStartLocation = PickerLocationId.MusicLibrary,
@@ -1238,12 +1263,20 @@ namespace Caiqelle.ViewModels
             var file = await picker.PickSingleFileAsync();
             if (file == null || string.IsNullOrWhiteSpace(file.Path)) return;
 
-            await TranscribeAudioFilePathAsync(file.Path);
+            await TranscribeAudioFilePathAsync(file.Path, savePairedTxt: false, isPostRecordAuto: false);
         }
 
-        public async Task TranscribeAudioFilePathAsync(string filePath, bool savePairedTxt = false)
+        public async Task TranscribeAudioFilePathAsync(string filePath, bool savePairedTxt = false, bool isPostRecordAuto = false)
         {
             if (!_transcriptionService.IsAvailable || string.IsNullOrWhiteSpace(filePath)) return;
+
+            if (!isPostRecordAuto && (IsLiveTranscriptionRunning || IsFileTranscriptionBusy))
+            {
+                _notificationService.ShowNotification(
+                    "ライブ文字起こしまたは録音後自動文字起こしが動作中のため、ファイル文字起こしは実行できません",
+                    "\uE7BA");
+                return;
+            }
 
             if (!_modelManager.IsModelDownloaded)
             {
@@ -1256,8 +1289,11 @@ namespace Caiqelle.ViewModels
 
             await WarmupModelWithLoadingAsync();
 
-            StopLiveTranscription();
-            CancelFileTranscription();
+            if (isPostRecordAuto)
+            {
+                StopLiveTranscription();
+                CancelFileTranscription();
+            }
             _fileTranscriptionCts = new CancellationTokenSource();
             var ct = _fileTranscriptionCts.Token;
 
@@ -1268,13 +1304,17 @@ namespace Caiqelle.ViewModels
             FilteredTranscriptSegments.Clear();
             LiveDraftText = string.Empty;
             HasTranscriptResult = false;
-            TranscriptModeBadgeText = "ファイル";
+            TranscriptModeBadgeText = isPostRecordAuto ? "録音後" : "ファイル";
             FileTranscriptionProgress = 0.0;
             IsFileTranscriptionBusy = true;
             TranscriptWindowVisibilityRequested?.Invoke(true);
 
             string fileName = Path.GetFileName(filePath);
             TranscriptStatusText = $"ファイルを読み込み中... ({fileName})";
+
+            var accuracyMode = isPostRecordAuto
+                ? _settingsManager.PostRecordTranscriptionAccuracyMode
+                : _settingsManager.FileTranscriptionAccuracyMode;
 
             try
             {
@@ -1305,7 +1345,8 @@ namespace Caiqelle.ViewModels
                         }
                     },
                     progress: transProgress,
-                    cancellationToken: ct);
+                    cancellationToken: ct,
+                    accuracyMode: accuracyMode);
 
                 _lastTranscriptionResult = result;
                 HasTranscriptResult = result.Segments.Count > 0 || !string.IsNullOrWhiteSpace(result.FullText);
