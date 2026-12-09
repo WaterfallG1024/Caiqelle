@@ -17,6 +17,19 @@ using WinRT.Interop;
 
 namespace Caiqelle.ViewModels
 {
+    /// <summary>
+    /// 音声リワインド軸の録音開始モード
+    /// </summary>
+    public enum RecorderStartMode
+    {
+        /// <summary>自動リセットOFFで録音開始（過去のリワインドデータと統合して保存）</summary>
+        KeepRewindAndMerge = 0,
+        /// <summary>自動リセットONで録音開始（過去のリワインドデータをクリアして新規録音）</summary>
+        ResetRewind = 1,
+        /// <summary>分割録音（過去のリワインドデータを即座にROMへ保存してから新規録音）</summary>
+        SplitAndSaveRewind = 2
+    }
+
     public partial class AudioRewindViewModel : ObservableObject, IDisposable
     {
         private readonly AudioRewindService _audioRewindService;
@@ -57,6 +70,7 @@ namespace Caiqelle.ViewModels
 
         public event Action<float[], TimeSpan, double, double, double, bool, bool, bool>? WaveformStateUpdated;
         public event Action<bool>? TranscriptWindowVisibilityRequested;
+        public event Action? OpenAudioSettingsRequested;
 
         [ObservableProperty] public partial int SelectedSourceIndex { get; set; }
         [ObservableProperty] public partial int SelectedExportFormatIndex { get; set; }
@@ -93,8 +107,9 @@ namespace Caiqelle.ViewModels
         [ObservableProperty] public partial bool HasBufferedAudio { get; set; }
         [ObservableProperty] public partial bool IsExporting { get; set; }
 
-        // プレビューウィンドウ上部のモデルダウンロード進捗状態
+        // プレビューウィンドウ上部のモデルダウンロード・読み込み状態
         [ObservableProperty] public partial bool IsModelDownloading { get; set; }
+        [ObservableProperty] public partial bool IsModelLoading { get; set; }
         [ObservableProperty] public partial double ModelDownloadProgress { get; set; }
         [ObservableProperty] public partial string ModelDownloadStatusText { get; set; } = string.Empty;
 
@@ -295,7 +310,7 @@ namespace Caiqelle.ViewModels
         [NotifyPropertyChangedFor(nameof(RecorderActionButtonText))]
         [NotifyPropertyChangedFor(nameof(RecorderActionButtonGlyph))]
         [NotifyPropertyChangedFor(nameof(LiveToggleButtonToolTip))]
-        public partial bool IsRecorderMode { get; set; }
+        public partial bool IsRecorderMode { get; set; } = true;
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(RecorderActionButtonText))]
@@ -303,7 +318,50 @@ namespace Caiqelle.ViewModels
         [NotifyPropertyChangedFor(nameof(RecorderPauseButtonText))]
         [NotifyPropertyChangedFor(nameof(RecorderPauseButtonGlyph))]
         [NotifyPropertyChangedFor(nameof(CanSwitchMode))]
+        [NotifyPropertyChangedFor(nameof(CanUseAudioRewindOption))]
+        [NotifyPropertyChangedFor(nameof(IsIdleWithAudioRewindOn))]
+        [NotifyPropertyChangedFor(nameof(IsIdleWithAudioRewindOff))]
         public partial bool IsRecorderRecording { get; set; }
+
+        public bool CanUseAudioRewindOption => _settingsManager.IsAudioRewindEnabled && !IsRecorderRecording;
+        public bool IsIdleWithAudioRewindOn => !IsRecorderRecording && _settingsManager.IsAudioRewindEnabled;
+        public bool IsIdleWithAudioRewindOff => !IsRecorderRecording && !_settingsManager.IsAudioRewindEnabled;
+
+        private AudioClipSnapshot? _preservedRewindPrefixClip;
+        private bool _hasAutoWarmedUpOnShow;
+
+        /// <summary>
+        /// プレビューウィンドウ初回表示時に、AIモデルがダウンロード済みなら自動で読み込みを開始する
+        /// </summary>
+        public async Task EnsureModelWarmedUpOnFirstShowAsync()
+        {
+            if (_hasAutoWarmedUpOnShow || !_modelManager.IsModelDownloaded) return;
+            _hasAutoWarmedUpOnShow = true;
+            await WarmupModelWithLoadingAsync();
+        }
+
+        /// <summary>
+        /// 設定変更後に待機中ボタン表示状態を最新化する
+        /// </summary>
+        public void RefreshAudioRewindModeFlags()
+        {
+            OnPropertyChanged(nameof(CanUseAudioRewindOption));
+            OnPropertyChanged(nameof(IsIdleWithAudioRewindOn));
+            OnPropertyChanged(nameof(IsIdleWithAudioRewindOff));
+            OnPropertyChanged(nameof(AudioRewindSaveButtonText));
+        }
+
+        public string AudioRewindSaveButtonText
+        {
+            get
+            {
+                int sec = Math.Max(10, _settingsManager.AudioRewindDurationSeconds);
+                if (sec < 60) return $"直前{sec}秒を保存";
+                int min = sec / 60;
+                int rem = sec % 60;
+                return rem == 0 ? $"直前{min}分を保存" : $"直前{min}分{rem}秒を保存";
+            }
+        }
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(RecorderPauseButtonText))]
@@ -394,21 +452,91 @@ namespace Caiqelle.ViewModels
             }
         }
 
+        /// <summary>
+        /// 指定した録音モード（自動リセットOFF統合 / 自動リセットON新規 / 分割録音）で録音を開始する
+        /// </summary>
+        public async Task StartRecorderWithModeAsync(RecorderStartMode mode, IntPtr ownerHwnd)
+        {
+            if (IsRecorderRecording) return;
+
+            _preservedRewindPrefixClip = null;
+
+            if (mode == RecorderStartMode.KeepRewindAndMerge && _settingsManager.IsAudioRewindEnabled)
+            {
+                // 過去のリワインドデータを退避保持し、停止時に新規録音と統合して保存する
+                var snap = _audioRewindService.GetWaveformSnapshot();
+                if (snap.BufferedDuration.TotalSeconds > 0.05)
+                {
+                    _preservedRewindPrefixClip = _audioRewindService.ExtractRange(TimeSpan.Zero, snap.BufferedDuration);
+                }
+            }
+            else if (mode == RecorderStartMode.SplitAndSaveRewind && _settingsManager.IsAudioRewindEnabled)
+            {
+                // 過去のリワインドデータを即座にROMへ保存してから新規録音を開始
+                var snap = _audioRewindService.GetWaveformSnapshot();
+                if (snap.BufferedDuration.TotalSeconds > 0.05)
+                {
+                    var pastClip = _audioRewindService.ExtractRange(TimeSpan.Zero, snap.BufferedDuration);
+                    if (pastClip.PcmBytes.Length > 0)
+                    {
+                        await SaveSplitPastRewindClipAsync(pastClip);
+                    }
+                }
+            }
+
+            _audioRewindService.Start(clearBuffer: true);
+            _recorderAccumulatedElapsed = TimeSpan.Zero;
+            _recorderStartedUtc = DateTimeOffset.UtcNow;
+            IsRecorderPaused = false;
+            IsRecorderRecording = true;
+            RecorderTimerText = "00:00";
+            StatusTitle = mode switch
+            {
+                RecorderStartMode.KeepRewindAndMerge => "統合録音中（自動リセットOFF）",
+                RecorderStartMode.SplitAndSaveRewind => "分割録音中（過去データ保存済み）",
+                _ => "録音中（新規録音）"
+            };
+            StatusDetail = "停止すると録音データを保存します";
+        }
+
+        private async Task SaveSplitPastRewindClipAsync(AudioClipSnapshot pastClip)
+        {
+            try
+            {
+                string folder = ResolveTranscriptExportFolder();
+                Directory.CreateDirectory(folder);
+                var format = (AudioExportFormat)Math.Clamp(SelectedExportFormatIndex, 0, 2);
+                string ext = format switch
+                {
+                    AudioExportFormat.M4a => ".m4a",
+                    AudioExportFormat.Mp3 => ".mp3",
+                    _ => ".wav"
+                };
+                string filePath = Path.Combine(folder, $"Caiqelle_RewindSplit_{DateTime.Now:yyyyMMdd_HHmmss}{ext}");
+                var res = await _audioExportService.ExportAsync(pastClip, filePath, format);
+                if (res.Success)
+                {
+                    _notificationService.ShowNotification($"過去のリワインドデータを保存しました: {Path.GetFileName(filePath)}", "\uE74E");
+                    if (_settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
+                    {
+                        _ = TranscribeAudioFilePathAsync(filePath, savePairedTxt: false);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] SaveSplitPastRewindClipAsync failed: {ex.Message}");
+            }
+        }
+
         public async Task ToggleRecorderRecordingAsync(IntPtr ownerHwnd)
         {
             if (!IsRecorderMode) return;
 
             if (!IsRecorderRecording)
             {
-                // バッファをクリアして先頭から通常録音を開始
-                _audioRewindService.Start(clearBuffer: true);
-                _recorderAccumulatedElapsed = TimeSpan.Zero;
-                _recorderStartedUtc = DateTimeOffset.UtcNow;
-                IsRecorderPaused = false;
-                IsRecorderRecording = true;
-                RecorderTimerText = "00:00";
-                StatusTitle = "レコーダー録音中";
-                StatusDetail = "停止すると録音データをそのまま保存できます";
+                await StartRecorderWithModeAsync(RecorderStartMode.ResetRewind, ownerHwnd);
+                return;
             }
             else
             {
@@ -419,7 +547,7 @@ namespace Caiqelle.ViewModels
                     _audioRewindService.Pause();
                 }
 
-                // 指定フォルダー自動保存（通常レコーダー専用）が ON なら選択モード（テキストのみ/音声のみ/テキストと音声）で自動保存
+                // 指定フォルダー自動保存が ON なら選択モード（テキストのみ/音声のみ/テキストと音声）で自動保存
                 if (_settingsManager.IsAutoExportTranscriptEnabled)
                 {
                     await AutoSaveRecorderOutputAsync();
@@ -429,6 +557,7 @@ namespace Caiqelle.ViewModels
                     await SaveAudioAsync(ownerHwnd);
                 }
 
+                _preservedRewindPrefixClip = null;
                 _audioRewindService.Stop();
                 _recorderAccumulatedElapsed = TimeSpan.Zero;
                 RecorderTimerText = "00:00";
@@ -439,8 +568,10 @@ namespace Caiqelle.ViewModels
                     _audioRewindService.Start(clearBuffer: true);
                 }
 
-                StatusTitle = "通常レコーダー待機中（巻き戻しなし）";
-                StatusDetail = "「録音開始」を押すと新しい録音を開始します";
+                StatusTitle = "音声リワインド待機中";
+                StatusDetail = _settingsManager.IsAudioRewindEnabled
+                    ? "自動リセットOFF/ON・分割録音、または直前の音声を保存できます"
+                    : "「録音開始」を押すと新しい録音を開始します";
             }
         }
 
@@ -961,6 +1092,33 @@ namespace Caiqelle.ViewModels
         /// <summary>
         /// モデル未ダウンロード時に、プレビューウィンドウ上部の進捗バーへ表示しながらダウンロードを実行する。
         /// </summary>
+        /// <summary>
+        /// AIモデルのメモリ読み込み（ウォームアップ）を行い、完了までローディング状態を表示する
+        /// </summary>
+        private async Task WarmupModelWithLoadingAsync(CancellationToken ct = default)
+        {
+            if (_transcriptionService is not SherpaTranscriptionService sherpa) return;
+            if (IsModelLoading) return;
+
+            IsModelLoading = true;
+            TranscriptStatusText = "AIモデルを読み込み中...";
+            try
+            {
+                await sherpa.WarmupAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] WarmupModelWithLoadingAsync failed: {ex.Message}");
+            }
+            finally
+            {
+                IsModelLoading = false;
+            }
+        }
+
         public async Task<bool> EnsureModelDownloadedAsync()
         {
             if (_modelManager.IsModelDownloaded) return true;
@@ -1034,17 +1192,23 @@ namespace Caiqelle.ViewModels
 
             if (IsModelDownloading) return;
 
-            // ライブ文字起こしは通常レコーダー専用
-            if (!IsRecorderMode)
+            // ライブ文字起こしは録音開始ボタンを押した後のデータのみに適用（待機中のリワインドデータには適用しない）
+            if (!IsRecorderRecording)
             {
+                _notificationService.ShowNotification("録音を開始してからライブ文字起こしをONにしてください", "\uE946");
                 return;
             }
 
             if (!_modelManager.IsModelDownloaded)
             {
-                bool ok = await EnsureModelDownloadedAsync();
-                if (!ok) return;
+                _notificationService.ShowNotification(
+                    "AIモデルが未ダウンロードです。音声リワインド設定タブからダウンロードしてください",
+                    "\uE7BA");
+                OpenAudioSettingsRequested?.Invoke();
+                return;
             }
+
+            await WarmupModelWithLoadingAsync();
 
             CancelFileTranscription();
             _isFileTranscriptSource = false;
@@ -1083,9 +1247,14 @@ namespace Caiqelle.ViewModels
 
             if (!_modelManager.IsModelDownloaded)
             {
-                bool ok = await EnsureModelDownloadedAsync();
-                if (!ok) return;
+                _notificationService.ShowNotification(
+                    "AIモデルが未ダウンロードです。音声リワインド設定タブからダウンロードしてください",
+                    "\uE7BA");
+                OpenAudioSettingsRequested?.Invoke();
+                return;
             }
+
+            await WarmupModelWithLoadingAsync();
 
             StopLiveTranscription();
             CancelFileTranscription();
@@ -2018,13 +2187,27 @@ namespace Caiqelle.ViewModels
 
             var spec = _audioRewindService.CurrentQualitySpec;
             double liveSec = _bufferedDuration.TotalSeconds;
-            if (liveSec <= 0.05)
+            AudioClipSnapshot currentClip = liveSec <= 0.05
+                ? new AudioClipSnapshot(Array.Empty<byte>(), spec.SampleRate, spec.Channels, spec.BitsPerSample, DateTimeOffset.UtcNow, _audioRewindService.CurrentSource, spec.Preset)
+                : _audioRewindService.ExtractRange(TimeSpan.Zero, TimeSpan.FromSeconds(liveSec));
+
+            // 自動リセットOFF（統合録音）で過去リワインドデータが退避されている場合は先頭に連結して統合保存
+            if (_preservedRewindPrefixClip != null
+                && _preservedRewindPrefixClip.PcmBytes.Length > 0
+                && _preservedRewindPrefixClip.SampleRate == currentClip.SampleRate
+                && _preservedRewindPrefixClip.Channels == currentClip.Channels
+                && _preservedRewindPrefixClip.BitsPerSample == currentClip.BitsPerSample)
             {
-                return new AudioClipSnapshot(Array.Empty<byte>(), spec.SampleRate, spec.Channels, spec.BitsPerSample, DateTimeOffset.UtcNow, _audioRewindService.CurrentSource, spec.Preset);
+                var merged = new byte[_preservedRewindPrefixClip.PcmBytes.Length + currentClip.PcmBytes.Length];
+                Buffer.BlockCopy(_preservedRewindPrefixClip.PcmBytes, 0, merged, 0, _preservedRewindPrefixClip.PcmBytes.Length);
+                if (currentClip.PcmBytes.Length > 0)
+                {
+                    Buffer.BlockCopy(currentClip.PcmBytes, 0, merged, _preservedRewindPrefixClip.PcmBytes.Length, currentClip.PcmBytes.Length);
+                }
+                return new AudioClipSnapshot(merged, currentClip.SampleRate, currentClip.Channels, currentClip.BitsPerSample, currentClip.CapturedEndUtc, currentClip.Source, currentClip.QualityPreset);
             }
 
-            // プレビューモードでは保持中の全録音データを保存
-            return _audioRewindService.ExtractRange(TimeSpan.Zero, TimeSpan.FromSeconds(liveSec));
+            return currentClip;
         }
 
         private void OnRefreshTick()
@@ -2055,7 +2238,7 @@ namespace Caiqelle.ViewModels
                 return;
             }
 
-            if (IsRecorderMode && !IsRecorderRecording)
+            if (!_settingsManager.IsAudioRewindEnabled && !IsRecorderRecording)
             {
                 WaveformStateUpdated?.Invoke(
                     Array.Empty<float>(),
@@ -2080,9 +2263,9 @@ namespace Caiqelle.ViewModels
                 _headFromEndSec = Math.Clamp((double)diffBytes / _liveProvider.Spec.BytesPerSecond, 0.0, _bufferedDuration.TotalSeconds);
             }
 
-            if (IsRecorderMode && !IsRecorderRecording)
+            if (!_settingsManager.IsAudioRewindEnabled && !IsRecorderRecording)
             {
-                // 通常レコーダー待機中は音声リワインドの波形を描画せず静止状態にする
+                // 音声リワインド OFF かつ待機中は波形を描画せず静止状態にする
                 _bufferedDuration = TimeSpan.Zero;
                 HasBufferedAudio = false;
                 UpdateTimeDisplay();
@@ -2126,7 +2309,7 @@ namespace Caiqelle.ViewModels
                 return;
             }
 
-            if (IsRecorderMode && !IsRecorderRecording)
+            if (!_settingsManager.IsAudioRewindEnabled && !IsRecorderRecording)
             {
                 WaveformStateUpdated?.Invoke(
                     Array.Empty<float>(),

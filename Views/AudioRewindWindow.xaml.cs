@@ -17,7 +17,6 @@ namespace Caiqelle.Views
         private readonly IntPtr _hwnd;
         private readonly AppWindow _appWindow;
         private readonly ThemeService? _themeService;
-        private AudioTranscriptWindow? _transcriptWindow;
         private bool _isSyncingSeekSlider;
 
         [DllImport("user32.dll")]
@@ -62,7 +61,7 @@ namespace Caiqelle.Views
             // 初期サイズ（スッキリしたプレビュー 860x496）とモニター中央配置
             double dpiScale = NativeMethods.GetDpiForWindow(_hwnd) / 96.0;
             if (dpiScale <= 0) dpiScale = 1.0;
-            int width = (int)Math.Round(860 * dpiScale);
+            int width = (int)Math.Round(940 * dpiScale);
             int height = (int)Math.Round(496 * dpiScale);
             _appWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
 
@@ -75,8 +74,7 @@ namespace Caiqelle.Views
                     wa.Y + (wa.Height - height) / 2));
             }
 
-            // モード SelectorBar と録音ソース SelectorBar の初期選択を同期
-            ModeSelectorBar.SelectedItem = ViewModel.IsRecorderMode ? ModeItemRecorder : ModeItemRewind;
+            // 録音ソース SelectorBar の初期選択を同期
             SourceSelectorBar.SelectedItem = ViewModel.SelectedSourceIndex switch
             {
                 1 => SourceItemMic,
@@ -93,6 +91,11 @@ namespace Caiqelle.Views
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
             ViewModel.TranscriptWindowVisibilityRequested += OnTranscriptWindowVisibilityRequested;
             _appWindow.Changed += OnAppWindowChanged;
+
+            // 初回表示時に待機状態フラグを最新化し、AIモデルがダウンロード済みなら自動で読み込みを開始
+            ViewModel.RefreshAudioRewindModeFlags();
+            _ = ViewModel.EnsureModelWarmedUpOnFirstShowAsync();
+            UpdateWindowWidthForTranscriptPane(ViewModel.IsTranscriptWindowOpen);
 
             StartRecordingDotPulseAnimation();
             WaveformCanvas.StartAnimation();
@@ -162,12 +165,6 @@ namespace Caiqelle.Views
             {
                 WaveformCanvas.IsDarkTheme = _themeService?.IsDarkActive ?? true;
             });
-        }
-
-        private void ModeSelectorBar_SelectionChanged(Microsoft.UI.Xaml.Controls.SelectorBar sender, Microsoft.UI.Xaml.Controls.SelectorBarSelectionChangedEventArgs args)
-        {
-            bool isRecorder = sender.SelectedItem == ModeItemRecorder;
-            ViewModel.SetRecorderMode(isRecorder);
         }
 
         private void SourceSelectorBar_SelectionChanged(Microsoft.UI.Xaml.Controls.SelectorBar sender, Microsoft.UI.Xaml.Controls.SelectorBarSelectionChangedEventArgs args)
@@ -270,30 +267,31 @@ namespace Caiqelle.Views
         {
             DispatcherQueue?.TryEnqueue(() =>
             {
-                if (show)
-                {
-                    if (_transcriptWindow == null)
-                    {
-                        _transcriptWindow = new AudioTranscriptWindow(ViewModel, _themeService);
-                        _transcriptWindow.Closed += (_, _) => _transcriptWindow = null;
-                    }
-                    _transcriptWindow.DockNextTo(_appWindow.Position, _appWindow.Size);
-                    _transcriptWindow.ShowDocked();
-                }
-                else
-                {
-                    try { _transcriptWindow?.Close(); } catch { }
-                    _transcriptWindow = null;
-                }
+                ViewModel.IsTranscriptWindowOpen = show;
+                UpdateWindowWidthForTranscriptPane(show);
             });
+        }
+
+        private void UpdateWindowWidthForTranscriptPane(bool isOpen)
+        {
+            try
+            {
+                double dpiScale = NativeMethods.GetDpiForWindow(_hwnd) / 96.0;
+                if (dpiScale <= 0) dpiScale = 1.0;
+                int targetWidth = (int)Math.Round((isOpen ? 1330 : 940) * dpiScale);
+                int currentHeight = _appWindow.Size.Height;
+                if (Math.Abs(_appWindow.Size.Width - targetWidth) > 4)
+                {
+                    _appWindow.Resize(new Windows.Graphics.SizeInt32(targetWidth, currentHeight));
+                }
+            }
+            catch
+            {
+            }
         }
 
         private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
         {
-            if (_transcriptWindow != null && (args.DidPositionChange || args.DidSizeChange))
-            {
-                _transcriptWindow.DockNextTo(sender.Position, sender.Size);
-            }
         }
 
         private void EditorZoomIn_Click(object sender, RoutedEventArgs e)
@@ -361,6 +359,168 @@ namespace Caiqelle.Views
             await ViewModel.ToggleRecorderRecordingAsync(_hwnd);
         }
 
+        private async System.Threading.Tasks.Task<bool> ConfirmRecorderStartAsync(string title, string message)
+        {
+            if (RootGrid?.XamlRoot == null) return true;
+            var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                Title = title,
+                Content = message,
+                PrimaryButtonText = "録音開始",
+                CloseButtonText = "キャンセル",
+                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Primary
+            };
+            var result = await dialog.ShowAsync();
+            return result == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary;
+        }
+
+        private async void StartKeepRewindButton_Click(object sender, RoutedEventArgs e)
+        {
+            bool ok = await ConfirmRecorderStartAsync(
+                "自動リセットOFFで録音を開始しますか？",
+                "現在保持している過去のリワインドデータと、これからの録音データを統合して1つのファイルとして保存します。停止するまでデータは自動消去されません。");
+            if (!ok) return;
+            await ViewModel.StartRecorderWithModeAsync(RecorderStartMode.KeepRewindAndMerge, _hwnd);
+        }
+
+        private async void StartResetRewindButton_Click(object sender, RoutedEventArgs e)
+        {
+            bool hasRewind = ViewModel.IsIdleWithAudioRewindOn;
+            bool ok = await ConfirmRecorderStartAsync(
+                hasRewind ? "自動リセットONで録音を開始しますか？" : "新規録音を開始しますか？",
+                hasRewind
+                    ? "現在保持している過去のリワインドデータはリセット（消去）され、これからの録音データのみが保存されます。"
+                    : "新しい録音を開始します。");
+            if (!ok) return;
+            await ViewModel.StartRecorderWithModeAsync(RecorderStartMode.ResetRewind, _hwnd);
+        }
+
+        private async void StartSplitRewindButton_Click(object sender, RoutedEventArgs e)
+        {
+            bool ok = await ConfirmRecorderStartAsync(
+                "分割録音を開始しますか？",
+                "現在保持している過去のリワインドデータを即座にストレージへ保存したあと、バッファを切り替えて新しい録音を開始します。");
+            if (!ok) return;
+            await ViewModel.StartRecorderWithModeAsync(RecorderStartMode.SplitAndSaveRewind, _hwnd);
+        }
+
+        private void IntegratedSearchToggleButton_Click(object sender, RoutedEventArgs e)
+        {
+            ViewModel.ToggleTranscriptSearchCommand.Execute(null);
+            if (ViewModel.IsTranscriptSearchVisible)
+            {
+                DispatcherQueue?.TryEnqueue(() => IntegratedSearchBox.Focus(FocusState.Programmatic));
+            }
+            else
+            {
+                DispatcherQueue?.TryEnqueue(RefreshAllIntegratedHighlights);
+            }
+        }
+
+        private void IntegratedSearchBox_TextChanged(object sender, Microsoft.UI.Xaml.Controls.TextChangedEventArgs e)
+        {
+            DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, RefreshAllIntegratedHighlights);
+        }
+
+        private async void IntegratedSaveTranscriptButton_Click(object sender, RoutedEventArgs e)
+        {
+            await ViewModel.SaveTranscriptAsync(_hwnd);
+        }
+
+        private void CloseIntegratedTranscriptPane_Click(object sender, RoutedEventArgs e)
+        {
+            ViewModel.IsTranscriptWindowOpen = false;
+            UpdateWindowWidthForTranscriptPane(false);
+        }
+
+        private void IntegratedTranscriptList_ItemClick(object sender, Microsoft.UI.Xaml.Controls.ItemClickEventArgs e)
+        {
+            if (e.ClickedItem is Caiqelle.Services.Audio.AudioTranscriptSegment seg)
+            {
+                ViewModel.SeekToSegment(seg);
+            }
+        }
+
+        private void IntegratedTranscriptList_ContainerContentChanging(
+            Microsoft.UI.Xaml.Controls.ListViewBase sender,
+            Microsoft.UI.Xaml.Controls.ContainerContentChangingEventArgs args)
+        {
+            if (args.InRecycleQueue || args.ItemContainer == null) return;
+            ApplyHighlightRecursive(args.ItemContainer, ViewModel.TranscriptSearchQuery);
+        }
+
+        private void RefreshAllIntegratedHighlights()
+        {
+            string query = ViewModel.TranscriptSearchQuery;
+            int count = IntegratedTranscriptList.Items.Count;
+            for (int i = 0; i < count; i++)
+            {
+                if (IntegratedTranscriptList.ContainerFromIndex(i) is DependencyObject container)
+                {
+                    ApplyHighlightRecursive(container, query);
+                }
+            }
+        }
+
+        private static void ApplyHighlightRecursive(DependencyObject root, string query)
+        {
+            int childCount = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < childCount; i++)
+            {
+                var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+                if (child is Microsoft.UI.Xaml.Controls.TextBlock tb
+                    && (tb.Name == "IntegratedSegmentBodyText" || tb.Name == "IntegratedSegmentSpeakerText"))
+                {
+                    tb.TextHighlighters.Clear();
+                    if (string.IsNullOrWhiteSpace(query) || string.IsNullOrEmpty(tb.Text)) continue;
+
+                    string text = tb.Text;
+                    string needle = query.Trim();
+                    if (needle.Length == 0) continue;
+
+                    var highlighter = new Microsoft.UI.Xaml.Documents.TextHighlighter
+                    {
+                        Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(190, 255, 214, 10)),
+                        Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 16, 16, 16))
+                    };
+                    int pos = 0;
+                    while (pos < text.Length)
+                    {
+                        int idx = text.IndexOf(needle, pos, StringComparison.OrdinalIgnoreCase);
+                        if (idx < 0) break;
+                        highlighter.Ranges.Add(new Microsoft.UI.Xaml.Documents.TextRange { StartIndex = idx, Length = needle.Length });
+                        pos = idx + needle.Length;
+                    }
+                    if (highlighter.Ranges.Count > 0) tb.TextHighlighters.Add(highlighter);
+                }
+                else
+                {
+                    ApplyHighlightRecursive(child, query);
+                }
+            }
+        }
+
+        private void IntegratedSpeakerBadgeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Microsoft.UI.Xaml.Controls.Button btn || btn.Tag is not string oldName || string.IsNullOrWhiteSpace(oldName))
+                return;
+
+            var input = new Microsoft.UI.Xaml.Controls.TextBox { Text = oldName, PlaceholderText = "新しい話者名", MinWidth = 170 };
+            var flyout = new Microsoft.UI.Xaml.Controls.Flyout();
+            var applyBtn = new Microsoft.UI.Xaml.Controls.Button { Content = "一括変更", HorizontalAlignment = HorizontalAlignment.Right };
+            void Commit() { ViewModel.RenameSpeaker(oldName, input.Text); flyout.Hide(); }
+            applyBtn.Click += (_, _) => Commit();
+            input.KeyDown += (_, ke) => { if (ke.Key == Windows.System.VirtualKey.Enter) { ke.Handled = true; Commit(); } };
+            var panel = new Microsoft.UI.Xaml.Controls.StackPanel { Spacing = 8 };
+            panel.Children.Add(input);
+            panel.Children.Add(applyBtn);
+            flyout.Content = panel;
+            flyout.ShowAt(btn);
+            input.SelectAll();
+            input.Focus(FocusState.Programmatic);
+        }
+
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             Close();
@@ -421,8 +581,6 @@ namespace Caiqelle.Views
         {
             _appWindow.Changed -= OnAppWindowChanged;
             ViewModel.TranscriptWindowVisibilityRequested -= OnTranscriptWindowVisibilityRequested;
-            try { _transcriptWindow?.Close(); } catch { }
-            _transcriptWindow = null;
 
             WaveformCanvas.StopAnimation();
             if (_themeService != null)

@@ -106,7 +106,7 @@ namespace Caiqelle.Views.Capsule
                 TimerTextBlock.Text = _viewModel.GetCurrentRecorderTimerText();
                 StatusSubTextBlock.Text = _viewModel.IsRecorderPaused
                     ? "一時停止中"
-                    : "通常レコーダー録音中";
+                    : "レコーダー録音中";
 
                 PauseResumeLabel.Text = _viewModel.RecorderPauseButtonText;
                 PauseResumeIcon.Glyph = _viewModel.RecorderPauseButtonGlyph;
@@ -158,6 +158,10 @@ namespace Caiqelle.Views.Capsule
                     DraftTextBlock.Text = string.Empty;
                     DraftTextBlock.Visibility = Visibility.Collapsed;
                 }
+
+                bool isModelLoading = _viewModel.IsModelLoading;
+                CapsuleModelLoadingPanel.Visibility = isModelLoading ? Visibility.Visible : Visibility.Collapsed;
+                CapsuleModelLoadingRing.IsActive = isModelLoading;
 
                 TranscriptStatusFooter.Text = _viewModel.TranscriptStatusText;
             }

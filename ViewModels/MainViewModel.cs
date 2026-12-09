@@ -1180,6 +1180,7 @@ namespace Caiqelle.ViewModels
             try
             {
                 LoadRewindSettings();
+                LoadAudioRewindSettings();
                 UpdateRewindUIConstraints();
             }
             finally

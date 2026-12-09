@@ -113,6 +113,7 @@
                                  Grid.Column="0"
                                  PlaceholderText="テキスト・話者名で検索..."
                                  Text="{x:Bind ViewModel.TranscriptSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 TextChanged="TranscriptSearchBox_TextChanged"
                                  FontSize="12.5" />
                         <Button Grid.Column="1"
                                 Style="{StaticResource FluentIconButtonStyle}"
@@ -121,6 +122,21 @@
                                 ToolTipService.ToolTip="検索を閉じる (Esc)">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="11" />
                         </Button>
+                    </Grid>
+                    <Grid Padding="20,6,20,4" ColumnSpacing="8" Visibility="{x:Bind ViewModel.IsModelLoading, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ProgressRing Grid.Column="0"
+                                      Width="16" Height="16"
+                                      IsActive="{x:Bind ViewModel.IsModelLoading, Mode=OneWay}"
+                                      VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="AIモデルを読み込み中..."
+                                   FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   VerticalAlignment="Center" />
                     </Grid>
                     <Grid Padding="20,8,20,4" ColumnSpacing="10" Visibility="{x:Bind ViewModel.IsFileTranscriptionBusy, Mode=OneWay}">
                         <Grid.ColumnDefinitions>
@@ -154,6 +170,7 @@
                               ItemsSource="{x:Bind ViewModel.FilteredTranscriptSegments}"
                               IsItemClickEnabled="True"
                               SelectionMode="None"
+                              ContainerContentChanging="TranscriptSegmentList_ContainerContentChanging"
                               ItemClick="TranscriptSegmentList_ItemClick">
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">
@@ -177,7 +194,8 @@
                                                 MinHeight="0"
                                                 VerticalAlignment="Center"
                                                 ToolTipService.ToolTip="クリックして話者名を一括変更">
-                                            <TextBlock Text="{x:Bind SpeakerBadge}"
+                                            <TextBlock x:Name="SegmentSpeakerText"
+                                                       Text="{x:Bind SpeakerBadge}"
                                                        FontSize="12"
                                                        FontWeight="SemiBold"
                                                        Foreground="{StaticResource FluentPrimaryBrush}" />
@@ -189,7 +207,8 @@
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
                                     <!-- 読みやすい広め行間の本文 -->
-                                    <TextBlock Text="{x:Bind Text}"
+                                    <TextBlock x:Name="SegmentBodyText"
+                                               Text="{x:Bind Text}"
                                                FontSize="14.5"
                                                LineHeight="24"
                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"

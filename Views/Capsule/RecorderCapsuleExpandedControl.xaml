@@ -44,7 +44,7 @@
                                    FontWeight="SemiBold"
                                    Foreground="White"/>
                         <TextBlock x:Name="StatusSubTextBlock"
-                                   Text="通常レコーダー録音中"
+                                   Text="レコーダー録音中"
                                    FontSize="11"
                                    Foreground="#B3FFFFFF"/>
                     </StackPanel>
@@ -196,7 +196,7 @@
                         Background="#24FFFFFF"
                         BorderBrush="#30FFFFFF"
                         Click="OpenDetailedSettingsButton_Click"
-                        ToolTipService.ToolTip="クイックアクセスウィンドウの音声リワインド設定を開く">
+                        ToolTipService.ToolTip="クイックアクセスウィンドウのレコーダー設定を開く">
                     <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE713;" FontSize="12" Foreground="White"/>
                         <TextBlock Text="詳細設定" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
@@ -208,12 +208,23 @@
         <!-- タブ2: ライブ文字起こし表示 -->
         <Grid x:Name="TranscriptTabPanel" Grid.Row="1" Visibility="Collapsed" RowSpacing="6">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
+            <!-- AIモデル読み込み中ローディング表示 -->
+            <StackPanel x:Name="CapsuleModelLoadingPanel"
+                        Grid.Row="0"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        Visibility="Collapsed">
+                <ProgressRing x:Name="CapsuleModelLoadingRing" Width="15" Height="15" IsActive="False"/>
+                <TextBlock Text="AIモデルを読み込み中..." FontSize="11.5" Foreground="#CCFFFFFF" VerticalAlignment="Center"/>
+            </StackPanel>
+
             <ScrollViewer x:Name="TranscriptScrollViewer"
-                          Grid.Row="0"
+                          Grid.Row="1"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="6" Padding="2,0,6,2">
@@ -244,7 +255,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <Grid Grid.Row="1" ColumnSpacing="6">
+            <Grid Grid.Row="2" ColumnSpacing="6">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>

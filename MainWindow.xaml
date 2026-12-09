@@ -577,7 +577,7 @@
                                 </SelectorBar>
                             </Grid>
 
-                            <!-- サブタブ 1: 画面リワインド設定（既存） -->
+                            <!-- サブタブ 1: 画面リワインド設定 -->
                             <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsScreenRewindSubTabVisible, Mode=OneWay}">
                                 <InfoBar x:Name="RewindMemoryInfoBar" IsOpen="True" IsClosable="False" Severity="{x:Bind ViewModel.RewindMemoryInfoSeverity, Mode=OneWay}" Margin="0,0,0,4" Title="{x:Bind ViewModel.RewindMemoryInfoTitle, Mode=OneWay}" Message="{x:Bind ViewModel.RewindMemoryInfoMessage, Mode=OneWay}"/>
 

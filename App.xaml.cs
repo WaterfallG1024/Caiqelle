@@ -959,6 +959,12 @@ namespace Caiqelle
                 }
             };
 
+            audioVm.OpenAudioSettingsRequested += () =>
+            {
+                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+                dispatcher?.TryEnqueue(() => OpenMainWindowAtAudioRewindTab());
+            };
+
             settings.CaiqelleBarSettingsChanged += SyncBarVisibility;
         }
 

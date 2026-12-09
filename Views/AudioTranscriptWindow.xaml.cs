@@ -183,6 +183,84 @@ namespace Caiqelle.Views
             }
         }
 
+        private void TranscriptSegmentList_ContainerContentChanging(
+            Microsoft.UI.Xaml.Controls.ListViewBase sender,
+            Microsoft.UI.Xaml.Controls.ContainerContentChangingEventArgs args)
+        {
+            if (args.InRecycleQueue || args.ItemContainer == null) return;
+            ApplyHighlightToContainer(args.ItemContainer, ViewModel.TranscriptSearchQuery);
+        }
+
+        private void RefreshAllSearchHighlights()
+        {
+            string query = ViewModel.TranscriptSearchQuery;
+            int count = TranscriptSegmentList.Items.Count;
+            for (int i = 0; i < count; i++)
+            {
+                if (TranscriptSegmentList.ContainerFromIndex(i) is DependencyObject container)
+                {
+                    ApplyHighlightToContainer(container, query);
+                }
+            }
+        }
+
+        private static void ApplyHighlightToContainer(DependencyObject container, string query)
+        {
+            ApplyHighlightRecursive(container, query);
+        }
+
+        private static void ApplyHighlightRecursive(DependencyObject root, string query)
+        {
+            int childCount = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < childCount; i++)
+            {
+                var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+                if (child is Microsoft.UI.Xaml.Controls.TextBlock tb
+                    && (tb.Name == "SegmentBodyText" || tb.Name == "SegmentSpeakerText"))
+                {
+                    ApplyTextHighlight(tb, query);
+                }
+                else
+                {
+                    ApplyHighlightRecursive(child, query);
+                }
+            }
+        }
+
+        private static void ApplyTextHighlight(Microsoft.UI.Xaml.Controls.TextBlock textBlock, string query)
+        {
+            textBlock.TextHighlighters.Clear();
+            if (string.IsNullOrWhiteSpace(query) || string.IsNullOrEmpty(textBlock.Text)) return;
+
+            string text = textBlock.Text;
+            string needle = query.Trim();
+            if (needle.Length == 0) return;
+
+            var highlighter = new Microsoft.UI.Xaml.Documents.TextHighlighter
+            {
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(190, 255, 214, 10)),
+                Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 16, 16, 16))
+            };
+
+            int pos = 0;
+            while (pos < text.Length)
+            {
+                int idx = text.IndexOf(needle, pos, StringComparison.OrdinalIgnoreCase);
+                if (idx < 0) break;
+                highlighter.Ranges.Add(new Microsoft.UI.Xaml.Documents.TextRange
+                {
+                    StartIndex = idx,
+                    Length = needle.Length
+                });
+                pos = idx + needle.Length;
+            }
+
+            if (highlighter.Ranges.Count > 0)
+            {
+                textBlock.TextHighlighters.Add(highlighter);
+            }
+        }
+
         private async void SaveTranscriptButton_Click(object sender, RoutedEventArgs e)
         {
             await ViewModel.SaveTranscriptAsync(_hwnd);
@@ -200,6 +278,15 @@ namespace Caiqelle.Views
             {
                 DispatcherQueue?.TryEnqueue(() => TranscriptSearchBox.Focus(FocusState.Programmatic));
             }
+            else
+            {
+                DispatcherQueue?.TryEnqueue(RefreshAllSearchHighlights);
+            }
+        }
+
+        private void TranscriptSearchBox_TextChanged(object sender, Microsoft.UI.Xaml.Controls.TextChangedEventArgs e)
+        {
+            DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, RefreshAllSearchHighlights);
         }
 
         private void SpeakerBadgeButton_Click(object sender, RoutedEventArgs e)
