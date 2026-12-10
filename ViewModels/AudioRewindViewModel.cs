@@ -2293,7 +2293,9 @@ namespace Caiqelle.ViewModels
             }
 
             var spec = _audioRewindService.CurrentQualitySpec;
-            double liveSec = _bufferedDuration.TotalSeconds;
+            var latestSnap = _audioRewindService.GetWaveformSnapshot();
+            _bufferedDuration = latestSnap.BufferedDuration;
+            double liveSec = latestSnap.BufferedDuration.TotalSeconds;
             AudioClipSnapshot currentClip = liveSec <= 0.05
                 ? new AudioClipSnapshot(Array.Empty<byte>(), spec.SampleRate, spec.Channels, spec.BitsPerSample, DateTimeOffset.UtcNow, _audioRewindService.CurrentSource, spec.Preset)
                 : _audioRewindService.ExtractRange(TimeSpan.Zero, TimeSpan.FromSeconds(liveSec));
