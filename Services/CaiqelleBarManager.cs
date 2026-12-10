@@ -25,6 +25,16 @@ namespace Caiqelle.Services
 
         public bool IsVisible => !_disposed && _window != null && _window.IsBarVisible;
 
+        public IntPtr ActiveWindowHandle => !_disposed && _window != null ? _window.WindowHandle : IntPtr.Zero;
+
+        public void PrepareForFilePicker()
+        {
+            if (!_disposed)
+            {
+                _window?.BringToForegroundForPicker();
+            }
+        }
+
         public bool IsShowing(string ownerKey) =>
             !_disposed && _window != null && _window.IsBarVisible && string.Equals(_activeOwnerKey, ownerKey, StringComparison.Ordinal);
 

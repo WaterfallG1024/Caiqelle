@@ -67,7 +67,7 @@ namespace Caiqelle
             double dpiScale = Views.NativeMethods.GetDpiScaleForPoint(cursorPos.X, cursorPos.Y, hwnd);
             var displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(
                 windowId, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
-            int targetW = (int)Math.Round(720 * dpiScale);
+            int targetW = (int)Math.Round(840 * dpiScale);
             int targetH = (int)Math.Round(640 * dpiScale);
             if (displayArea != null)
             {
@@ -90,7 +90,7 @@ namespace Caiqelle
         private void ViewModel_TabChanged(object? sender, EventArgs e)
         {
             SyncTopNavSelection();
-            if (ViewModel.CurrentTab == MainTab.Rewind)
+            if (ViewModel.CurrentTab == MainTab.Rewind || ViewModel.CurrentTab == MainTab.Audio)
             {
                 ViewModel.RefreshTranscriptionModelStatus();
             }
@@ -108,6 +108,7 @@ namespace Caiqelle
                     MainTab.Home => NavHomeItem,
                     MainTab.Folder => NavFolderItem,
                     MainTab.Rewind => NavRewindItem,
+                    MainTab.Audio => NavAudioItem,
                     MainTab.Action => NavActionItem,
                     MainTab.Settings => NavSettingsItem,
                     _ => NavHomeItem
@@ -134,6 +135,9 @@ namespace Caiqelle
                         break;
                     case "Rewind":
                         ViewModel.NavigateToRewindCommand.Execute(null);
+                        break;
+                    case "Audio":
+                        ViewModel.NavigateToAudioCommand.Execute(null);
                         break;
                     case "Action":
                         ViewModel.NavigateToActionCommand.Execute(null);

@@ -20,6 +20,7 @@ namespace Caiqelle.ViewModels
         Home,
         Folder,
         Rewind,
+        Audio,
         Action,
         Settings
     }
@@ -130,6 +131,7 @@ namespace Caiqelle.ViewModels
         [NotifyPropertyChangedFor(nameof(IsHomeTabVisible))]
         [NotifyPropertyChangedFor(nameof(IsFolderTabVisible))]
         [NotifyPropertyChangedFor(nameof(IsRewindTabVisible))]
+        [NotifyPropertyChangedFor(nameof(IsAudioTabVisible))]
         [NotifyPropertyChangedFor(nameof(IsActionTabVisible))]
         [NotifyPropertyChangedFor(nameof(IsSettingsTabVisible))]
         [NotifyPropertyChangedFor(nameof(HeaderTitle))]
@@ -138,6 +140,7 @@ namespace Caiqelle.ViewModels
         public bool IsHomeTabVisible => CurrentTab == MainTab.Home;
         public bool IsFolderTabVisible => CurrentTab == MainTab.Folder;
         public bool IsRewindTabVisible => CurrentTab == MainTab.Rewind;
+        public bool IsAudioTabVisible => CurrentTab == MainTab.Audio;
         public bool IsActionTabVisible => CurrentTab == MainTab.Action;
         public bool IsSettingsTabVisible => CurrentTab == MainTab.Settings;
 
@@ -191,7 +194,10 @@ namespace Caiqelle.ViewModels
         public bool CanDeleteTranscriptionModel => IsTranscriptionModelDownloaded && !IsTranscriptionModelDownloading;
 
         [ObservableProperty]
-        public partial bool IsBackgroundTranscriptionEnabled { get; set; }
+        public partial bool IsBackgroundTranscriptionEnabled { get; set; } = true;
+
+        [ObservableProperty]
+        public partial bool IsAutoRecordTranscriptionEnabled { get; set; } = false;
 
         [ObservableProperty]
         public partial bool IsAutoExportTranscriptEnabled { get; set; }
@@ -235,7 +241,7 @@ namespace Caiqelle.ViewModels
         public partial bool IsAudioRewindStatusVisible { get; set; }
 
         [ObservableProperty]
-        public partial string AudioRewindStatusText { get; set; } = "音声リワインド停止中";
+        public partial string AudioRewindStatusText { get; set; } = "自動録音停止中";
 
         [ObservableProperty]
         public partial string AudioRewindPauseButtonText { get; set; } = "一時停止";
@@ -826,6 +832,7 @@ namespace Caiqelle.ViewModels
             SelectedAudioRewindQualityIndex = (int)_settings.AudioRewindQuality;
             SelectedAudioTranscriptionLanguageIndex = (int)_settings.AudioTranscriptionLanguage;
             IsBackgroundTranscriptionEnabled = _settings.IsBackgroundTranscriptionEnabled;
+            IsAutoRecordTranscriptionEnabled = _settings.IsAutoRecordTranscriptionEnabled;
             IsAutoExportTranscriptEnabled = _settings.IsAutoExportTranscriptEnabled;
             AutoExportTranscriptFolderDisplay = string.IsNullOrWhiteSpace(_settings.AutoExportTranscriptFolderPath)
                 ? "デフォルト(ドキュメント\\Caiqelle\\Transcripts)"
@@ -844,9 +851,12 @@ namespace Caiqelle.ViewModels
             {
                 _isTranscriptionActiveSubscribed = true;
                 _settings.TranscriptionActiveStateChanged += OnTranscriptionActiveStateChanged;
+                _settings.AudioSettingsChanged += OnExternalAudioSettingsChanged;
+                _settings.CaiqelleBarSettingsChanged += OnExternalAudioSettingsChanged;
             }
             Services.Audio.JapaneseTextNormalizer.SetCustomReplacements(_settings.CustomTranscriptionDictionary);
             UpdateAudioRewindMemoryEstimateText();
+            UpdateAudioRewindStatusCard();
             RefreshTranscriptionModelStatus();
         }
 
@@ -858,11 +868,19 @@ namespace Caiqelle.ViewModels
             _settings.NotifyBackgroundTranscriptionSettingChanged();
         }
 
+        partial void OnIsAutoRecordTranscriptionEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsAutoRecordTranscriptionEnabled = value;
+            _settings.SaveSettings();
+        }
+
         partial void OnIsAutoExportTranscriptEnabledChanged(bool value)
         {
             if (_isInitializing) return;
             _settings.IsAutoExportTranscriptEnabled = value;
             _settings.SaveSettings();
+            _settings.NotifyAudioSettingsChanged();
         }
 
         partial void OnCustomTranscriptionDictionaryChanged(string value)
@@ -886,6 +904,7 @@ namespace Caiqelle.ViewModels
             if (_isInitializing) return;
             _settings.RecorderAutoExportMode = (RecorderAutoExportMode)Math.Clamp(value, 0, 2);
             _settings.SaveSettings();
+            _settings.NotifyAudioSettingsChanged();
         }
 
         partial void OnIsRecorderCaiqelleBarEnabledChanged(bool value)
@@ -910,6 +929,30 @@ namespace Caiqelle.ViewModels
             _settings.CaiqelleBarPosition = (CaiqelleBarPosition)Math.Clamp(value, 0, 3);
             _settings.SaveSettings();
             _settings.NotifyCaiqelleBarSettingsChanged();
+        }
+
+        private void OnExternalAudioSettingsChanged()
+        {
+            void Reload()
+            {
+                _isInitializing = true;
+                try
+                {
+                    LoadAudioRewindSettings();
+                }
+                finally
+                {
+                    _isInitializing = false;
+                }
+            }
+            if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+            {
+                _dispatcherQueue.TryEnqueue(Reload);
+            }
+            else
+            {
+                Reload();
+            }
         }
 
         private void OnTranscriptionActiveStateChanged(bool isActive)
@@ -1023,8 +1066,8 @@ namespace Caiqelle.ViewModels
             };
             bool isPausedState = _audioRewindService == null || !_audioRewindService.IsRunning || _audioRewindService.IsPaused;
             AudioRewindStatusText = isPausedState
-                ? $"音声リワインド一時停止中 ({minutes}分 / {sourceLabel})"
-                : $"音声リワインド録音中 ({minutes}分 / {sourceLabel})";
+                ? $"自動録音一時停止中 ({minutes}分 / {sourceLabel})"
+                : $"自動録音中 ({minutes}分 / {sourceLabel})";
             AudioRewindPauseButtonText = isPausedState ? "再開" : "一時停止";
             AudioRewindPauseButtonGlyph = isPausedState ? "\uE768" : "\uE769";
         }
@@ -1259,6 +1302,21 @@ namespace Caiqelle.ViewModels
 
         [RelayCommand]
         private void NavigateToFolder() => SwitchTab(MainTab.Folder);
+
+        [RelayCommand]
+        private void NavigateToAudio()
+        {
+            SwitchTab(MainTab.Audio);
+            _isInitializing = true;
+            try
+            {
+                LoadAudioRewindSettings();
+            }
+            finally
+            {
+                _isInitializing = false;
+            }
+        }
 
         [RelayCommand]
         private void NavigateToRewind()

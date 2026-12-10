@@ -23,18 +23,18 @@ namespace Caiqelle.Views.Capsule
     /// </summary>
     public sealed partial class CaiqelleBarWindow : WindowEx
     {
-        private const int HorizontalModeWindowWidthDip = 440;
-        private const int HorizontalModeWindowHeightDip = 420;
-        private const int VerticalModeWindowWidthDip = 396;
-        private const int VerticalModeWindowHeightDip = 460;
+        private const int HorizontalModeWindowWidthDip = 672;
+        private const int HorizontalModeWindowHeightDip = 554;
+        private const int VerticalModeWindowWidthDip = 584;
+        private const int VerticalModeWindowHeightDip = 592;
 
         private const double CapsuleLongDip = 210;
         private const double CapsuleShortDip = 52;
 
-        private const double HorizontalExpandedWidthDip = 408;
-        private const double HorizontalExpandedHeightDip = 336;
-        private const double VerticalExpandedWidthDip = 312;
-        private const double VerticalExpandedHeightDip = 420;
+        private const double HorizontalExpandedWidthDip = 640;
+        private const double HorizontalExpandedHeightDip = 470;
+        private const double VerticalExpandedWidthDip = 500;
+        private const double VerticalExpandedHeightDip = 560;
 
         private const double EdgeGapDip = 8;
         private const double PanelGapDip = 8;
@@ -47,9 +47,17 @@ namespace Caiqelle.Views.Capsule
         private bool _isHiding;
         private bool _isClosed;
 
+        public IntPtr WindowHandle => _hwnd;
         public bool IsExpanded => _isExpanded;
         public bool IsBarVisible => _isBarVisible && !_isClosed;
         public bool IsVerticalLayout => _position == CaiqelleBarPosition.Left || _position == CaiqelleBarPosition.Right;
+
+        public void BringToForegroundForPicker()
+        {
+            if (_isClosed) return;
+            EnsureTopMost();
+            NativeMethods.SetForegroundWindow(_hwnd);
+        }
 
         public event Action<bool>? ExpandedStateChanged;
         public event Action<bool>? OrientationChanged;
@@ -424,28 +432,27 @@ namespace Caiqelle.Views.Capsule
             try
             {
                 double scale = GetDpiScale();
+                int pad = (int)Math.Ceiling(4 * scale);
                 IntPtr combinedRgn = IntPtr.Zero;
 
                 if (CapsuleBorder.ActualWidth > 1 && CapsuleBorder.ActualHeight > 1)
                 {
                     var pt = CapsuleBorder.TransformToVisual(RootGrid).TransformPoint(new Point(0, 0));
-                    int left = (int)Math.Floor(pt.X * scale);
-                    int top = (int)Math.Floor(pt.Y * scale);
-                    int right = (int)Math.Ceiling((pt.X + CapsuleBorder.ActualWidth) * scale);
-                    int bottom = (int)Math.Ceiling((pt.Y + CapsuleBorder.ActualHeight) * scale);
-                    int r = (int)Math.Round(52 * scale);
-                    combinedRgn = CreateRoundRectRgn(left, top, right, bottom, r, r);
+                    int left = Math.Max(0, (int)Math.Floor(pt.X * scale) - pad);
+                    int top = Math.Max(0, (int)Math.Floor(pt.Y * scale) - pad);
+                    int right = (int)Math.Ceiling((pt.X + CapsuleBorder.ActualWidth) * scale) + pad;
+                    int bottom = (int)Math.Ceiling((pt.Y + CapsuleBorder.ActualHeight) * scale) + pad;
+                    combinedRgn = CreateRectRgn(left, top, right, bottom);
                 }
 
                 if (_isExpanded && ExpandedBorder.ActualWidth > 1 && ExpandedBorder.ActualHeight > 1)
                 {
                     var pt = ExpandedBorder.TransformToVisual(RootGrid).TransformPoint(new Point(0, 0));
-                    int left = (int)Math.Floor(pt.X * scale);
-                    int top = (int)Math.Floor(pt.Y * scale);
-                    int right = (int)Math.Ceiling((pt.X + ExpandedBorder.ActualWidth) * scale);
-                    int bottom = (int)Math.Ceiling((pt.Y + ExpandedBorder.ActualHeight) * scale);
-                    int r = (int)Math.Round(32 * scale);
-                    IntPtr expRgn = CreateRoundRectRgn(left, top, right, bottom, r, r);
+                    int left = Math.Max(0, (int)Math.Floor(pt.X * scale) - pad);
+                    int top = Math.Max(0, (int)Math.Floor(pt.Y * scale) - pad);
+                    int right = (int)Math.Ceiling((pt.X + ExpandedBorder.ActualWidth) * scale) + pad;
+                    int bottom = (int)Math.Ceiling((pt.Y + ExpandedBorder.ActualHeight) * scale) + pad;
+                    IntPtr expRgn = CreateRectRgn(left, top, right, bottom);
 
                     if (combinedRgn != IntPtr.Zero)
                     {
@@ -491,6 +498,9 @@ namespace Caiqelle.Views.Capsule
 
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect);
 
         [DllImport("gdi32.dll")]
         private static extern IntPtr CreateRoundRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect, int nWidthEllipse, int nHeightEllipse);
