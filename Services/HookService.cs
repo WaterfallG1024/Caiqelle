@@ -117,7 +117,7 @@ namespace Caiqelle.Services
         public bool IsAudioRewindEnabled { get; set; } = false;
         public ShortcutBinding RewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultRewindToggle();
         public ShortcutBinding AudioRewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAudioRewindToggle();
-        public ShortcutBinding CaiqelleBarToggleShortcut { get; set; } = new ShortcutBinding();
+        public ShortcutBinding CaiqelleBarToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultCaiqelleBarToggle();
         public ShortcutBinding AutoCopyToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAutoCopyToggle();
 
         public HookService()

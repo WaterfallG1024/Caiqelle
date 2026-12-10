@@ -1450,7 +1450,7 @@ namespace Caiqelle.ViewModels
         [RelayCommand]
         private void ResetCaiqelleBarToggleShortcut()
         {
-            SetCaiqelleBarToggleShortcut(new ShortcutBinding());
+            SetCaiqelleBarToggleShortcut(ShortcutBinding.CreateDefaultCaiqelleBarToggle());
         }
 
         public void SetAutoCopyToggleShortcut(ShortcutBinding binding)

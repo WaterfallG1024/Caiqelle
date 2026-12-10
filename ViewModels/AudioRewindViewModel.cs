@@ -605,7 +605,7 @@ namespace Caiqelle.ViewModels
                     _audioRewindService.Start(clearBuffer: true);
                 }
 
-                StatusTitle = "音声リワインド待機中";
+                StatusTitle = _settingsManager.IsAudioRewindEnabled ? "音声リワインド録音中" : "録音待機中";
                 StatusDetail = _settingsManager.IsAudioRewindEnabled
                     ? "自動リセットOFF/ON・分割録音、または直前の音声を保存できます"
                     : "「録音開始」を押すと新しい録音を開始します";

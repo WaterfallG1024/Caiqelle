@@ -147,7 +147,7 @@ namespace Caiqelle.Services
         public List<ActionFieldMapping> ActionMappings { get; set; } = new();
         public ShortcutBinding RewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultRewindToggle();
         public ShortcutBinding AudioRewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAudioRewindToggle();
-        public ShortcutBinding CaiqelleBarToggleShortcut { get; set; } = new ShortcutBinding();
+        public ShortcutBinding CaiqelleBarToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultCaiqelleBarToggle();
         public ShortcutBinding AutoCopyToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAutoCopyToggle();
         public bool IsAudioRewindEnabled { get; set; } = false;
         public int AudioRewindDurationSeconds { get; set; } = 300; // 既定 5分
@@ -232,6 +232,13 @@ namespace Caiqelle.Services
             Alt = true,
             Shift = true,
             VirtualKey = 0x41 // VK_A
+        };
+
+        public static ShortcutBinding CreateDefaultCaiqelleBarToggle() => new()
+        {
+            Alt = true,
+            Shift = true,
+            VirtualKey = 0x43 // VK_C
         };
 
         public static ShortcutBinding CreateDefaultAutoCopyToggle() => new()
@@ -601,8 +608,8 @@ namespace Caiqelle.Services
 
         public ShortcutBinding CaiqelleBarToggleShortcut
         {
-            get => _data.CaiqelleBarToggleShortcut ??= new ShortcutBinding();
-            set => _data.CaiqelleBarToggleShortcut = value ?? new ShortcutBinding();
+            get => _data.CaiqelleBarToggleShortcut ??= ShortcutBinding.CreateDefaultCaiqelleBarToggle();
+            set => _data.CaiqelleBarToggleShortcut = value ?? ShortcutBinding.CreateDefaultCaiqelleBarToggle();
         }
 
         public CaiqelleBarPosition CaiqelleBarPosition

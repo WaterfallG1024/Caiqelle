@@ -109,7 +109,7 @@ namespace Caiqelle.Views.Capsule
                 bool isRecording = _viewModel.IsRecorderRecording;
                 TimerTextBlock.Text = _viewModel.GetCurrentRecorderTimerText();
                 StatusSubTextBlock.Text = !isRecording
-                    ? (_settings.IsAudioRewindEnabled ? "音声リワインド待機中" : "録音待機中")
+                    ? (_settings.IsAudioRewindEnabled ? "音声リワインド録画中" : "録音待機中")
                     : (_viewModel.IsRecorderPaused ? "一時停止中" : "レコーダー録音中");
 
                 IdleStartPanel.Visibility = isRecording ? Visibility.Collapsed : Visibility.Visible;
