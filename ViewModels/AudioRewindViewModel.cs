@@ -354,6 +354,25 @@ namespace Caiqelle.ViewModels
         public bool CanUseAudioRewindOption => _settingsManager.IsAudioRewindEnabled && !IsRecorderRecording;
         public bool IsSaveButtonVisible => IsRewindMode || IsEditorMode;
 
+        public bool IsAutoRecordingPaused => _audioRewindService.IsPaused;
+
+        /// <summary>
+        /// 自動録音を停止し、設定をOFFにする
+        /// </summary>
+        public void StopAutoRecording()
+        {
+            _settingsManager.IsAudioRewindEnabled = false;
+            _settingsManager.SaveSettings();
+            _settingsManager.NotifyAudioSettingsChanged();
+            if (!IsRecorderRecording)
+            {
+                _audioRewindService.Stop();
+            }
+            OnPropertyChanged(nameof(IsIdleWithAudioRewindOn));
+            OnPropertyChanged(nameof(IsIdleWithAudioRewindOff));
+            OnPropertyChanged(nameof(IsAutoRecordingPaused));
+        }
+
         public bool IsIdleWithAudioRewindOn => !IsRecorderRecording && _settingsManager.IsAudioRewindEnabled;
         public bool IsIdleWithAudioRewindOff => !IsRecorderRecording && !_settingsManager.IsAudioRewindEnabled;
 
@@ -1093,6 +1112,7 @@ namespace Caiqelle.ViewModels
                 SuggestedFileName = $"Caiqelle_Audio_{DateTime.Now:yyyyMMdd_HHmmss}"
             };
             picker.FileTypeChoices.Add(label, new[] { ext });
+            if (ownerHwnd != IntPtr.Zero) Caiqelle.Views.NativeMethods.SetForegroundWindow(ownerHwnd);
             InitializeWithWindow.Initialize(picker, ownerHwnd);
 
             var file = await picker.PickSaveFileAsync();
@@ -1244,10 +1264,17 @@ namespace Caiqelle.ViewModels
 
             if (IsModelDownloading) return;
 
-            // ライブ文字起こしは録音開始ボタンを押した後のデータのみに適用（待機中のリワインドデータには適用しない）
-            if (!IsRecorderRecording)
+            if (IsFileTranscriptionBusy)
             {
-                _notificationService.ShowNotification("録音を開始してからライブ文字起こしをONにしてください", "\uE946");
+                _notificationService.ShowNotification("ファイル文字起こしが動作中のため、ライブ文字起こしを開始できません", "\uE7BA");
+                return;
+            }
+
+            // ライブ文字起こしは録音中、または「自動録音でも文字起こし」がONの自動録音中に利用可能
+            bool canAutoRecordTranscribe = _settingsManager.IsAudioRewindEnabled && _settingsManager.IsAutoRecordTranscriptionEnabled;
+            if (!IsRecorderRecording && !canAutoRecordTranscribe)
+            {
+                _notificationService.ShowNotification("録音を開始してから文字起こしを開始してください", "\uE946");
                 return;
             }
 
@@ -1293,6 +1320,7 @@ namespace Caiqelle.ViewModels
             picker.FileTypeFilter.Add(".wav");
             picker.FileTypeFilter.Add(".m4a");
             picker.FileTypeFilter.Add(".mp3");
+            if (ownerHwnd != IntPtr.Zero) Caiqelle.Views.NativeMethods.SetForegroundWindow(ownerHwnd);
             InitializeWithWindow.Initialize(picker, ownerHwnd);
 
             var file = await picker.PickSingleFileAsync();
@@ -1420,7 +1448,14 @@ namespace Caiqelle.ViewModels
             }
             finally
             {
-                IsFileTranscriptionBusy = false;
+                if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+                {
+                    _dispatcherQueue.TryEnqueue(() => IsFileTranscriptionBusy = false);
+                }
+                else
+                {
+                    IsFileTranscriptionBusy = false;
+                }
             }
         }
 
@@ -1749,8 +1784,8 @@ namespace Caiqelle.ViewModels
 
         private void UpdateLiveSegmentOnUi(AudioTranscriptSegment? commitSegment, string draftText)
         {
-            // UI 非表示中（バックグラウンド文字起こし中）は UI スレッドを触らず安全にキューへ蓄積し、再表示時に一括反映する
-            if (!_isUiActive && !IsTranscriptWindowOpen && !_isCapsuleTranscriptActive)
+            // DispatcherQueue 未取得時のみバックグラウンドキューへ退避し、取得済みなら常に UI へ直接反映して反映漏れを防止する
+            if (_dispatcherQueue == null)
             {
                 if (commitSegment != null && !string.IsNullOrWhiteSpace(commitSegment.Text))
                 {
@@ -2330,6 +2365,12 @@ namespace Caiqelle.ViewModels
             {
                 var buffered = _audioRewindService.GetWaveformSnapshot().BufferedDuration;
                 if (buffered < TimeSpan.Zero) buffered = TimeSpan.Zero;
+                // 自動録音: 指定時間に到達したらリセットして再び0から録音を開始
+                if (buffered.TotalSeconds >= Math.Max(60, _settingsManager.AudioRewindDurationSeconds))
+                {
+                    _audioRewindService.ClearBuffer();
+                    buffered = TimeSpan.Zero;
+                }
                 RecorderTimerText = $"{(int)buffered.TotalMinutes:00}:{buffered.Seconds:00}";
             }
 

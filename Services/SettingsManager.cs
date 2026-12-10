@@ -156,7 +156,8 @@ namespace Caiqelle.Services
         public Audio.AudioQualityPreset AudioRewindQuality { get; set; } = Audio.AudioQualityPreset.Medium;
         public AudioTranscriptionLanguage AudioTranscriptionLanguage { get; set; } = AudioTranscriptionLanguage.Japanese;
         public bool IsLiveTranscriptionEnabled { get; set; } = true;
-        public bool IsBackgroundTranscriptionEnabled { get; set; } = false;
+        public bool IsBackgroundTranscriptionEnabled { get; set; } = true;
+        public bool IsAutoRecordTranscriptionEnabled { get; set; } = false;
         public bool IsAutoExportTranscriptEnabled { get; set; } = false;
         public string AutoExportTranscriptFolderPath { get; set; } = string.Empty;
         public string CustomTranscriptionDictionary { get; set; } = string.Empty;
@@ -558,8 +559,14 @@ namespace Caiqelle.Services
 
         public bool IsBackgroundTranscriptionEnabled
         {
-            get => _data.IsBackgroundTranscriptionEnabled;
-            set => _data.IsBackgroundTranscriptionEnabled = value;
+            get => true; // 設定廃止により常時有効
+            set => _data.IsBackgroundTranscriptionEnabled = true;
+        }
+
+        public bool IsAutoRecordTranscriptionEnabled
+        {
+            get => _data.IsAutoRecordTranscriptionEnabled;
+            set => _data.IsAutoRecordTranscriptionEnabled = value;
         }
 
         public bool IsAutoExportTranscriptEnabled
@@ -659,6 +666,9 @@ namespace Caiqelle.Services
 
         public event Action? CaiqelleBarSettingsChanged;
         public void NotifyCaiqelleBarSettingsChanged() => CaiqelleBarSettingsChanged?.Invoke();
+
+        public event Action? AudioSettingsChanged;
+        public void NotifyAudioSettingsChanged() => AudioSettingsChanged?.Invoke();
 
         public event Action? BackgroundTranscriptionSettingChanged;
         public void NotifyBackgroundTranscriptionSettingChanged() => BackgroundTranscriptionSettingChanged?.Invoke();
