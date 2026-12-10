@@ -58,6 +58,59 @@ namespace Caiqelle.Services
         public string SiteDisplayText => string.IsNullOrWhiteSpace(SitePattern) ? "全サイト" : SitePattern;
     }
 
+    /// <summary>
+    /// クイックアクセスウィンドウ（MainWindow）の表示位置
+    /// </summary>
+    public enum QuickAccessWindowPosition
+    {
+        TopRight = 0,
+        BottomRight = 1,
+        TopLeft = 2,
+        BottomLeft = 3,
+        Center = 4
+    }
+
+    /// <summary>
+    /// 音声リワインドの文字起こし言語設定
+    /// </summary>
+    public enum AudioTranscriptionLanguage
+    {
+        Japanese = 0,
+        Auto = 1,
+        English = 2
+    }
+
+    /// <summary>
+    /// 通常レコーダーの指定フォルダー自動保存内容
+    /// </summary>
+    public enum RecorderAutoExportMode
+    {
+        TextOnly = 0,
+        AudioOnly = 1,
+        TextAndAudio = 2
+    }
+
+    /// <summary>
+    /// CaiqelleBar（カプセル型ステータスUI）の表示位置
+    /// </summary>
+    public enum CaiqelleBarPosition
+    {
+        Top = 0,
+        Bottom = 1,
+        Left = 2,
+        Right = 3
+    }
+
+    /// <summary>
+    /// 文字起こし精度・パフォーマンス設定（省電力 / バランス / ウルトラパフォーマンス）
+    /// </summary>
+    public enum TranscriptionAccuracyMode
+    {
+        PowerSaving = 0,
+        Balanced = 1,
+        UltraPerformance = 2
+    }
+
     public class SettingsData
     {
         public List<FolderMapping> ImageFolderMappings { get; set; } = new();
@@ -85,6 +138,7 @@ namespace Caiqelle.Services
         public string LastDismissedReleaseTag { get; set; } = string.Empty;
         public AccentTheme AccentTheme { get; set; } = AccentTheme.Red;
         public AppThemeMode AppThemeMode { get; set; } = AppThemeMode.System;
+        public QuickAccessWindowPosition QuickAccessPosition { get; set; } = QuickAccessWindowPosition.BottomRight;
         public bool IsActionAutoDetectEnabled { get; set; } = false;
         public bool IsActionOnlyOnBrowsers { get; set; } = true;
         public bool ActionRestoreClipboardAfterFill { get; set; } = true;
@@ -92,7 +146,28 @@ namespace Caiqelle.Services
         public List<string> ActionUrlWhitelist { get; set; } = new();
         public List<ActionFieldMapping> ActionMappings { get; set; } = new();
         public ShortcutBinding RewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultRewindToggle();
+        public ShortcutBinding AudioRewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAudioRewindToggle();
+        public ShortcutBinding CaiqelleBarToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultCaiqelleBarToggle();
         public ShortcutBinding AutoCopyToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAutoCopyToggle();
+        public bool IsAudioRewindEnabled { get; set; } = false;
+        public int AudioRewindDurationSeconds { get; set; } = 300; // 既定 5分
+        public Audio.AudioCaptureSource AudioRewindSource { get; set; } = Audio.AudioCaptureSource.SystemOnly;
+        public Audio.AudioExportFormat AudioRewindExportFormat { get; set; } = Audio.AudioExportFormat.Mp3;
+        public Audio.AudioQualityPreset AudioRewindQuality { get; set; } = Audio.AudioQualityPreset.Medium;
+        public AudioTranscriptionLanguage AudioTranscriptionLanguage { get; set; } = AudioTranscriptionLanguage.Japanese;
+        public bool IsLiveTranscriptionEnabled { get; set; } = true;
+        public bool IsBackgroundTranscriptionEnabled { get; set; } = false;
+        public bool IsAutoExportTranscriptEnabled { get; set; } = false;
+        public string AutoExportTranscriptFolderPath { get; set; } = string.Empty;
+        public string CustomTranscriptionDictionary { get; set; } = string.Empty;
+        public bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
+        public RecorderAutoExportMode RecorderAutoExportMode { get; set; } = RecorderAutoExportMode.TextAndAudio;
+        public bool IsRecorderCaiqelleBarEnabled { get; set; } = true;
+        public bool IsCaiqelleBarAlwaysVisible { get; set; } = false;
+        public CaiqelleBarPosition CaiqelleBarPosition { get; set; } = CaiqelleBarPosition.Top;
+        public TranscriptionAccuracyMode LiveTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
+        public TranscriptionAccuracyMode PostRecordTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
+        public TranscriptionAccuracyMode FileTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
     }
 
     public class ShortcutBinding
@@ -150,6 +225,20 @@ namespace Caiqelle.Services
         {
             Shift = true,
             VirtualKey = 0x14 // VK_CAPITAL (CapsLock)
+        };
+
+        public static ShortcutBinding CreateDefaultAudioRewindToggle() => new()
+        {
+            Alt = true,
+            Shift = true,
+            VirtualKey = 0x41 // VK_A
+        };
+
+        public static ShortcutBinding CreateDefaultCaiqelleBarToggle() => new()
+        {
+            Alt = true,
+            Shift = true,
+            VirtualKey = 0x43 // VK_C
         };
 
         public static ShortcutBinding CreateDefaultAutoCopyToggle() => new()
@@ -353,6 +442,14 @@ namespace Caiqelle.Services
             set => _data.AppThemeMode = value;
         }
 
+        public QuickAccessWindowPosition QuickAccessPosition
+        {
+            get => _data.QuickAccessPosition;
+            set => _data.QuickAccessPosition = Enum.IsDefined(typeof(QuickAccessWindowPosition), value)
+                ? value
+                : QuickAccessWindowPosition.BottomRight;
+        }
+
         public bool IsActionAutoDetectEnabled
         {
             get => _data.IsActionAutoDetectEnabled;
@@ -403,11 +500,174 @@ namespace Caiqelle.Services
             set => _data.RewindToggleShortcut = value ?? ShortcutBinding.CreateDefaultRewindToggle();
         }
 
+        public ShortcutBinding AudioRewindToggleShortcut
+        {
+            get => _data.AudioRewindToggleShortcut ??= ShortcutBinding.CreateDefaultAudioRewindToggle();
+            set => _data.AudioRewindToggleShortcut = value ?? ShortcutBinding.CreateDefaultAudioRewindToggle();
+        }
+
         public ShortcutBinding AutoCopyToggleShortcut
         {
             get => _data.AutoCopyToggleShortcut ??= ShortcutBinding.CreateDefaultAutoCopyToggle();
             set => _data.AutoCopyToggleShortcut = value ?? ShortcutBinding.CreateDefaultAutoCopyToggle();
         }
+
+        public bool IsAudioRewindEnabled
+        {
+            get => _data.IsAudioRewindEnabled;
+            set => _data.IsAudioRewindEnabled = value;
+        }
+
+        public int AudioRewindDurationSeconds
+        {
+            get => _data.AudioRewindDurationSeconds;
+            set => _data.AudioRewindDurationSeconds = Math.Clamp(value, 60, 1800);
+        }
+
+        public Audio.AudioCaptureSource AudioRewindSource
+        {
+            get => _data.AudioRewindSource;
+            set => _data.AudioRewindSource = value;
+        }
+
+        public Audio.AudioExportFormat AudioRewindExportFormat
+        {
+            get => _data.AudioRewindExportFormat;
+            set => _data.AudioRewindExportFormat = value;
+        }
+
+        public Audio.AudioQualityPreset AudioRewindQuality
+        {
+            get => _data.AudioRewindQuality;
+            set => _data.AudioRewindQuality = value;
+        }
+
+        public AudioTranscriptionLanguage AudioTranscriptionLanguage
+        {
+            get => _data.AudioTranscriptionLanguage;
+            set => _data.AudioTranscriptionLanguage = Enum.IsDefined(typeof(AudioTranscriptionLanguage), value)
+                ? value
+                : AudioTranscriptionLanguage.Japanese;
+        }
+
+        public bool IsLiveTranscriptionEnabled
+        {
+            get => _data.IsLiveTranscriptionEnabled;
+            set => _data.IsLiveTranscriptionEnabled = value;
+        }
+
+        public bool IsBackgroundTranscriptionEnabled
+        {
+            get => _data.IsBackgroundTranscriptionEnabled;
+            set => _data.IsBackgroundTranscriptionEnabled = value;
+        }
+
+        public bool IsAutoExportTranscriptEnabled
+        {
+            get => _data.IsAutoExportTranscriptEnabled;
+            set => _data.IsAutoExportTranscriptEnabled = value;
+        }
+
+        public string AutoExportTranscriptFolderPath
+        {
+            get => _data.AutoExportTranscriptFolderPath ?? string.Empty;
+            set => _data.AutoExportTranscriptFolderPath = value ?? string.Empty;
+        }
+
+        public string CustomTranscriptionDictionary
+        {
+            get => _data.CustomTranscriptionDictionary ?? string.Empty;
+            set => _data.CustomTranscriptionDictionary = value ?? string.Empty;
+        }
+
+        public bool IsAutoTranscribeAfterSaveEnabled
+        {
+            get => _data.IsAutoTranscribeAfterSaveEnabled;
+            set => _data.IsAutoTranscribeAfterSaveEnabled = value;
+        }
+
+        public RecorderAutoExportMode RecorderAutoExportMode
+        {
+            get => _data.RecorderAutoExportMode;
+            set => _data.RecorderAutoExportMode = Enum.IsDefined(typeof(RecorderAutoExportMode), value)
+                ? value
+                : RecorderAutoExportMode.TextAndAudio;
+        }
+
+        public bool IsRecorderCaiqelleBarEnabled
+        {
+            get => _data.IsRecorderCaiqelleBarEnabled;
+            set => _data.IsRecorderCaiqelleBarEnabled = value;
+        }
+
+        public bool IsCaiqelleBarAlwaysVisible
+        {
+            get => _data.IsCaiqelleBarAlwaysVisible;
+            set => _data.IsCaiqelleBarAlwaysVisible = value;
+        }
+
+        public ShortcutBinding CaiqelleBarToggleShortcut
+        {
+            get => _data.CaiqelleBarToggleShortcut ??= ShortcutBinding.CreateDefaultCaiqelleBarToggle();
+            set => _data.CaiqelleBarToggleShortcut = value ?? ShortcutBinding.CreateDefaultCaiqelleBarToggle();
+        }
+
+        public CaiqelleBarPosition CaiqelleBarPosition
+        {
+            get => _data.CaiqelleBarPosition;
+            set => _data.CaiqelleBarPosition = Enum.IsDefined(typeof(CaiqelleBarPosition), value)
+                ? value
+                : CaiqelleBarPosition.Top;
+        }
+
+        public TranscriptionAccuracyMode LiveTranscriptionAccuracyMode
+        {
+            get => _data.LiveTranscriptionAccuracyMode;
+            set => _data.LiveTranscriptionAccuracyMode = Enum.IsDefined(typeof(TranscriptionAccuracyMode), value)
+                ? value
+                : TranscriptionAccuracyMode.Balanced;
+        }
+
+        public TranscriptionAccuracyMode PostRecordTranscriptionAccuracyMode
+        {
+            get => _data.PostRecordTranscriptionAccuracyMode;
+            set => _data.PostRecordTranscriptionAccuracyMode = Enum.IsDefined(typeof(TranscriptionAccuracyMode), value)
+                ? value
+                : TranscriptionAccuracyMode.Balanced;
+        }
+
+        public TranscriptionAccuracyMode FileTranscriptionAccuracyMode
+        {
+            get => _data.FileTranscriptionAccuracyMode;
+            set => _data.FileTranscriptionAccuracyMode = Enum.IsDefined(typeof(TranscriptionAccuracyMode), value)
+                ? value
+                : TranscriptionAccuracyMode.Balanced;
+        }
+
+        public event Action? TranscriptionAccuracySettingsChanged;
+        public void NotifyTranscriptionAccuracySettingsChanged() => TranscriptionAccuracySettingsChanged?.Invoke();
+
+        private bool _isTranscriptionActive;
+        public bool IsTranscriptionActive => _isTranscriptionActive;
+        public event Action<bool>? TranscriptionActiveStateChanged;
+        public void SetTranscriptionActiveState(bool isActive)
+        {
+            if (_isTranscriptionActive == isActive) return;
+            _isTranscriptionActive = isActive;
+            TranscriptionActiveStateChanged?.Invoke(isActive);
+        }
+
+        public event Action? CaiqelleBarSettingsChanged;
+        public void NotifyCaiqelleBarSettingsChanged() => CaiqelleBarSettingsChanged?.Invoke();
+
+        public event Action? BackgroundTranscriptionSettingChanged;
+        public void NotifyBackgroundTranscriptionSettingChanged() => BackgroundTranscriptionSettingChanged?.Invoke();
+
+        public event Action? CustomTranscriptionDictionaryChanged;
+        public void NotifyCustomTranscriptionDictionaryChanged() => CustomTranscriptionDictionaryChanged?.Invoke();
+
+        public event Action? AudioRewindSourceChanged;
+        public void NotifyAudioRewindSourceChanged() => AudioRewindSourceChanged?.Invoke();
 
         [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
         public SettingsManager() : this(null)
@@ -512,6 +772,14 @@ namespace Caiqelle.Services
             data.LastDismissedReleaseTag ??= string.Empty;
             data.RewindToggleShortcut ??= ShortcutBinding.CreateDefaultRewindToggle();
             data.AutoCopyToggleShortcut ??= ShortcutBinding.CreateDefaultAutoCopyToggle();
+            if (!Enum.IsDefined(typeof(QuickAccessWindowPosition), data.QuickAccessPosition))
+            {
+                data.QuickAccessPosition = QuickAccessWindowPosition.BottomRight;
+            }
+            if (!Enum.IsDefined(typeof(AudioTranscriptionLanguage), data.AudioTranscriptionLanguage))
+            {
+                data.AudioTranscriptionLanguage = AudioTranscriptionLanguage.Japanese;
+            }
         }
 
         public event Action? MappingsChanged;
@@ -731,7 +999,8 @@ namespace Caiqelle.Services
                 }
                 catch (Exception ex)
                 {
-                    errorMessage = $"フォルダの作成に失敗しました: {ex.Message}";
+                    System.Diagnostics.Debug.WriteLine($"[SettingsManager] Failed to create folder: {ex.Message}");
+                    errorMessage = "フォルダの作成に失敗しました。フォルダ名やアクセス権限をご確認ください。";
                     return false;
                 }
             }
@@ -774,7 +1043,8 @@ namespace Caiqelle.Services
                 }
                 catch (Exception ex)
                 {
-                    errorMessage = $"フォルダ名の変更に失敗しました: {ex.Message}";
+                    System.Diagnostics.Debug.WriteLine($"[SettingsManager] Failed to rename folder: {ex.Message}");
+                    errorMessage = "フォルダ名の変更に失敗しました。別のアプリで使用中でないかご確認ください。";
                     return false;
                 }
             }

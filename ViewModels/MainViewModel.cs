@@ -74,6 +74,18 @@ namespace Caiqelle.ViewModels
         }
     }
 
+    public sealed class QuickAccessPositionOption
+    {
+        public string Label { get; }
+        public QuickAccessWindowPosition Value { get; }
+
+        public QuickAccessPositionOption(QuickAccessWindowPosition value, string label)
+        {
+            Value = value;
+            Label = label;
+        }
+    }
+
     /// <summary>
     /// MainWindow の状態・コマンドを管理する ViewModel
     /// </summary>
@@ -81,6 +93,8 @@ namespace Caiqelle.ViewModels
     {
         private readonly SettingsManager _settings;
         private readonly RewindService _rewindService;
+        private readonly Services.Audio.AudioRewindService? _audioRewindService;
+        private readonly Services.Audio.SherpaModelManager? _sherpaModelManager;
         private readonly HookService _hookService;
         private readonly ScreenshotService _screenshotService;
         private readonly StartupService _startupService;
@@ -126,6 +140,117 @@ namespace Caiqelle.ViewModels
         public bool IsRewindTabVisible => CurrentTab == MainTab.Rewind;
         public bool IsActionTabVisible => CurrentTab == MainTab.Action;
         public bool IsSettingsTabVisible => CurrentTab == MainTab.Settings;
+
+        // --- リワインドサブタブ (0: 画面 / 1: 音声) ---
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsScreenRewindSubTabVisible))]
+        [NotifyPropertyChangedFor(nameof(IsAudioRewindSubTabVisible))]
+        public partial int SelectedRewindSubTabIndex { get; set; } = 0;
+
+        public bool IsScreenRewindSubTabVisible => SelectedRewindSubTabIndex == 0;
+        public bool IsAudioRewindSubTabVisible => SelectedRewindSubTabIndex == 1;
+
+        [ObservableProperty]
+        public partial bool IsAudioRewindEnabled { get; set; }
+
+        [ObservableProperty]
+        public partial int SelectedAudioRewindSourceIndex { get; set; } = 0;
+
+        [ObservableProperty]
+        public partial int SelectedAudioRewindDurationIndex { get; set; } = 2; // 既定 5分
+
+        [ObservableProperty]
+        public partial int SelectedAudioRewindExportFormatIndex { get; set; } = 1; // 既定 MP3
+
+        [ObservableProperty]
+        public partial int SelectedAudioRewindQualityIndex { get; set; } = 1; // 既定 中音質
+
+        [ObservableProperty]
+        public partial int SelectedAudioTranscriptionLanguageIndex { get; set; } = 0; // 既定 日本語
+
+        private System.Threading.CancellationTokenSource? _modelDownloadCts;
+
+        [ObservableProperty]
+        public partial string TranscriptionModelStatusText { get; set; } = "未ダウンロード（ReazonSpeech + 話者識別 / 約 198 MB）";
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanDownloadTranscriptionModel))]
+        [NotifyPropertyChangedFor(nameof(CanDeleteTranscriptionModel))]
+        public partial bool IsTranscriptionModelDownloaded { get; set; }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanDownloadTranscriptionModel))]
+        [NotifyPropertyChangedFor(nameof(CanDeleteTranscriptionModel))]
+        public partial bool IsTranscriptionModelDownloading { get; set; }
+
+        [ObservableProperty]
+        public partial double TranscriptionModelDownloadProgress { get; set; }
+
+        public bool CanDownloadTranscriptionModel => !IsTranscriptionModelDownloaded && !IsTranscriptionModelDownloading;
+        public bool CanDeleteTranscriptionModel => IsTranscriptionModelDownloaded && !IsTranscriptionModelDownloading;
+
+        [ObservableProperty]
+        public partial bool IsBackgroundTranscriptionEnabled { get; set; }
+
+        [ObservableProperty]
+        public partial bool IsAutoExportTranscriptEnabled { get; set; }
+
+        [ObservableProperty]
+        public partial string AutoExportTranscriptFolderDisplay { get; set; } = "未指定（ドキュメント\\Caiqelle\\Transcripts）";
+
+        [ObservableProperty]
+        public partial string CustomTranscriptionDictionary { get; set; } = string.Empty;
+
+        [ObservableProperty]
+        public partial bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
+
+        [ObservableProperty]
+        public partial int SelectedRecorderAutoExportModeIndex { get; set; } = 2; // 既定 テキストと音声
+
+        [ObservableProperty]
+        public partial bool IsRecorderCaiqelleBarEnabled { get; set; } = true;
+
+        [ObservableProperty]
+        public partial bool IsCaiqelleBarAlwaysVisible { get; set; } = false;
+
+        [ObservableProperty]
+        public partial int SelectedCaiqelleBarPositionIndex { get; set; } = 0; // 既定 上部中央
+
+        [ObservableProperty]
+        public partial int SelectedLiveAccuracyIndex { get; set; } = 1; // 既定 バランス
+
+        [ObservableProperty]
+        public partial int SelectedPostRecordAccuracyIndex { get; set; } = 1; // 既定 バランス
+
+        [ObservableProperty]
+        public partial int SelectedFileAccuracyIndex { get; set; } = 1; // 既定 バランス
+
+        [ObservableProperty]
+        public partial bool CanChangeTranscriptionAccuracy { get; set; } = true;
+
+        private bool _isTranscriptionActiveSubscribed;
+
+        [ObservableProperty]
+        public partial bool IsAudioRewindStatusVisible { get; set; }
+
+        [ObservableProperty]
+        public partial string AudioRewindStatusText { get; set; } = "音声リワインド停止中";
+
+        [ObservableProperty]
+        public partial string AudioRewindPauseButtonText { get; set; } = "一時停止";
+
+        [ObservableProperty]
+        public partial string AudioRewindPauseButtonGlyph { get; set; } = "\uE769";
+
+        [ObservableProperty]
+        public partial string AudioRewindMemoryEstimateText { get; set; } = "約 53 MB（44.1kHz Stereo・5分保持）";
+
+        [ObservableProperty]
+        public partial string AudioRewindMemoryInfoTitle { get; set; } = "音声リワインド (試験機能)";
+
+        [ObservableProperty]
+        public partial InfoBarSeverity AudioRewindMemoryInfoSeverity { get; set; } = InfoBarSeverity.Informational;
 
         public string HeaderTitle => CurrentTab switch
         {
@@ -377,6 +502,30 @@ namespace Caiqelle.ViewModels
             }
         }
 
+        public ObservableCollection<QuickAccessPositionOption> QuickAccessPositionOptions { get; } = new()
+        {
+            new QuickAccessPositionOption(QuickAccessWindowPosition.TopRight, "右上"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.BottomRight, "右下"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.TopLeft, "左上"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.BottomLeft, "左下"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.Center, "中央")
+        };
+
+        [ObservableProperty]
+        public partial QuickAccessWindowPosition SelectedQuickAccessPosition { get; set; } = QuickAccessWindowPosition.BottomRight;
+
+        public int SelectedQuickAccessPositionIndex
+        {
+            get => (int)SelectedQuickAccessPosition;
+            set
+            {
+                if (value >= 0 && value < QuickAccessPositionOptions.Count)
+                {
+                    SelectedQuickAccessPosition = QuickAccessPositionOptions[value].Value;
+                }
+            }
+        }
+
         public MainViewModel(
             SettingsManager settings,
             RewindService rewindService,
@@ -387,10 +536,14 @@ namespace Caiqelle.ViewModels
             ThemeService themeService,
             StickyTextService stickyTextService,
             ActionService? actionService = null,
-            UpdateService? updateService = null)
+            UpdateService? updateService = null,
+            Services.Audio.AudioRewindService? audioRewindService = null,
+            Services.Audio.SherpaModelManager? sherpaModelManager = null)
         {
             _settings = settings;
             _rewindService = rewindService;
+            _audioRewindService = audioRewindService;
+            _sherpaModelManager = sherpaModelManager;
             _hookService = hookService;
             _screenshotService = screenshotService;
             _startupService = startupService;
@@ -409,8 +562,13 @@ namespace Caiqelle.ViewModels
             InitializeFromSettings();
 
             _rewindService.StateChanged += RewindService_StateChanged;
+            if (_audioRewindService != null)
+            {
+                _audioRewindService.StateChanged += AudioRewindService_StateChanged;
+            }
             _settings.MappingsChanged += Settings_MappingsChanged;
             _settings.AutoCopyChanged += Settings_AutoCopyChanged;
+            _settings.AudioRewindSourceChanged += Settings_AudioRewindSourceChanged;
             Mappings.CollectionChanged += (_, _) =>
             {
                 OnPropertyChanged(nameof(FolderMappingCountText));
@@ -452,6 +610,26 @@ namespace Caiqelle.ViewModels
         }
 
         private void Settings_AutoCopyChanged() => SyncAutoCopyFromSettings();
+
+        private void Settings_AudioRewindSourceChanged()
+        {
+            _dispatcherQueue?.TryEnqueue(() =>
+            {
+                int idx = (int)_settings.AudioRewindSource;
+                if (SelectedAudioRewindSourceIndex == idx) return;
+                bool prev = _isInitializing;
+                _isInitializing = true;
+                try
+                {
+                    SelectedAudioRewindSourceIndex = idx;
+                    UpdateAudioRewindStatusCard();
+                }
+                finally
+                {
+                    _isInitializing = prev;
+                }
+            });
+        }
 
         private void Settings_MappingsChanged()
         {
@@ -553,6 +731,7 @@ namespace Caiqelle.ViewModels
                 SelectedJpegQuality = _settings.JpegQuality.ToString();
                 SelectedAccentTheme = _settings.AccentTheme;
                 SelectedAppTheme = _settings.AppThemeMode;
+                SelectedQuickAccessPosition = _settings.QuickAccessPosition;
 
                 LoadRewindSettings();
                 UpdateRewindUIConstraints();
@@ -560,10 +739,20 @@ namespace Caiqelle.ViewModels
                 _hookService.IsHijackPrintScreen = _settings.IsHijackPrintScreen;
                 _hookService.IsHijackWinShiftS = _settings.IsHijackWinShiftS;
                 _hookService.IsRewindEnabled = _settings.IsRewindEnabled;
+                _hookService.IsAudioRewindEnabled = _settings.IsAudioRewindEnabled;
                 _hookService.RewindToggleShortcut = _settings.RewindToggleShortcut;
+                _hookService.AudioRewindToggleShortcut = _settings.AudioRewindToggleShortcut;
+                _hookService.CaiqelleBarToggleShortcut = _settings.CaiqelleBarToggleShortcut;
                 _hookService.AutoCopyToggleShortcut = _settings.AutoCopyToggleShortcut;
 
+                OnPropertyChanged(nameof(RewindToggleShortcutText));
+                OnPropertyChanged(nameof(AudioRewindToggleShortcutText));
+                OnPropertyChanged(nameof(CaiqelleBarToggleShortcutText));
+                OnPropertyChanged(nameof(AutoCopyToggleShortcutText));
+
                 UpdateRewindStatusCard();
+                LoadAudioRewindSettings();
+                UpdateAudioRewindStatusCard();
             }
             finally
             {
@@ -614,6 +803,444 @@ namespace Caiqelle.ViewModels
             UpdateRewindStatusCard();
         }
 
+        private void AudioRewindService_StateChanged(object? sender, EventArgs e)
+        {
+            _dispatcherQueue?.TryEnqueue(UpdateAudioRewindStatusCard);
+        }
+
+        private void LoadAudioRewindSettings()
+        {
+            IsAudioRewindEnabled = _settings.IsAudioRewindEnabled;
+            SelectedAudioRewindSourceIndex = (int)_settings.AudioRewindSource;
+            SelectedAudioRewindDurationIndex = _settings.AudioRewindDurationSeconds switch
+            {
+                <= 60 => 0,
+                <= 180 => 1,
+                <= 300 => 2,
+                <= 600 => 3,
+                <= 900 => 4,
+                <= 1200 => 5,
+                _ => 6
+            };
+            SelectedAudioRewindExportFormatIndex = (int)_settings.AudioRewindExportFormat;
+            SelectedAudioRewindQualityIndex = (int)_settings.AudioRewindQuality;
+            SelectedAudioTranscriptionLanguageIndex = (int)_settings.AudioTranscriptionLanguage;
+            IsBackgroundTranscriptionEnabled = _settings.IsBackgroundTranscriptionEnabled;
+            IsAutoExportTranscriptEnabled = _settings.IsAutoExportTranscriptEnabled;
+            AutoExportTranscriptFolderDisplay = string.IsNullOrWhiteSpace(_settings.AutoExportTranscriptFolderPath)
+                ? "デフォルト(ドキュメント\\Caiqelle\\Transcripts)"
+                : _settings.AutoExportTranscriptFolderPath;
+            CustomTranscriptionDictionary = _settings.CustomTranscriptionDictionary;
+            IsAutoTranscribeAfterSaveEnabled = _settings.IsAutoTranscribeAfterSaveEnabled;
+            SelectedRecorderAutoExportModeIndex = (int)_settings.RecorderAutoExportMode;
+            IsRecorderCaiqelleBarEnabled = _settings.IsRecorderCaiqelleBarEnabled;
+            IsCaiqelleBarAlwaysVisible = _settings.IsCaiqelleBarAlwaysVisible;
+            SelectedCaiqelleBarPositionIndex = (int)_settings.CaiqelleBarPosition;
+            SelectedLiveAccuracyIndex = (int)_settings.LiveTranscriptionAccuracyMode;
+            SelectedPostRecordAccuracyIndex = (int)_settings.PostRecordTranscriptionAccuracyMode;
+            SelectedFileAccuracyIndex = (int)_settings.FileTranscriptionAccuracyMode;
+            CanChangeTranscriptionAccuracy = !_settings.IsTranscriptionActive;
+            if (!_isTranscriptionActiveSubscribed)
+            {
+                _isTranscriptionActiveSubscribed = true;
+                _settings.TranscriptionActiveStateChanged += OnTranscriptionActiveStateChanged;
+            }
+            Services.Audio.JapaneseTextNormalizer.SetCustomReplacements(_settings.CustomTranscriptionDictionary);
+            UpdateAudioRewindMemoryEstimateText();
+            RefreshTranscriptionModelStatus();
+        }
+
+        partial void OnIsBackgroundTranscriptionEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsBackgroundTranscriptionEnabled = value;
+            _settings.SaveSettings();
+            _settings.NotifyBackgroundTranscriptionSettingChanged();
+        }
+
+        partial void OnIsAutoExportTranscriptEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsAutoExportTranscriptEnabled = value;
+            _settings.SaveSettings();
+        }
+
+        partial void OnCustomTranscriptionDictionaryChanged(string value)
+        {
+            if (_isInitializing) return;
+            _settings.CustomTranscriptionDictionary = value ?? string.Empty;
+            _settings.SaveSettings();
+            Services.Audio.JapaneseTextNormalizer.SetCustomReplacements(_settings.CustomTranscriptionDictionary);
+            _settings.NotifyCustomTranscriptionDictionaryChanged();
+        }
+
+        partial void OnIsAutoTranscribeAfterSaveEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsAutoTranscribeAfterSaveEnabled = value;
+            _settings.SaveSettings();
+        }
+
+        partial void OnSelectedRecorderAutoExportModeIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            _settings.RecorderAutoExportMode = (RecorderAutoExportMode)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+        }
+
+        partial void OnIsRecorderCaiqelleBarEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsRecorderCaiqelleBarEnabled = value;
+            _settings.SaveSettings();
+            _settings.NotifyCaiqelleBarSettingsChanged();
+        }
+
+        partial void OnIsCaiqelleBarAlwaysVisibleChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsCaiqelleBarAlwaysVisible = value;
+            _settings.SaveSettings();
+            _settings.NotifyCaiqelleBarSettingsChanged();
+        }
+
+        partial void OnSelectedCaiqelleBarPositionIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            _settings.CaiqelleBarPosition = (CaiqelleBarPosition)Math.Clamp(value, 0, 3);
+            _settings.SaveSettings();
+            _settings.NotifyCaiqelleBarSettingsChanged();
+        }
+
+        private void OnTranscriptionActiveStateChanged(bool isActive)
+        {
+            if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+            {
+                _dispatcherQueue.TryEnqueue(() => CanChangeTranscriptionAccuracy = !isActive);
+            }
+            else
+            {
+                CanChangeTranscriptionAccuracy = !isActive;
+            }
+        }
+
+        partial void OnSelectedLiveAccuracyIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            if (_settings.IsTranscriptionActive)
+            {
+                SelectedLiveAccuracyIndex = (int)_settings.LiveTranscriptionAccuracyMode;
+                return;
+            }
+            _settings.LiveTranscriptionAccuracyMode = (TranscriptionAccuracyMode)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+            _settings.NotifyTranscriptionAccuracySettingsChanged();
+        }
+
+        partial void OnSelectedPostRecordAccuracyIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            if (_settings.IsTranscriptionActive)
+            {
+                SelectedPostRecordAccuracyIndex = (int)_settings.PostRecordTranscriptionAccuracyMode;
+                return;
+            }
+            _settings.PostRecordTranscriptionAccuracyMode = (TranscriptionAccuracyMode)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+            _settings.NotifyTranscriptionAccuracySettingsChanged();
+        }
+
+        partial void OnSelectedFileAccuracyIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            if (_settings.IsTranscriptionActive)
+            {
+                SelectedFileAccuracyIndex = (int)_settings.FileTranscriptionAccuracyMode;
+                return;
+            }
+            _settings.FileTranscriptionAccuracyMode = (TranscriptionAccuracyMode)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+            _settings.NotifyTranscriptionAccuracySettingsChanged();
+        }
+
+        public void SetAutoExportTranscriptFolder(string folderPath)
+        {
+            _settings.AutoExportTranscriptFolderPath = folderPath ?? string.Empty;
+            _settings.SaveSettings();
+            AutoExportTranscriptFolderDisplay = string.IsNullOrWhiteSpace(_settings.AutoExportTranscriptFolderPath)
+                ? "デフォルト(ドキュメント\\Caiqelle\\Transcripts)"
+                : _settings.AutoExportTranscriptFolderPath;
+        }
+
+        private void UpdateAudioRewindMemoryEstimateText()
+        {
+            int seconds = _settings.AudioRewindDurationSeconds;
+            int minutes = Math.Max(1, seconds / 60);
+            var spec = Services.Audio.AudioQualitySpec.FromPreset(_settings.AudioRewindQuality);
+            int mb = (int)Math.Ceiling(seconds * (double)spec.BytesPerSecond / (1024.0 * 1024.0));
+
+            double totalMemoryGb = 16.0;
+            try
+            {
+                var memStatus = new MEMORYSTATUSEX();
+                if (GlobalMemoryStatusEx(memStatus))
+                {
+                    totalMemoryGb = memStatus.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
+                }
+            }
+            catch { }
+
+            // 搭載メモリ 16GB 未満（実効 14GB 未満）かつ 300MB 以上の場合のみ注意表示（16GB 以上は警告なし）
+            if (totalMemoryGb < 14.0 && mb >= 300)
+            {
+                AudioRewindMemoryInfoSeverity = InfoBarSeverity.Warning;
+                AudioRewindMemoryInfoTitle = "メモリ消費量に注意 (試験機能)";
+                AudioRewindMemoryEstimateText = $"{spec.SummaryLabel} • {minutes}分保持で約 {mb} MB を使用します。必要に応じて時間または音質を調整してください。";
+            }
+            else
+            {
+                AudioRewindMemoryInfoSeverity = InfoBarSeverity.Informational;
+                AudioRewindMemoryInfoTitle = "音声リワインド (試験機能)";
+                AudioRewindMemoryEstimateText = $"{spec.SummaryLabel} • {minutes}分保持で約 {mb} MB";
+            }
+        }
+
+        private void UpdateAudioRewindStatusCard()
+        {
+            if (!_settings.IsAudioRewindEnabled)
+            {
+                IsAudioRewindStatusVisible = false;
+                return;
+            }
+
+            IsAudioRewindStatusVisible = true;
+            int minutes = Math.Max(1, _settings.AudioRewindDurationSeconds / 60);
+            string sourceLabel = _settings.AudioRewindSource switch
+            {
+                Services.Audio.AudioCaptureSource.MicOnly => "マイク",
+                Services.Audio.AudioCaptureSource.Both => "システム + マイク",
+                _ => "システム音声"
+            };
+            bool isPausedState = _audioRewindService == null || !_audioRewindService.IsRunning || _audioRewindService.IsPaused;
+            AudioRewindStatusText = isPausedState
+                ? $"音声リワインド一時停止中 ({minutes}分 / {sourceLabel})"
+                : $"音声リワインド録音中 ({minutes}分 / {sourceLabel})";
+            AudioRewindPauseButtonText = isPausedState ? "再開" : "一時停止";
+            AudioRewindPauseButtonGlyph = isPausedState ? "\uE768" : "\uE769";
+        }
+
+        partial void OnIsAudioRewindEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsAudioRewindEnabled = value;
+            _settings.SaveSettings();
+            _hookService.IsAudioRewindEnabled = value;
+            if (value)
+            {
+                _audioRewindService?.Start(clearBuffer: false);
+            }
+            else
+            {
+                _audioRewindService?.Stop(clearBuffer: false);
+            }
+            UpdateAudioRewindStatusCard();
+        }
+
+        partial void OnSelectedAudioRewindSourceIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            var source = (Services.Audio.AudioCaptureSource)Math.Clamp(value, 0, 2);
+            _settings.AudioRewindSource = source;
+            _settings.SaveSettings();
+            _audioRewindService?.SetSource(source);
+            _settings.NotifyAudioRewindSourceChanged();
+            UpdateAudioRewindStatusCard();
+        }
+
+        partial void OnSelectedAudioRewindDurationIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            int seconds = value switch
+            {
+                0 => 60,
+                1 => 180,
+                2 => 300,
+                3 => 600,
+                4 => 900,
+                5 => 1200,
+                _ => 1800
+            };
+            _settings.AudioRewindDurationSeconds = seconds;
+            _settings.SaveSettings();
+            _audioRewindService?.UpdateDurationSeconds(seconds);
+            UpdateAudioRewindMemoryEstimateText();
+            UpdateAudioRewindStatusCard();
+        }
+
+        partial void OnSelectedAudioRewindExportFormatIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            _settings.AudioRewindExportFormat = (Services.Audio.AudioExportFormat)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+        }
+
+        public void ApplyAudioRewindQualityIndex(int value)
+        {
+            int clamped = Math.Clamp(value, 0, 3);
+            SelectedAudioRewindQualityIndex = clamped;
+        }
+
+        partial void OnSelectedAudioRewindQualityIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            var preset = (Services.Audio.AudioQualityPreset)Math.Clamp(value, 0, 3);
+            _settings.AudioRewindQuality = preset;
+            _settings.SaveSettings();
+            _audioRewindService?.SetQualityPreset(preset);
+            UpdateAudioRewindMemoryEstimateText();
+            UpdateAudioRewindStatusCard();
+        }
+
+        partial void OnSelectedAudioTranscriptionLanguageIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            _settings.AudioTranscriptionLanguage = (AudioTranscriptionLanguage)Math.Clamp(value, 0, 2);
+            _settings.SaveSettings();
+        }
+
+        public void RefreshTranscriptionModelStatus()
+        {
+            if (IsTranscriptionModelDownloading) return;
+
+            if (_sherpaModelManager == null)
+            {
+                IsTranscriptionModelDownloaded = false;
+                TranscriptionModelStatusText = "未ダウンロード（ReazonSpeech + 話者識別 / 約 198 MB / Apache 2.0）";
+                return;
+            }
+
+            bool ready = _sherpaModelManager.IsModelDownloaded;
+            bool anyFiles = _sherpaModelManager.HasAnyDownloadedModel();
+            IsTranscriptionModelDownloaded = ready || anyFiles;
+
+            if (ready)
+            {
+                long bytes = _sherpaModelManager.GetDownloadedModelSizeBytes();
+                double mb = bytes / (1024.0 * 1024.0);
+                TranscriptionModelStatusText = $"ダウンロード済み（ReazonSpeech 日本語高精度 + 話者識別 / 約 {mb:0} MB / Apache 2.0）";
+            }
+            else if (anyFiles)
+            {
+                TranscriptionModelStatusText = "一部または旧モデルが残っています（再ダウンロードまたは削除してください）";
+            }
+            else
+            {
+                TranscriptionModelStatusText = "未ダウンロード（ReazonSpeech + 話者識別 / 約 198 MB / Apache 2.0）";
+            }
+        }
+
+        [RelayCommand]
+        private async Task DownloadTranscriptionModelAsync()
+        {
+            if (_sherpaModelManager == null || IsTranscriptionModelDownloading || _sherpaModelManager.IsModelDownloaded) return;
+
+            CancelTranscriptionModelDownload();
+            _modelDownloadCts = new System.Threading.CancellationTokenSource();
+            var ct = _modelDownloadCts.Token;
+
+            IsTranscriptionModelDownloading = true;
+            TranscriptionModelDownloadProgress = 0.0;
+            TranscriptionModelStatusText = "ReazonSpeech 日本語モデル + 話者識別をダウンロード中... (0%)";
+
+            try
+            {
+                var progress = new Progress<double>(p =>
+                {
+                    double pct = Math.Clamp(p * 100.0, 0.0, 100.0);
+                    TranscriptionModelDownloadProgress = pct;
+                    TranscriptionModelStatusText = $"ReazonSpeech 日本語モデル + 話者識別をダウンロード中... ({pct:0}%)";
+                });
+
+                await _sherpaModelManager.DownloadModelAsync(progress, ct);
+                TranscriptionModelDownloadProgress = 100.0;
+                _notificationService.ShowNotification("文字起こしモデルのダウンロードが完了しました", "\uE73E");
+            }
+            catch (OperationCanceledException)
+            {
+                _notificationService.ShowNotification("モデルのダウンロードをキャンセルしました", "\uE711");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainViewModel] Model download failed: {ex.Message}");
+                _notificationService.ShowNotification("AIモデルのダウンロードに失敗しました。ネットワーク接続を確認して再度お試しください", "\uE7BA");
+            }
+            finally
+            {
+                IsTranscriptionModelDownloading = false;
+                RefreshTranscriptionModelStatus();
+            }
+        }
+
+        [RelayCommand]
+        private void CancelTranscriptionModelDownload()
+        {
+            try
+            {
+                _modelDownloadCts?.Cancel();
+                _modelDownloadCts?.Dispose();
+            }
+            catch { }
+            _modelDownloadCts = null;
+        }
+
+        public void DeleteTranscriptionModel()
+        {
+            if (_sherpaModelManager == null || IsTranscriptionModelDownloading) return;
+            if (_sherpaModelManager.DeleteModel())
+            {
+                _notificationService.ShowNotification("文字起こしモデルを削除しました", "\uE74D");
+            }
+            RefreshTranscriptionModelStatus();
+        }
+
+        [RelayCommand]
+        private void ToggleAudioRewindPause()
+        {
+            if (!_settings.IsAudioRewindEnabled || _audioRewindService == null) return;
+
+            if (_audioRewindService.IsRunning && !_audioRewindService.IsPaused)
+            {
+                _audioRewindService.Pause();
+            }
+            else if (_audioRewindService.IsRunning)
+            {
+                _audioRewindService.Resume();
+            }
+            else
+            {
+                _audioRewindService.Start(clearBuffer: false);
+            }
+            UpdateAudioRewindStatusCard();
+        }
+
+        [RelayCommand]
+        private void OpenScreenRewindWindow()
+        {
+            if (Microsoft.UI.Xaml.Application.Current is App app)
+            {
+                app.OpenScreenRewindWindow();
+            }
+        }
+
+        [RelayCommand]
+        private void OpenAudioRewindWindow()
+        {
+            if (Microsoft.UI.Xaml.Application.Current is App app)
+            {
+                app.OpenAudioRewindWindow();
+            }
+        }
+
         /// <summary>
         /// 秒数を表示用文字列へ変換する（61秒以上は○分○秒表記）
         /// </summary>
@@ -641,6 +1268,7 @@ namespace Caiqelle.ViewModels
             try
             {
                 LoadRewindSettings();
+                LoadAudioRewindSettings();
                 UpdateRewindUIConstraints();
             }
             finally
@@ -686,6 +1314,8 @@ namespace Caiqelle.ViewModels
         }
 
         public string RewindToggleShortcutText => _settings.RewindToggleShortcut.DisplayText;
+        public string AudioRewindToggleShortcutText => _settings.AudioRewindToggleShortcut.DisplayText;
+        public string CaiqelleBarToggleShortcutText => _settings.CaiqelleBarToggleShortcut.DisplayText;
         public string AutoCopyToggleShortcutText => _settings.AutoCopyToggleShortcut.DisplayText;
 
         partial void OnIsActionUrlWhitelistEnabledChanged(bool value)
@@ -789,6 +1419,38 @@ namespace Caiqelle.ViewModels
         private void ResetRewindToggleShortcut()
         {
             SetRewindToggleShortcut(ShortcutBinding.CreateDefaultRewindToggle());
+        }
+
+        public ShortcutBinding GetAudioRewindToggleShortcut() => _settings.AudioRewindToggleShortcut.Clone();
+
+        public void SetAudioRewindToggleShortcut(ShortcutBinding binding)
+        {
+            _settings.AudioRewindToggleShortcut = binding.Clone();
+            _hookService.AudioRewindToggleShortcut = _settings.AudioRewindToggleShortcut;
+            _settings.SaveSettings();
+            OnPropertyChanged(nameof(AudioRewindToggleShortcutText));
+        }
+
+        [RelayCommand]
+        private void ResetAudioRewindToggleShortcut()
+        {
+            SetAudioRewindToggleShortcut(ShortcutBinding.CreateDefaultAudioRewindToggle());
+        }
+
+        public ShortcutBinding GetCaiqelleBarToggleShortcut() => _settings.CaiqelleBarToggleShortcut.Clone();
+
+        public void SetCaiqelleBarToggleShortcut(ShortcutBinding binding)
+        {
+            _settings.CaiqelleBarToggleShortcut = binding.Clone();
+            _hookService.CaiqelleBarToggleShortcut = _settings.CaiqelleBarToggleShortcut;
+            _settings.SaveSettings();
+            OnPropertyChanged(nameof(CaiqelleBarToggleShortcutText));
+        }
+
+        [RelayCommand]
+        private void ResetCaiqelleBarToggleShortcut()
+        {
+            SetCaiqelleBarToggleShortcut(ShortcutBinding.CreateDefaultCaiqelleBarToggle());
         }
 
         public void SetAutoCopyToggleShortcut(ShortcutBinding binding)
@@ -1377,6 +2039,18 @@ namespace Caiqelle.ViewModels
             _themeService.ApplyAppTheme(value);
         }
 
+        partial void OnSelectedQuickAccessPositionChanged(QuickAccessWindowPosition value)
+        {
+            OnPropertyChanged(nameof(SelectedQuickAccessPositionIndex));
+            if (_isInitializing) return;
+            _settings.QuickAccessPosition = value;
+            _settings.SaveSettings();
+            if (Microsoft.UI.Xaml.Application.Current is App app)
+            {
+                app.RepositionMainWindow();
+            }
+        }
+
         // --- リワインド設定とハードウェア制約 ---
 
         private void LoadRewindSettings()
@@ -1540,6 +2214,10 @@ namespace Caiqelle.ViewModels
         public void Dispose()
         {
             _rewindService.StateChanged -= RewindService_StateChanged;
+            if (_audioRewindService != null)
+            {
+                _audioRewindService.StateChanged -= AudioRewindService_StateChanged;
+            }
             _settings.MappingsChanged -= Settings_MappingsChanged;
             _settings.AutoCopyChanged -= Settings_AutoCopyChanged;
             if (_updateService != null)

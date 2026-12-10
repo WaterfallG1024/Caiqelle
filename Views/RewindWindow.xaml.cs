@@ -219,6 +219,28 @@ namespace Caiqelle.Views
             ZoomResetBtn.Content = "100%";
         }
 
+        private async void ResetBufferBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (RootGrid.XamlRoot == null) return;
+            var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                Title = "本当に削除しますか？",
+                Content = "現在メモリ上に保持されている画面リワインドの録画データをすべて削除します。この操作は取り消せません。",
+                PrimaryButtonText = "削除する",
+                CloseButtonText = "キャンセル",
+                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
+                XamlRoot = RootGrid.XamlRoot,
+                RequestedTheme = RootGrid.ActualTheme
+            };
+
+            var result = await dialog.ShowAsync();
+            if (result == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary)
+            {
+                ZoomResetBtn_Click(sender, e);
+                ViewModel.ResetRecordedFrames();
+            }
+        }
+
         private void PreviewViewport_PointerPressed(object sender, PointerRoutedEventArgs e)
         {
             // タッチ・タッチパッドのピンチ／パンは ManipulationDelta に委ね、マウスのみ自前ドラッグでパンする

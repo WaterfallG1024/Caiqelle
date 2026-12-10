@@ -147,6 +147,21 @@ namespace Caiqelle.ViewModels
             PreviewImageSource = null;
         }
 
+        /// <summary>
+        /// 画面リワインドの録画データをすべて削除し、プレビュー表示を初期化する
+        /// </summary>
+        public void ResetRecordedFrames()
+        {
+            ClearFrames();
+            _rewindService.ClearBuffer();
+            LoadFrames();
+            if (Microsoft.UI.Xaml.Application.Current is App app
+                && app.Services.GetService(typeof(NotificationService)) is NotificationService notificationService)
+            {
+                notificationService.ShowNotification("録画データをリセットしました", "\uE74D");
+            }
+        }
+
         [RelayCommand]
         private void GoOlder() => Navigate(1);
 

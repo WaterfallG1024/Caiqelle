@@ -8,6 +8,7 @@ namespace Caiqelle.Services
     {
         PrintScreen,
         ShiftPrintScreen,
+        AltPrintScreen,
         WinShiftS,
         C,
         W,
@@ -15,12 +16,15 @@ namespace Caiqelle.Services
         E,
         P,
         R,
+        A,
         L,
         S,
         V,
         Esc,
         OpenDashboard,
         ToggleRewind,
+        ToggleAudioRewind,
+        ToggleCaiqelleBar,
         ToggleAutoCopy,
         ActionApply,
         ActionDismiss
@@ -92,6 +96,7 @@ namespace Caiqelle.Services
         private const uint SC_E = 0x12;
         private const uint SC_P = 0x19;
         private const uint SC_R = 0x13;
+        private const uint SC_A = 0x1E;
         private const uint SC_L = 0x26;
         private const uint SC_V = 0x2F;
         private const uint SC_ESC = 0x01;
@@ -109,7 +114,10 @@ namespace Caiqelle.Services
         public bool IsHijackPrintScreen { get; set; } = true;
         public bool IsHijackWinShiftS { get; set; } = true;
         public bool IsRewindEnabled { get; set; } = false;
+        public bool IsAudioRewindEnabled { get; set; } = false;
         public ShortcutBinding RewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultRewindToggle();
+        public ShortcutBinding AudioRewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAudioRewindToggle();
+        public ShortcutBinding CaiqelleBarToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultCaiqelleBarToggle();
         public ShortcutBinding AutoCopyToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAutoCopyToggle();
 
         public HookService()
@@ -229,6 +237,7 @@ namespace Caiqelle.Services
                         lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                         if (isCtrl) DispatchKeyPressed(CapturedKey.OpenDashboard);
                         else if (isShift) DispatchKeyPressed(CapturedKey.ShiftPrintScreen);
+                        else if (isAlt) DispatchKeyPressed(CapturedKey.AltPrintScreen);
                         else DispatchKeyPressed(CapturedKey.PrintScreen);
 
                         return new IntPtr(1); // Block key
@@ -259,6 +268,24 @@ namespace Caiqelle.Services
                         }
                     }
 
+                    // 3.5. カスタムショートカット: 音声リワインド開始/一時停止（音声リワインド有効時のみ動作）
+                    var audioRewindShortcut = AudioRewindToggleShortcut;
+                    if (IsAudioRewindEnabled && audioRewindShortcut != null && audioRewindShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
+                    {
+                        lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                        DispatchKeyPressed(CapturedKey.ToggleAudioRewind);
+                        return (IntPtr)1;
+                    }
+
+                    // 3.6. カスタムショートカット: CaiqelleBar 開閉（常に有効）
+                    var caiqelleBarShortcut = CaiqelleBarToggleShortcut;
+                    if (caiqelleBarShortcut != null && caiqelleBarShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
+                    {
+                        lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                        DispatchKeyPressed(CapturedKey.ToggleCaiqelleBar);
+                        return (IntPtr)1;
+                    }
+
                     // 4. カスタムショートカット: 自動クリップボードコピー切替（常に有効）
                     var autoCopyShortcut = AutoCopyToggleShortcut;
                     if (autoCopyShortcut != null && autoCopyShortcut.Matches(isCtrl, isShift, isAlt, isWin, vkCode))
@@ -278,6 +305,7 @@ namespace Caiqelle.Services
                         else if (scanCode == SC_E) capturedKey = CapturedKey.E;
                         else if (scanCode == SC_P) capturedKey = CapturedKey.P;
                         else if (scanCode == SC_R) capturedKey = CapturedKey.R;
+                        else if (scanCode == SC_A) capturedKey = CapturedKey.A;
                         else if (scanCode == SC_L) capturedKey = CapturedKey.L;
                         else if (scanCode == SC_S) capturedKey = CapturedKey.S;
                         else if (scanCode == SC_V) capturedKey = CapturedKey.V;

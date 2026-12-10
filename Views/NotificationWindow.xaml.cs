@@ -73,10 +73,10 @@ namespace Caiqelle.Views
             exStyle |= 0x00000080L | 0x08000000L; // WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
             NotificationNativeMethods.SetWindowLongPtr(_hwnd, NotificationNativeMethods.GWL_EXSTYLE, (IntPtr)exStyle);
 
-            // 通知ウィンドウのサイズと位置を設定（画面中央・DPIスケーリング対応）
+            // 通知ウィンドウのサイズと位置を設定（画面中央・長文も見切れないよう余裕あるサイズ・DPIスケーリング対応）
             double dpiScale = NativeMethods.GetDpiForWindow(_hwnd) / 96.0;
-            int wPx = (int)Math.Round(380 * dpiScale);
-            int hPx = (int)Math.Round(72 * dpiScale);
+            int wPx = (int)Math.Round(500 * dpiScale);
+            int hPx = (int)Math.Round(92 * dpiScale);
             _appWindow.Resize(new Windows.Graphics.SizeInt32(wPx, hPx));
             var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
             if (displayArea != null)

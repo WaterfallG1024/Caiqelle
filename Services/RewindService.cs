@@ -117,6 +117,23 @@ namespace Caiqelle.Services
             NotifyStateChangedOnUi();
         }
 
+        /// <summary>
+        /// メモリ上に保持している画面リワインドの録画フレームをすべて削除し、OS へメモリ返却を要求する
+        /// </summary>
+        public void ClearBuffer()
+        {
+            CaptureUiDispatcherIfAvailable();
+            lock (_syncLock)
+            {
+                while (_frames.TryDequeue(out _)) { }
+                ClearDiffCache();
+            }
+
+            System.Diagnostics.Debug.WriteLine("[RewindService] Buffer cleared.");
+            NotifyStateChangedOnUi();
+            Audio.AudioRingBuffer.RequestMemoryReclaimAsync();
+        }
+
         private void CaptureUiDispatcherIfAvailable()
         {
             if (_uiDispatcher != null) return;

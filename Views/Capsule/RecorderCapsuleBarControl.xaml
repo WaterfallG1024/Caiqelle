@@ -1,0 +1,104 @@
+<UserControl
+    x:Class="Caiqelle.Views.Capsule.RecorderCapsuleBarControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid>
+        <!-- 横型レイアウト（上部・下部配置時） -->
+        <Grid x:Name="HorizontalLayoutRoot" Height="52" Padding="10,0,8,0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0"
+                  Background="Transparent"
+                  Tapped="WaveAreaGrid_Tapped"
+                  ToolTipService.ToolTip="クリックして詳細を展開 / 折りたたみ">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Ellipse x:Name="RecDotH"
+                         Grid.Column="0"
+                         Width="8"
+                         Height="8"
+                         Fill="#FFFF453A"
+                         VerticalAlignment="Center"
+                         Margin="2,0,10,0"/>
+
+                <StackPanel x:Name="WaveformBarsPanelH"
+                            Grid.Column="1"
+                            Height="28"
+                            Orientation="Horizontal"
+                            Spacing="3"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"/>
+            </Grid>
+
+            <Button x:Name="StopButtonH"
+                    Grid.Column="1"
+                    Width="34"
+                    Height="34"
+                    CornerRadius="17"
+                    Padding="0"
+                    Background="#E6FF3B30"
+                    BorderBrush="#44FFFFFF"
+                    BorderThickness="1"
+                    Click="StopButton_Click"
+                    ToolTipService.ToolTip="録音を停止して保存">
+                <FontIcon Glyph="&#xE71A;" FontSize="12" Foreground="White"/>
+            </Button>
+        </Grid>
+
+        <!-- 縦型レイアウト（左・右配置時） -->
+        <Grid x:Name="VerticalLayoutRoot" Width="52" Padding="0,12,0,8" RowSpacing="8" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0"
+                  Background="Transparent"
+                  Tapped="WaveAreaGrid_Tapped"
+                  ToolTipService.ToolTip="クリックして詳細を展開 / 折りたたみ">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <Ellipse x:Name="RecDotV"
+                         Grid.Row="0"
+                         Width="8"
+                         Height="8"
+                         Fill="#FFFF453A"
+                         HorizontalAlignment="Center"
+                         Margin="0,2,0,10"/>
+
+                <StackPanel x:Name="WaveformBarsPanelV"
+                            Grid.Row="1"
+                            Width="28"
+                            Orientation="Vertical"
+                            Spacing="3"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+            </Grid>
+
+            <Button x:Name="StopButtonV"
+                    Grid.Row="1"
+                    Width="34"
+                    Height="34"
+                    CornerRadius="17"
+                    Padding="0"
+                    HorizontalAlignment="Center"
+                    Background="#E6FF3B30"
+                    BorderBrush="#44FFFFFF"
+                    BorderThickness="1"
+                    Click="StopButton_Click"
+                    ToolTipService.ToolTip="録音を停止して保存">
+                <FontIcon Glyph="&#xE71A;" FontSize="12" Foreground="White"/>
+            </Button>
+        </Grid>
+    </Grid>
+</UserControl>

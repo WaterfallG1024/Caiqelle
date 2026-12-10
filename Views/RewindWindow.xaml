@@ -37,6 +37,18 @@
                         Click="ZoomResetBtn_Click"
                         Style="{StaticResource FluentPillTonalButtonStyle}"
                         ToolTipService.ToolTip="拡大率と位置をリセット" />
+                <Button x:Name="ResetBufferBtn"
+                        Click="ResetBufferBtn_Click"
+                        IsEnabled="{x:Bind ViewModel.HasFrames, Mode=OneWay}"
+                        Style="{StaticResource FluentSubtleDangerButtonStyle}"
+                        Padding="10,6"
+                        CornerRadius="6"
+                        ToolTipService.ToolTip="録画データをリセット">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74D;" FontSize="12" />
+                        <TextBlock Text="リセット" FontSize="12" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Grid>
 

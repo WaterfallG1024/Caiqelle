@@ -90,6 +90,10 @@ namespace Caiqelle
         private void ViewModel_TabChanged(object? sender, EventArgs e)
         {
             SyncTopNavSelection();
+            if (ViewModel.CurrentTab == MainTab.Rewind)
+            {
+                ViewModel.RefreshTranscriptionModelStatus();
+            }
             ContentScrollViewer?.ChangeView(null, 0, null, true);
         }
 
@@ -254,6 +258,42 @@ namespace Caiqelle
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[MainWindow] EditRewindShortcut error: {ex.Message}");
+            }
+        }
+
+        private async void EditAudioRewindShortcutBtn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var captured = await ShowShortcutCaptureDialogAsync(
+                    "音声リワインド停止 / 再開のショートカット変更",
+                    ViewModel.GetRewindToggleShortcut());
+                if (captured != null)
+                {
+                    ViewModel.SetAudioRewindToggleShortcut(captured);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] EditAudioRewindShortcut error: {ex.Message}");
+            }
+        }
+
+        private async void EditCaiqelleBarShortcutBtn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var captured = await ShowShortcutCaptureDialogAsync(
+                    "CaiqelleBar を開く / 閉じるのショートカット変更",
+                    ViewModel.GetCaiqelleBarToggleShortcut());
+                if (captured != null)
+                {
+                    ViewModel.SetCaiqelleBarToggleShortcut(captured);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] EditCaiqelleBarShortcut error: {ex.Message}");
             }
         }
 
@@ -452,7 +492,11 @@ namespace Caiqelle
                         e.Handled = true;
                         break;
                     case VirtualKey.R:
-                        ViewModel.NavigateToRewindCommand.Execute(null);
+                        ViewModel.OpenScreenRewindWindowCommand.Execute(null);
+                        e.Handled = true;
+                        break;
+                    case VirtualKey.A:
+                        ViewModel.OpenAudioRewindWindowCommand.Execute(null);
                         e.Handled = true;
                         break;
                     case VirtualKey.S:
@@ -491,6 +535,80 @@ namespace Caiqelle
             {
                 btn.Scale = new Vector3(1.0f, 1.0f, 1.0f);
             }
+        }
+
+        private bool _isHandlingAudioQualityChange = false;
+
+        private async void AudioRewindQualityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isHandlingAudioQualityChange || sender is not ComboBox combo) return;
+            int newIndex = combo.SelectedIndex;
+            int currentIndex = ViewModel.SelectedAudioRewindQualityIndex;
+            if (newIndex < 0 || newIndex == currentIndex) return;
+
+            _isHandlingAudioQualityChange = true;
+            try
+            {
+                var dialog = new ContentDialog
+                {
+                    Title = "記録音質の変更",
+                    Content = "音質を変更すると、録音データがリセットされます。",
+                    PrimaryButtonText = "変更する",
+                    CloseButtonText = "キャンセル",
+                    DefaultButton = ContentDialogButton.Close,
+                    XamlRoot = RootGrid.XamlRoot
+                };
+
+                var result = await dialog.ShowAsync();
+                if (result == ContentDialogResult.Primary)
+                {
+                    ViewModel.ApplyAudioRewindQualityIndex(newIndex);
+                }
+                else
+                {
+                    combo.SelectedIndex = currentIndex;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] AudioRewindQualityCombo error: {ex.Message}");
+                combo.SelectedIndex = currentIndex;
+            }
+            finally
+            {
+                _isHandlingAudioQualityChange = false;
+            }
+        }
+
+        private void RewindSubTabBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+        {
+            if (sender.SelectedItem == RewindSubTabAudio)
+            {
+                ViewModel.SelectedRewindSubTabIndex = 1;
+            }
+            else
+            {
+                ViewModel.SelectedRewindSubTabIndex = 0;
+            }
+        }
+
+        /// <summary>
+        /// クイックアクセスウィンドウのリワインド＞音声リワインド設定タブへ直接遷移する
+        /// </summary>
+        public void NavigateToAudioRewindSettingsTab()
+        {
+            void ApplySelection()
+            {
+                ViewModel.NavigateToRewindCommand.Execute(null);
+                ViewModel.SelectedRewindSubTabIndex = 1;
+                if (RewindSubTabBar != null && RewindSubTabAudio != null)
+                {
+                    RewindSubTabBar.SelectedItem = RewindSubTabAudio;
+                }
+            }
+
+            ApplySelection();
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ApplySelection);
         }
 
         private void RewindCombo_DropDownOpened(object? sender, object e)
@@ -682,6 +800,40 @@ namespace Caiqelle
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[MainWindow] RemoveFolderMapping error: {ex.Message}");
+            }
+        }
+
+        private async void DeleteTranscriptionModelBtn_Click(object sender, RoutedEventArgs e)
+        {
+            bool confirmed = await ShowConfirmDialogAsync(
+                "文字起こしモデルを削除しますか？",
+                "ダウンロード済みの日本語音声認識・話者識別モデル（ReazonSpeech + 3D-Speaker / 約 198 MB）を PC から削除します。次回文字起こし実行時に再度ダウンロードが必要になります。");
+            if (confirmed)
+            {
+                ViewModel.DeleteTranscriptionModel();
+            }
+        }
+
+        private async void BrowseAutoExportTranscriptFolderBtn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FolderPicker
+                {
+                    SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary
+                };
+                picker.FileTypeFilter.Add("*");
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+                var folder = await picker.PickSingleFolderAsync();
+                if (folder != null && !string.IsNullOrWhiteSpace(folder.Path))
+                {
+                    ViewModel.SetAutoExportTranscriptFolder(folder.Path);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] BrowseAutoExportTranscriptFolder error: {ex.Message}");
             }
         }
 
