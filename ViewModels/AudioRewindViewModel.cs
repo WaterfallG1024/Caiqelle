@@ -87,6 +87,7 @@ namespace Caiqelle.ViewModels
         [NotifyPropertyChangedFor(nameof(EditorToggleText))]
         [NotifyPropertyChangedFor(nameof(EditorToggleGlyph))]
         [NotifyPropertyChangedFor(nameof(SaveButtonText))]
+        [NotifyPropertyChangedFor(nameof(IsSaveButtonVisible))]
         public partial bool IsEditorMode { get; set; }
 
         public bool IsPreviewMode => !IsEditorMode;
@@ -143,7 +144,7 @@ namespace Caiqelle.ViewModels
         }
 
         public bool CanSwitchMode => !IsRecorderRecording && !IsLiveTranscriptionRunning;
-        public string LiveToggleButtonText => IsLiveTranscriptionRunning ? "文字起こしを停止" : "文字起こしをON";
+        public string LiveToggleButtonText => IsLiveTranscriptionRunning ? "文字起こし停止" : "文字起こし開始";
         public string LiveToggleButtonGlyph => IsLiveTranscriptionRunning ? "\uE71A" : "\uE8D2";
         public string LiveToggleButtonToolTip => IsLiveTranscriptionRunning
             ? "リアルタイム文字起こしを停止"
@@ -312,7 +313,16 @@ namespace Caiqelle.ViewModels
         /// </summary>
         public string GetCurrentRecorderTimerText()
         {
-            if (!IsRecorderRecording) return RecorderTimerText;
+            if (!IsRecorderRecording)
+            {
+                if (_settingsManager.IsAudioRewindEnabled && _audioRewindService.IsRunning)
+                {
+                    var buffered = _audioRewindService.GetWaveformSnapshot().BufferedDuration;
+                    if (buffered < TimeSpan.Zero) buffered = TimeSpan.Zero;
+                    return $"{(int)buffered.TotalMinutes:00}:{buffered.Seconds:00}";
+                }
+                return RecorderTimerText;
+            }
             var elapsed = IsRecorderPaused
                 ? _recorderAccumulatedElapsed
                 : _recorderAccumulatedElapsed + (DateTimeOffset.UtcNow - _recorderStartedUtc);
@@ -324,6 +334,7 @@ namespace Caiqelle.ViewModels
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsRewindMode))]
+        [NotifyPropertyChangedFor(nameof(IsSaveButtonVisible))]
         [NotifyPropertyChangedFor(nameof(RecorderActionButtonText))]
         [NotifyPropertyChangedFor(nameof(RecorderActionButtonGlyph))]
         [NotifyPropertyChangedFor(nameof(LiveToggleButtonToolTip))]
@@ -341,6 +352,8 @@ namespace Caiqelle.ViewModels
         public partial bool IsRecorderRecording { get; set; }
 
         public bool CanUseAudioRewindOption => _settingsManager.IsAudioRewindEnabled && !IsRecorderRecording;
+        public bool IsSaveButtonVisible => IsRewindMode || IsEditorMode;
+
         public bool IsIdleWithAudioRewindOn => !IsRecorderRecording && _settingsManager.IsAudioRewindEnabled;
         public bool IsIdleWithAudioRewindOff => !IsRecorderRecording && !_settingsManager.IsAudioRewindEnabled;
 
@@ -501,7 +514,14 @@ namespace Caiqelle.ViewModels
                 }
             }
 
-            _audioRewindService.Start(clearBuffer: true);
+            if (IsEditorMode)
+            {
+                IsEditorMode = false;
+            }
+
+            _audioRewindService.Stop();
+            _audioRewindService.Start(clearBuffer: true, forceStart: true);
+            IsRecorderMode = true;
             _recorderAccumulatedElapsed = TimeSpan.Zero;
             _recorderStartedUtc = DateTimeOffset.UtcNow;
             IsRecorderPaused = false;
@@ -1098,11 +1118,26 @@ namespace Caiqelle.ViewModels
                 IsExporting = false;
             }
 
-            if (!string.IsNullOrWhiteSpace(savedAudioPath)
-                && _settingsManager.IsAutoTranscribeAfterSaveEnabled
-                && _modelManager.IsModelDownloaded)
+            if (!string.IsNullOrWhiteSpace(savedAudioPath))
             {
-                _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false, isPostRecordAuto: true);
+                string existingTranscript = GetFormattedTranscriptText();
+                if (!string.IsNullOrWhiteSpace(existingTranscript))
+                {
+                    try
+                    {
+                        string txtPath = Path.ChangeExtension(savedAudioPath, ".txt");
+                        await File.WriteAllTextAsync(txtPath, existingTranscript, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                        _notificationService.ShowNotification($"テキストも保存しました ({Path.GetFileName(txtPath)})", "\uE74E");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Manual paired txt save failed: {ex.Message}");
+                    }
+                }
+                else if (_settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
+                {
+                    _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: true, isPostRecordAuto: true);
+                }
             }
         }
 
@@ -1115,7 +1150,7 @@ namespace Caiqelle.ViewModels
         private async Task WarmupModelWithLoadingAsync(CancellationToken ct = default)
         {
             if (_transcriptionService is not SherpaTranscriptionService sherpa) return;
-            if (IsModelLoading) return;
+            if (sherpa.IsModelLoaded || IsModelLoading) return;
 
             IsModelLoading = true;
             TranscriptStatusText = "AIモデルを読み込み中...";
@@ -1172,7 +1207,7 @@ namespace Caiqelle.ViewModels
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Model download failed: {ex.Message}");
-                _notificationService.ShowNotification($"モデルダウンロードに失敗しました: {ex.Message}", "\uE7BA");
+                _notificationService.ShowNotification("AIモデルのダウンロードに失敗しました。ネットワーク接続を確認して再度お試しください", "\uE7BA");
                 return false;
             }
             finally
@@ -1380,8 +1415,8 @@ namespace Caiqelle.ViewModels
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] File transcription failed: {ex.Message}");
-                TranscriptStatusText = $"エラー: {ex.Message}";
-                _notificationService.ShowNotification($"ファイル文字起こしに失敗しました: {ex.Message}", "\uE7BA");
+                TranscriptStatusText = "ファイル文字起こしに失敗しました";
+                _notificationService.ShowNotification("ファイル文字起こしに失敗しました。対応形式（WAV / M4A / MP3）かご確認ください", "\uE7BA");
             }
             finally
             {
@@ -1477,7 +1512,8 @@ namespace Caiqelle.ViewModels
             }
             catch (Exception ex)
             {
-                _notificationService.ShowNotification($"保存に失敗しました: {ex.Message}", "\uE7BA");
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Save transcript failed: {ex.Message}");
+                _notificationService.ShowNotification("ファイルの保存に失敗しました。保存先の権限や空き容量をご確認ください", "\uE7BA");
             }
         }
 
@@ -1841,7 +1877,7 @@ namespace Caiqelle.ViewModels
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Warmup failed: {ex.Message}");
-                SetTranscriptStatusOnUi($"モデル読み込み失敗: {ex.Message}");
+                SetTranscriptStatusOnUi("AIモデルの読み込みに失敗しました");
                 _dispatcherQueue?.TryEnqueue(() => { IsLiveTranscriptionRunning = false; });
                 return;
             }
@@ -1938,24 +1974,62 @@ namespace Caiqelle.ViewModels
                         }
 
                         long committedEndAbs = lastDraftEndAbs;
+                        bool committedDraft = false;
                         if (!string.IsNullOrWhiteSpace(currentDraft))
                         {
                             var seg = await BuildLiveSegmentAsync(currentDraft, lastDraftMono16k, lastDraftStartAbs, lastDraftEndAbs, currentUtteranceStartUtc, ct).ConfigureAwait(false);
                             UpdateLiveSegmentOnUi(seg, string.Empty);
                             currentDraft = string.Empty;
                             lastDraftMono16k = null;
+                            lastDraftStartAbs = -1;
+                            lastDraftEndAbs = -1;
+                            committedDraft = true;
                         }
                         // 言葉飛び防止: 確定済みテキストの終端（committedEndAbs）を基準に次の開始位置を決定し、未推論の末尾を捨てない
+                        // ただし必ず前進させ、maxWindowBytes 超過による無限ループを防止する
                         long overlapBytes = AlignToFrame((long)(0.25 * spec.BytesPerSecond), spec.BytesPerFrame);
-                        if (committedEndAbs > _liveTranscribedAbsPos && committedEndAbs <= newest)
+                        if (committedDraft && committedEndAbs > _liveTranscribedAbsPos + overlapBytes && committedEndAbs <= newest)
                         {
                             _liveTranscribedAbsPos = Math.Max(oldest, committedEndAbs - overlapBytes);
                             lastEvaluatedNewest = -1;
                         }
                         else
                         {
-                            _liveTranscribedAbsPos = Math.Max(oldest, newest - overlapBytes);
-                            lastEvaluatedNewest = newest;
+                            // ドラフト未確定のまま最大窓を超えた場合は、未処理分を1回だけ高精度確定してから最新位置へ進める
+                            int fallbackLen = (int)AlignToFrame(Math.Min(windowBytes, maxWindowBytes), spec.BytesPerFrame);
+                            if (fallbackLen >= spec.BytesPerFrame)
+                            {
+                                var fbPcm = new byte[fallbackLen];
+                                int fbRead = _audioRewindService.ReadFromAbsolutePosition(_liveTranscribedAbsPos, fbPcm, 0, fallbackLen);
+                                if (fbRead >= spec.BytesPerFrame)
+                                {
+                                    if (fbRead < fbPcm.Length) Array.Resize(ref fbPcm, fbRead);
+                                    var fbClip = new AudioClipSnapshot(fbPcm, spec.SampleRate, spec.Channels, spec.BitsPerSample, DateTimeOffset.UtcNow, _audioRewindService.CurrentSource, spec.Preset);
+                                    float[] fbMono = AudioTranscriptionPreprocessor.PrepareSingleWindowForWhisper(fbClip);
+                                    if (fbMono.Length > 0)
+                                    {
+                                        var seg = await BuildLiveSegmentAsync(string.Empty, fbMono, _liveTranscribedAbsPos, _liveTranscribedAbsPos + fbRead, currentUtteranceStartUtc, ct).ConfigureAwait(false);
+                                        if (!string.IsNullOrWhiteSpace(seg.Text))
+                                        {
+                                            UpdateLiveSegmentOnUi(seg, string.Empty);
+                                        }
+                                    }
+                                    _liveTranscribedAbsPos = Math.Max(oldest, _liveTranscribedAbsPos + fbRead - overlapBytes);
+                                    lastEvaluatedNewest = -1;
+                                }
+                                else
+                                {
+                                    _liveTranscribedAbsPos = Math.Max(oldest, newest - overlapBytes);
+                                    lastEvaluatedNewest = newest;
+                                }
+                            }
+                            else
+                            {
+                                _liveTranscribedAbsPos = Math.Max(oldest, newest - overlapBytes);
+                                lastEvaluatedNewest = newest;
+                            }
+                            lastDraftStartAbs = -1;
+                            lastDraftEndAbs = -1;
                         }
                         currentUtteranceStartUtc = DateTimeOffset.UtcNow;
                         continue;
@@ -2014,14 +2088,6 @@ namespace Caiqelle.ViewModels
                         UpdateLiveSegmentOnUi(seg, string.Empty);
                         currentDraft = string.Empty;
                         lastDraftMono16k = null;
-                        _liveTranscribedAbsPos = windowEndAbsPos;
-                        currentUtteranceStartUtc = DateTimeOffset.UtcNow;
-                        continue;
-                    }
-
-                    // 省 CPU 最適化: 新規追加区間が無音かつドラフトも空なら推論を完全スキップ
-                    if (tailSilent && string.IsNullOrWhiteSpace(currentDraft))
-                    {
                         _liveTranscribedAbsPos = windowEndAbsPos;
                         currentUtteranceStartUtc = DateTimeOffset.UtcNow;
                         continue;
@@ -2257,6 +2323,12 @@ namespace Caiqelle.ViewModels
             {
                 var elapsed = _recorderAccumulatedElapsed + (DateTimeOffset.UtcNow - _recorderStartedUtc);
                 RecorderTimerText = $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
+            }
+            else if (!IsRecorderRecording && _settingsManager.IsAudioRewindEnabled && _audioRewindService.IsRunning)
+            {
+                var buffered = _audioRewindService.GetWaveformSnapshot().BufferedDuration;
+                if (buffered < TimeSpan.Zero) buffered = TimeSpan.Zero;
+                RecorderTimerText = $"{(int)buffered.TotalMinutes:00}:{buffered.Seconds:00}";
             }
 
             if (IsEditorMode && _editorSnapshotClip != null && _editorSnapshotPeaks != null)

@@ -28,18 +28,25 @@ namespace Caiqelle.Services.Audio
         private readonly object _cacheLock = new();
         private readonly SpeakerSessionTracker _liveSpeakerTracker = new();
 
-        private OfflineRecognizer? _draftRecognizer;
-        private OfflineRecognizer? _accurateRecognizer;
-        private SpeakerEmbeddingExtractor? _speakerExtractor;
-        private TranscriptionAccuracyMode _cachedDraftMode = TranscriptionAccuracyMode.Balanced;
-        private TranscriptionAccuracyMode _cachedAccurateMode = TranscriptionAccuracyMode.Balanced;
-        private TranscriptionAccuracyMode _cachedSpeakerMode = TranscriptionAccuracyMode.Balanced;
+        private readonly Dictionary<TranscriptionAccuracyMode, OfflineRecognizer> _draftRecognizers = new();
+        private readonly Dictionary<TranscriptionAccuracyMode, OfflineRecognizer> _accurateRecognizers = new();
+        private readonly Dictionary<TranscriptionAccuracyMode, SpeakerEmbeddingExtractor> _speakerExtractors = new();
         private Timer? _idleTimer;
         private bool _disposed;
 
         public bool IsAvailable => true;
         public string UnavailableReason => string.Empty;
         public string ActiveBackendName => "ReazonSpeech INT8";
+        public bool IsModelLoaded
+        {
+            get
+            {
+                lock (_cacheLock)
+                {
+                    return _draftRecognizers.Count > 0 || _accurateRecognizers.Count > 0;
+                }
+            }
+        }
 
         [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
         public SherpaTranscriptionService(SherpaModelManager modelManager, SettingsManager? settingsManager = null)
@@ -414,8 +421,11 @@ namespace Caiqelle.Services.Audio
         {
             lock (_cacheLock)
             {
-                try { _accurateRecognizer?.Dispose(); } catch { }
-                _accurateRecognizer = null;
+                foreach (var rec in _accurateRecognizers.Values)
+                {
+                    try { rec.Dispose(); } catch { }
+                }
+                _accurateRecognizers.Clear();
             }
         }
 
@@ -475,10 +485,7 @@ namespace Caiqelle.Services.Audio
             lock (_cacheLock)
             {
                 _idleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-                if (_draftRecognizer != null && _cachedDraftMode == mode) return _draftRecognizer;
-
-                try { _draftRecognizer?.Dispose(); } catch { }
-                _draftRecognizer = null;
+                if (_draftRecognizers.TryGetValue(mode, out var cached)) return cached;
 
                 int threads = ResolveRecognizerThreads(mode);
                 // ウルトラパフォーマンス時はドラフトもビームサーチ(幅4)で精度を最大化
@@ -488,9 +495,9 @@ namespace Caiqelle.Services.Audio
                 {
                     config.MaxActivePaths = 4;
                 }
-                _draftRecognizer = new OfflineRecognizer(config);
-                _cachedDraftMode = mode;
-                return _draftRecognizer;
+                var recognizer = new OfflineRecognizer(config);
+                _draftRecognizers[mode] = recognizer;
+                return recognizer;
             }
         }
 
@@ -499,10 +506,7 @@ namespace Caiqelle.Services.Audio
             lock (_cacheLock)
             {
                 _idleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-                if (_accurateRecognizer != null && _cachedAccurateMode == mode) return _accurateRecognizer;
-
-                try { _accurateRecognizer?.Dispose(); } catch { }
-                _accurateRecognizer = null;
+                if (_accurateRecognizers.TryGetValue(mode, out var cached)) return cached;
 
                 int threads = ResolveRecognizerThreads(mode);
                 string hotwordsPath = PrepareHotwordsFile();
@@ -519,19 +523,20 @@ namespace Caiqelle.Services.Audio
                     config.HotwordsScore = mode == TranscriptionAccuracyMode.UltraPerformance ? 2.0f : 1.5f;
                 }
 
+                OfflineRecognizer recognizer;
                 try
                 {
-                    _accurateRecognizer = new OfflineRecognizer(config);
+                    recognizer = new OfflineRecognizer(config);
                 }
                 catch (Exception ex)
                 {
                     System.Diagnostics.Debug.WriteLine($"[SherpaTranscriptionService] Hotwords recognizer init failed, retrying without hotwords: {ex.Message}");
                     config.HotwordsFile = string.Empty;
-                    _accurateRecognizer = new OfflineRecognizer(config);
+                    recognizer = new OfflineRecognizer(config);
                 }
 
-                _cachedAccurateMode = mode;
-                return _accurateRecognizer;
+                _accurateRecognizers[mode] = recognizer;
+                return recognizer;
             }
         }
 
@@ -586,10 +591,7 @@ namespace Caiqelle.Services.Audio
             if (!_modelManager.IsSpeakerModelDownloaded) return null;
             lock (_cacheLock)
             {
-                if (_speakerExtractor != null && _cachedSpeakerMode == mode) return _speakerExtractor;
-
-                try { _speakerExtractor?.Dispose(); } catch { }
-                _speakerExtractor = null;
+                if (_speakerExtractors.TryGetValue(mode, out var cached)) return cached;
 
                 try
                 {
@@ -600,9 +602,9 @@ namespace Caiqelle.Services.Audio
                         Debug = 0,
                         Provider = "cpu"
                     };
-                    _speakerExtractor = new SpeakerEmbeddingExtractor(config);
-                    _cachedSpeakerMode = mode;
-                    return _speakerExtractor;
+                    var extractor = new SpeakerEmbeddingExtractor(config);
+                    _speakerExtractors[mode] = extractor;
+                    return extractor;
                 }
                 catch (Exception ex)
                 {
@@ -616,7 +618,7 @@ namespace Caiqelle.Services.Audio
         {
             lock (_cacheLock)
             {
-                if (_disposed || (_draftRecognizer == null && _accurateRecognizer == null && _speakerExtractor == null)) return;
+                if (_disposed || (_draftRecognizers.Count == 0 && _accurateRecognizers.Count == 0 && _speakerExtractors.Count == 0)) return;
                 _idleTimer ??= new Timer(_ => ReleaseCachedModel(), null, Timeout.Infinite, Timeout.Infinite);
                 _idleTimer.Change(ModelCacheIdleMs, Timeout.Infinite);
             }
@@ -628,13 +630,13 @@ namespace Caiqelle.Services.Audio
             lock (_cacheLock)
             {
                 _idleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-                hadAny = _draftRecognizer != null || _accurateRecognizer != null || _speakerExtractor != null;
-                try { _draftRecognizer?.Dispose(); } catch { }
-                try { _accurateRecognizer?.Dispose(); } catch { }
-                try { _speakerExtractor?.Dispose(); } catch { }
-                _draftRecognizer = null;
-                _accurateRecognizer = null;
-                _speakerExtractor = null;
+                hadAny = _draftRecognizers.Count > 0 || _accurateRecognizers.Count > 0 || _speakerExtractors.Count > 0;
+                foreach (var r in _draftRecognizers.Values) { try { r.Dispose(); } catch { } }
+                foreach (var r in _accurateRecognizers.Values) { try { r.Dispose(); } catch { } }
+                foreach (var e in _speakerExtractors.Values) { try { e.Dispose(); } catch { } }
+                _draftRecognizers.Clear();
+                _accurateRecognizers.Clear();
+                _speakerExtractors.Clear();
             }
 
             if (reclaimMemory && hadAny)

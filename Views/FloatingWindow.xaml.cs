@@ -305,6 +305,10 @@ namespace Caiqelle.Views
                     ViewModel.OpenRewindCommand.Execute(null);
                     e.Handled = true;
                     break;
+                case Windows.System.VirtualKey.A:
+                    ViewModel.OpenAudioRewindCommand.Execute(null);
+                    e.Handled = true;
+                    break;
                 case Windows.System.VirtualKey.S:
                     ViewModel.OpenStickyTextCommand.Execute(null);
                     e.Handled = true;

@@ -248,55 +248,73 @@
 
                                 <StackPanel Grid.Column="0" Spacing="8">
                                     <TextBlock Text="ピン・リワインド" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0"/>
-                                    <Grid ColumnSpacing="8">
+                                    <Grid ColumnSpacing="8" RowSpacing="8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
 
-                                        <Button Grid.Column="0" Height="104" Style="{StaticResource BentoTileButtonStyle}" Padding="10,10"
+                                        <Button Grid.Row="0" Grid.Column="0" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
                                                 Command="{x:Bind ViewModel.CapturePinCommand}"
                                                 PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
                                             <Grid>
-                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE718;" FontSize="17" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                          HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE718;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="ピン留め" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
-                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <TextBlock Text="P" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
-                                                <TextBlock Text="ピン留め" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                           HorizontalAlignment="Left" VerticalAlignment="Bottom" />
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Column="1" Height="104" Style="{StaticResource BentoTileButtonStyle}" Padding="10,10"
+                                        <Button Grid.Row="0" Grid.Column="1" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
                                                 Command="{x:Bind ViewModel.CaptureLivePinCommand}"
                                                 PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
                                             <Grid>
-                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A3;" FontSize="17" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                          HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A3;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="ライブピン" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
-                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <TextBlock Text="L" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
-                                                <TextBlock Text="ライブピン" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                           HorizontalAlignment="Left" VerticalAlignment="Bottom" />
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Column="2" Height="104" Style="{StaticResource BentoTileButtonStyle}" Padding="10,10"
-                                                Command="{x:Bind ViewModel.NavigateToRewindCommand}"
+                                        <Button Grid.Row="1" Grid.Column="0" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
+                                                Command="{x:Bind ViewModel.OpenScreenRewindWindowCommand}"
                                                 PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
                                             <Grid>
-                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE81C;" FontSize="17" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                          HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE81C;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="画面リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
-                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <TextBlock Text="R" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
-                                                <TextBlock Text="リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                           HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+                                            </Grid>
+                                        </Button>
+
+                                        <Button Grid.Row="1" Grid.Column="1" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
+                                                Command="{x:Bind ViewModel.OpenAudioRewindWindowCommand}"
+                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE720;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="音声リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="A" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                </Border>
                                             </Grid>
                                         </Button>
                                     </Grid>
@@ -680,6 +698,9 @@
                                          Title="{x:Bind ViewModel.AudioRewindMemoryInfoTitle, Mode=OneWay}"
                                          Message="{x:Bind ViewModel.AudioRewindMemoryEstimateText, Mode=OneWay}" />
 
+                                <!-- カテゴリ1: 基本・録音設定 -->
+                                <TextBlock Text="基本・録音設定" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,4,0,0"/>
+
                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -688,7 +709,7 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
                                             <TextBlock Text="音声リワインドを有効にする" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
-                                            <TextBlock Text="直近のシステム音声・マイク音声をメモリ上のリングバッファへ常時保持します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                            <TextBlock Text="直近の音声を指定した時間だけバックグラウンドで保持します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
                                         <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
                                     </Grid>
@@ -777,13 +798,15 @@
                                     </Grid>
                                 </Border>
 
+                                <!-- カテゴリ2: 保存・自動書き出し -->
+                                <TextBlock Text="保存・自動書き出し" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,8,0,0"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="既定の保存形式" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="0" Text="保存形式" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" VerticalAlignment="Center"/>
                                         <ComboBox Grid.Column="1" Width="160" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                   SelectedIndex="{x:Bind ViewModel.SelectedAudioRewindExportFormatIndex, Mode=TwoWay}">
                                             <ComboBoxItem Content="M4A (AAC)" />
@@ -801,7 +824,60 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                <TextBlock Text="文字起こしモデル（ReazonSpeech 日本語高精度 + 話者識別）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                                <TextBlock Text="指定フォルダーへ自動保存" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                                <TextBlock Text="録音・文字起こしデータを指定フォルダーへ自動保存します"
+                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoExportTranscriptEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="自動保存するデータ" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <ComboBox Grid.Column="1"
+                                                      Width="170"
+                                                      SelectedIndex="{x:Bind ViewModel.SelectedRecorderAutoExportModeIndex, Mode=TwoWay}"
+                                                      IsEnabled="{x:Bind ViewModel.IsAutoExportTranscriptEnabled, Mode=OneWay}">
+                                                <ComboBoxItem Content="テキストのみ"/>
+                                                <ComboBoxItem Content="音声のみ"/>
+                                                <ComboBoxItem Content="テキストと音声"/>
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{x:Bind ViewModel.AutoExportTranscriptFolderDisplay, Mode=OneWay}"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       FontSize="12"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <Button Grid.Column="1"
+                                                    Content="フォルダーを選択"
+                                                    Style="{StaticResource FluentPillTonalButtonStyle}"
+                                                    Click="BrowseAutoExportTranscriptFolderBtn_Click"
+                                                    Padding="12,5"
+                                                    CornerRadius="6"
+                                                    FontSize="12"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- カテゴリ3: 文字起こし・AIモデル -->
+                                <TextBlock Text="文字起こし・AIモデル" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,8,0,0"/>
+                                <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="日本語文字起こしモデル(ReazonSpeech)" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
                                                 <TextBlock Text="{x:Bind ViewModel.TranscriptionModelStatusText, Mode=OneWay}"
                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                            FontSize="12"
@@ -851,63 +927,12 @@
                                              <ColumnDefinition Width="Auto"/>
                                          </Grid.ColumnDefinitions>
                                          <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                             <TextBlock Text="バックグラウンドで文字起こしをON（通常レコーダー専用）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                             <TextBlock Text="通常レコーダーで文字起こし稼働中、プレビュー画面や文字起こし画面を閉じた後もバックグラウンドで継続します"
+                                             <TextBlock Text="録音保存後に自動で文字起こしを実行" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                             <TextBlock Text="音声を保存した直後に、一括文字起こしを自動実行します"
                                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                          </StackPanel>
-                                         <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsBackgroundTranscriptionEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                         <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoTranscribeAfterSaveEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                      </Grid>
-                                 </Border>
-
-                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
-                                     <StackPanel Spacing="10">
-                                         <Grid ColumnSpacing="12">
-                                             <Grid.ColumnDefinitions>
-                                                 <ColumnDefinition Width="*"/>
-                                                 <ColumnDefinition Width="Auto"/>
-                                             </Grid.ColumnDefinitions>
-                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                 <TextBlock Text="指定フォルダーへ自動保存（通常レコーダー専用）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                                 <TextBlock Text="通常レコーダーの録音・文字起こしデータを指定フォルダーへ自動保存します"
-                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                             </StackPanel>
-                                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoExportTranscriptEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                         </Grid>
-                                         <Grid ColumnSpacing="12">
-                                             <Grid.ColumnDefinitions>
-                                                 <ColumnDefinition Width="*"/>
-                                                 <ColumnDefinition Width="Auto"/>
-                                             </Grid.ColumnDefinitions>
-                                             <TextBlock Grid.Column="0" Text="自動保存するデータ" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
-                                             <ComboBox Grid.Column="1"
-                                                       Width="170"
-                                                       SelectedIndex="{x:Bind ViewModel.SelectedRecorderAutoExportModeIndex, Mode=TwoWay}"
-                                                       IsEnabled="{x:Bind ViewModel.IsAutoExportTranscriptEnabled, Mode=OneWay}">
-                                                 <ComboBoxItem Content="テキストのみ"/>
-                                                 <ComboBoxItem Content="音声のみ"/>
-                                                 <ComboBoxItem Content="テキストと音声"/>
-                                             </ComboBox>
-                                         </Grid>
-                                         <Grid ColumnSpacing="8">
-                                             <Grid.ColumnDefinitions>
-                                                 <ColumnDefinition Width="*"/>
-                                                 <ColumnDefinition Width="Auto"/>
-                                             </Grid.ColumnDefinitions>
-                                             <TextBlock Grid.Column="0"
-                                                        Text="{x:Bind ViewModel.AutoExportTranscriptFolderDisplay, Mode=OneWay}"
-                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                        FontSize="12"
-                                                        VerticalAlignment="Center"
-                                                        TextTrimming="CharacterEllipsis"/>
-                                             <Button Grid.Column="1"
-                                                     Content="フォルダーを選択"
-                                                     Style="{StaticResource FluentPillTonalButtonStyle}"
-                                                     Click="BrowseAutoExportTranscriptFolderBtn_Click"
-                                                     Padding="12,5"
-                                                     CornerRadius="6"
-                                                     FontSize="12"/>
-                                         </Grid>
-                                     </StackPanel>
                                  </Border>
 
                                  <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
@@ -917,45 +942,12 @@
                                              <ColumnDefinition Width="Auto"/>
                                          </Grid.ColumnDefinitions>
                                          <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                             <TextBlock Text="録音保存後に自動で高精度文字起こしを実行" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                             <TextBlock Text="音声リワインドや通常レコーダーで音声を保存した直後に、高精度モデルで一括文字起こしを自動実行します"
+                                             <TextBlock Text="バックグラウンドで文字起こしを有効にする" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                             <TextBlock Text="文字起こし稼働中、プレビュー画面やCaiqelleBarを閉じた後もバックグラウンドで継続します"
                                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                          </StackPanel>
-                                         <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoTranscribeAfterSaveEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                         <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsBackgroundTranscriptionEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                      </Grid>
-                                 </Border>
-
-                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
-                                     <StackPanel Spacing="10">
-                                         <Grid ColumnSpacing="12">
-                                             <Grid.ColumnDefinitions>
-                                                 <ColumnDefinition Width="*"/>
-                                                 <ColumnDefinition Width="Auto"/>
-                                             </Grid.ColumnDefinitions>
-                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                 <TextBlock Text="CaiqelleBar（通常レコーダー専用）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                                 <TextBlock Text="通常レコーダーの録音中のみ、リアルタイム波形と停止ボタンを備えたカプセル型ステータスUIを表示します"
-                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                             </StackPanel>
-                                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsRecorderCaiqelleBarEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                         </Grid>
-                                         <Grid ColumnSpacing="12">
-                                             <Grid.ColumnDefinitions>
-                                                 <ColumnDefinition Width="*"/>
-                                                 <ColumnDefinition Width="Auto"/>
-                                             </Grid.ColumnDefinitions>
-                                             <TextBlock Grid.Column="0" Text="CaiqelleBar の表示位置" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
-                                             <ComboBox Grid.Column="1"
-                                                       Width="170"
-                                                       SelectedIndex="{x:Bind ViewModel.SelectedCaiqelleBarPositionIndex, Mode=TwoWay}"
-                                                       IsEnabled="{x:Bind ViewModel.IsRecorderCaiqelleBarEnabled, Mode=OneWay}">
-                                                 <ComboBoxItem Content="上部中央"/>
-                                                 <ComboBoxItem Content="下部中央"/>
-                                                 <ComboBoxItem Content="左中央"/>
-                                                 <ComboBoxItem Content="右中央"/>
-                                             </ComboBox>
-                                         </Grid>
-                                     </StackPanel>
                                  </Border>
 
                                  <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
@@ -1027,6 +1019,40 @@
                                                   MaxHeight="160"
                                                   ScrollViewer.VerticalScrollBarVisibility="Auto"
                                                   PlaceholderText="例:&#x0a;Caiqelle&#x0a;カイケル=>Caiqelle"/>
+                                     </StackPanel>
+                                 </Border>
+
+                                 <!-- カテゴリ4: CaiqelleBar -->
+                                 <TextBlock Text="CaiqelleBar" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,8,0,0"/>
+                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                     <StackPanel Spacing="10">
+                                         <Grid ColumnSpacing="12">
+                                             <Grid.ColumnDefinitions>
+                                                 <ColumnDefinition Width="*"/>
+                                                 <ColumnDefinition Width="Auto"/>
+                                             </Grid.ColumnDefinitions>
+                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                 <TextBlock Text="CaiqelleBar を常に表示" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                                 <TextBlock Text="ONで常に表示、OFFの場合は録音中のみ表示します（ショートカットキーからも開閉できます）"
+                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                             </StackPanel>
+                                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsCaiqelleBarAlwaysVisible, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                         </Grid>
+                                         <Grid ColumnSpacing="12">
+                                             <Grid.ColumnDefinitions>
+                                                 <ColumnDefinition Width="*"/>
+                                                 <ColumnDefinition Width="Auto"/>
+                                             </Grid.ColumnDefinitions>
+                                             <TextBlock Grid.Column="0" Text="CaiqelleBar の表示位置" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                             <ComboBox Grid.Column="1"
+                                                       Width="170"
+                                                       SelectedIndex="{x:Bind ViewModel.SelectedCaiqelleBarPositionIndex, Mode=TwoWay}">
+                                                 <ComboBoxItem Content="上部中央"/>
+                                                 <ComboBoxItem Content="下部中央"/>
+                                                 <ComboBoxItem Content="左中央"/>
+                                                 <ComboBoxItem Content="右中央"/>
+                                             </ComboBox>
+                                         </Grid>
                                      </StackPanel>
                                  </Border>
                              </StackPanel>
@@ -1560,6 +1586,24 @@
                                             </Border>
                                             <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAudioRewindShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
                                             <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetAudioRewindToggleShortcutCommand}" IsEnabled="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
+                                        <Grid Padding="16,12" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="CaiqelleBar を開く / 閉じる" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                <TextBlock Text="1〜3キーで CaiqelleBar の表示と非表示を切替できます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind ViewModel.CaiqelleBarToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            </Border>
+                                            <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditCaiqelleBarShortcutBtn_Click" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetCaiqelleBarToggleShortcutCommand}" VerticalAlignment="Center"/>
                                         </Grid>
                                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
                                         <Grid Padding="16,12" ColumnSpacing="8">

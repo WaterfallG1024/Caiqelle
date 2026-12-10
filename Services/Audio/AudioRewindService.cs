@@ -64,13 +64,13 @@ namespace Caiqelle.Services.Audio
             AllocateMixBuffersUnsafe(_currentSpec);
         }
 
-        public void Start(bool clearBuffer = false)
+        public void Start(bool clearBuffer = false, bool forceStart = false)
         {
             CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
                 if (_disposed || _isRunning) return;
-                if (!_settingsManager.IsAudioRewindEnabled) return;
+                if (!forceStart && !_settingsManager.IsAudioRewindEnabled) return;
 
                 _currentSource = _settingsManager.AudioRewindSource;
                 _currentSpec = AudioQualitySpec.FromPreset(_settingsManager.AudioRewindQuality);

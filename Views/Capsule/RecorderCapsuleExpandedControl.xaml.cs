@@ -18,6 +18,7 @@ namespace Caiqelle.Views.Capsule
         private readonly Action _openPreviewAction;
         private readonly Action _openDetailedSettingsAction;
         private readonly Action _saveTranscriptAction;
+        private readonly Action? _closePanelAction;
         private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _timerRefreshTimer;
         private bool _isSyncingUi;
 
@@ -26,17 +27,19 @@ namespace Caiqelle.Views.Capsule
             SettingsManager settings,
             Action openPreviewAction,
             Action openDetailedSettingsAction,
-            Action saveTranscriptAction)
+            Action saveTranscriptAction,
+            Action? closePanelAction = null)
         {
             _viewModel = viewModel;
             _settings = settings;
             _openPreviewAction = openPreviewAction;
             _openDetailedSettingsAction = openDetailedSettingsAction;
             _saveTranscriptAction = saveTranscriptAction;
+            _closePanelAction = closePanelAction;
 
             this.InitializeComponent();
 
-            TranscriptItemsControl.ItemsSource = _viewModel.TranscriptSegments;
+            TranscriptItemsControl.ItemsSource = _viewModel.FilteredTranscriptSegments;
 
             _timerRefreshTimer = DispatcherQueue.CreateTimer();
             _timerRefreshTimer.Interval = TimeSpan.FromMilliseconds(500);
@@ -103,16 +106,26 @@ namespace Caiqelle.Views.Capsule
             _isSyncingUi = true;
             try
             {
+                bool isRecording = _viewModel.IsRecorderRecording;
                 TimerTextBlock.Text = _viewModel.GetCurrentRecorderTimerText();
-                StatusSubTextBlock.Text = _viewModel.IsRecorderPaused
-                    ? "一時停止中"
-                    : "レコーダー録音中";
+                StatusSubTextBlock.Text = !isRecording
+                    ? (_settings.IsAudioRewindEnabled ? "音声リワインド待機中" : "録音待機中")
+                    : (_viewModel.IsRecorderPaused ? "一時停止中" : "レコーダー録音中");
+
+                IdleStartPanel.Visibility = isRecording ? Visibility.Collapsed : Visibility.Visible;
+                RecordingActionGrid.Visibility = isRecording ? Visibility.Visible : Visibility.Collapsed;
+                if (!isRecording)
+                {
+                    bool rewindOn = _settings.IsAudioRewindEnabled;
+                    IdleRewindModesGrid.Visibility = rewindOn ? Visibility.Visible : Visibility.Collapsed;
+                    IdleSimpleStartButton.Visibility = rewindOn ? Visibility.Collapsed : Visibility.Visible;
+                }
 
                 PauseResumeLabel.Text = _viewModel.RecorderPauseButtonText;
                 PauseResumeIcon.Glyph = _viewModel.RecorderPauseButtonGlyph;
 
                 bool isLive = _viewModel.IsLiveTranscriptionRunning;
-                LiveTranscriptLabel.Text = isLive ? "文字起こし停止" : "文字起こしON";
+                LiveTranscriptLabel.Text = isLive ? "文字起こし停止" : "文字起こし開始";
                 LiveTranscriptIcon.Glyph = isLive ? "\uE71A" : "\uE8D2";
 
                 // ライブ文字起こしON、またはファイル文字起こし実行中・結果ありのときに「文字起こし」タブを表示
@@ -274,6 +287,57 @@ namespace Caiqelle.Views.Capsule
         private void OpenDetailedSettingsButton_Click(object sender, RoutedEventArgs e)
         {
             _openDetailedSettingsAction();
+        }
+
+        private void ClosePanelButton_Click(object sender, RoutedEventArgs e)
+        {
+            _closePanelAction?.Invoke();
+        }
+
+        private async void StartKeepRewindButton_Click(object sender, RoutedEventArgs e)
+        {
+            await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.KeepRewindAndMerge, IntPtr.Zero);
+            SyncFromViewModel();
+        }
+
+        private async void StartResetRewindButton_Click(object sender, RoutedEventArgs e)
+        {
+            await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.ResetRewind, IntPtr.Zero);
+            SyncFromViewModel();
+        }
+
+        private async void StartSplitRewindButton_Click(object sender, RoutedEventArgs e)
+        {
+            await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.SplitAndSaveRewind, IntPtr.Zero);
+            SyncFromViewModel();
+        }
+
+        private void SearchToggleButton_Click(object sender, RoutedEventArgs e)
+        {
+            bool show = CapsuleSearchBar.Visibility != Visibility.Visible;
+            CapsuleSearchBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show)
+            {
+                CapsuleSearchBox.Text = _viewModel.TranscriptSearchQuery;
+                CapsuleSearchBox.Focus(FocusState.Programmatic);
+            }
+            else
+            {
+                CapsuleSearchBox.Text = string.Empty;
+                _viewModel.TranscriptSearchQuery = string.Empty;
+            }
+        }
+
+        private void CloseSearchButton_Click(object sender, RoutedEventArgs e)
+        {
+            CapsuleSearchBar.Visibility = Visibility.Collapsed;
+            CapsuleSearchBox.Text = string.Empty;
+            _viewModel.TranscriptSearchQuery = string.Empty;
+        }
+
+        private void CapsuleSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            _viewModel.TranscriptSearchQuery = CapsuleSearchBox.Text ?? string.Empty;
         }
 
         private void CopyTranscriptButton_Click(object sender, RoutedEventArgs e)

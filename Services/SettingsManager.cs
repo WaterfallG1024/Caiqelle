@@ -147,6 +147,7 @@ namespace Caiqelle.Services
         public List<ActionFieldMapping> ActionMappings { get; set; } = new();
         public ShortcutBinding RewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultRewindToggle();
         public ShortcutBinding AudioRewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAudioRewindToggle();
+        public ShortcutBinding CaiqelleBarToggleShortcut { get; set; } = new ShortcutBinding();
         public ShortcutBinding AutoCopyToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAutoCopyToggle();
         public bool IsAudioRewindEnabled { get; set; } = false;
         public int AudioRewindDurationSeconds { get; set; } = 300; // 既定 5分
@@ -162,6 +163,7 @@ namespace Caiqelle.Services
         public bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
         public RecorderAutoExportMode RecorderAutoExportMode { get; set; } = RecorderAutoExportMode.TextAndAudio;
         public bool IsRecorderCaiqelleBarEnabled { get; set; } = true;
+        public bool IsCaiqelleBarAlwaysVisible { get; set; } = false;
         public CaiqelleBarPosition CaiqelleBarPosition { get; set; } = CaiqelleBarPosition.Top;
         public TranscriptionAccuracyMode LiveTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
         public TranscriptionAccuracyMode PostRecordTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
@@ -591,6 +593,18 @@ namespace Caiqelle.Services
             set => _data.IsRecorderCaiqelleBarEnabled = value;
         }
 
+        public bool IsCaiqelleBarAlwaysVisible
+        {
+            get => _data.IsCaiqelleBarAlwaysVisible;
+            set => _data.IsCaiqelleBarAlwaysVisible = value;
+        }
+
+        public ShortcutBinding CaiqelleBarToggleShortcut
+        {
+            get => _data.CaiqelleBarToggleShortcut ??= new ShortcutBinding();
+            set => _data.CaiqelleBarToggleShortcut = value ?? new ShortcutBinding();
+        }
+
         public CaiqelleBarPosition CaiqelleBarPosition
         {
             get => _data.CaiqelleBarPosition;
@@ -978,7 +992,8 @@ namespace Caiqelle.Services
                 }
                 catch (Exception ex)
                 {
-                    errorMessage = $"フォルダの作成に失敗しました: {ex.Message}";
+                    System.Diagnostics.Debug.WriteLine($"[SettingsManager] Failed to create folder: {ex.Message}");
+                    errorMessage = "フォルダの作成に失敗しました。フォルダ名やアクセス権限をご確認ください。";
                     return false;
                 }
             }
@@ -1021,7 +1036,8 @@ namespace Caiqelle.Services
                 }
                 catch (Exception ex)
                 {
-                    errorMessage = $"フォルダ名の変更に失敗しました: {ex.Message}";
+                    System.Diagnostics.Debug.WriteLine($"[SettingsManager] Failed to rename folder: {ex.Message}");
+                    errorMessage = "フォルダ名の変更に失敗しました。別のアプリで使用中でないかご確認ください。";
                     return false;
                 }
             }

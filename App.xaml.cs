@@ -136,6 +136,7 @@ namespace Caiqelle
             hookService.IsAudioRewindEnabled = settings.IsAudioRewindEnabled;
             hookService.RewindToggleShortcut = settings.RewindToggleShortcut;
             hookService.AudioRewindToggleShortcut = settings.AudioRewindToggleShortcut;
+            hookService.CaiqelleBarToggleShortcut = settings.CaiqelleBarToggleShortcut;
             hookService.AutoCopyToggleShortcut = settings.AutoCopyToggleShortcut;
             hookService.OnKeyPressed += HookService_OnKeyPressed;
             hookService.Start();
@@ -197,6 +198,12 @@ namespace Caiqelle
                             notificationService.ShowNotification("リワインドを再開しました", "\uE7C8");
                         }
                     }
+                    return;
+                }
+
+                if (key == CapturedKey.ToggleCaiqelleBar)
+                {
+                    ToggleCaiqelleBarFromShortcut();
                     return;
                 }
 
@@ -314,7 +321,13 @@ namespace Caiqelle
                 {
                     CaptureManager?.ClearPrefrozenSnapshot();
                     _floatingWindow?.HideInstantlyAndClose();
-                    ShowMainWindowAtTab(ViewModels.MainTab.Rewind);
+                    OpenScreenRewindWindow();
+                }
+                else if (key == CapturedKey.A)
+                {
+                    CaptureManager?.ClearPrefrozenSnapshot();
+                    _floatingWindow?.HideInstantlyAndClose();
+                    OpenAudioRewindWindow();
                 }
                 else if (key == CapturedKey.S)
                 {
@@ -872,9 +885,29 @@ namespace Caiqelle
 
         private Views.Capsule.RecorderCapsuleBarControl? _recorderCapsuleBarControl;
         private Views.Capsule.RecorderCapsuleExpandedControl? _recorderCapsuleExpandedControl;
+        private bool _isCaiqelleBarManuallyShown;
+        private Action? _syncCaiqelleBarVisibilityAction;
+
+        private void ToggleCaiqelleBarFromShortcut()
+        {
+            var barManager = Services.GetRequiredService<CaiqelleBarManager>();
+            if (barManager.IsVisible)
+            {
+                _isCaiqelleBarManuallyShown = false;
+                _recorderCapsuleBarControl?.StopAnimation();
+                barManager.Hide("recorder");
+            }
+            else
+            {
+                _isCaiqelleBarManuallyShown = true;
+                _syncCaiqelleBarVisibilityAction?.Invoke();
+                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+                dispatcher?.TryEnqueue(() => barManager.SetExpanded(true));
+            }
+        }
 
         /// <summary>
-        /// 通常レコーダーの録音状態と CaiqelleBar の表示／非表示を連動させる
+        /// レコーダーの録音状態および常時表示設定と CaiqelleBar の表示／非表示を連動させる
         /// </summary>
         private void InitializeRecorderCaiqelleBarBridge()
         {
@@ -887,7 +920,10 @@ namespace Caiqelle
                 var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
                 dispatcher?.TryEnqueue(() =>
                 {
-                    if (audioVm.IsRecorderRecording && settings.IsRecorderCaiqelleBarEnabled)
+                    bool shouldShow = audioVm.IsRecorderRecording
+                        || settings.IsCaiqelleBarAlwaysVisible
+                        || _isCaiqelleBarManuallyShown;
+                    if (shouldShow)
                     {
                         if (_recorderCapsuleBarControl == null)
                         {
@@ -895,6 +931,7 @@ namespace Caiqelle
                             _recorderCapsuleBarControl.WaveAreaClicked += () => barManager.ToggleExpand();
                             _recorderCapsuleBarControl.StopClicked += () =>
                             {
+                                if (!audioVm.IsRecorderRecording) return;
                                 IntPtr ownerHwnd = _audioRewindWindow != null
                                     ? WinRT.Interop.WindowNative.GetWindowHandle(_audioRewindWindow)
                                     : (_hiddenTrayWindow != null
@@ -919,6 +956,16 @@ namespace Caiqelle
                                             ? WinRT.Interop.WindowNative.GetWindowHandle(_hiddenTrayWindow)
                                             : IntPtr.Zero);
                                     _ = audioVm.SaveTranscriptAsync(ownerHwnd);
+                                },
+                                () =>
+                                {
+                                    barManager.SetExpanded(false);
+                                    if (!audioVm.IsRecorderRecording && !settings.IsCaiqelleBarAlwaysVisible)
+                                    {
+                                        _isCaiqelleBarManuallyShown = false;
+                                        _recorderCapsuleBarControl?.StopAnimation();
+                                        barManager.Hide("recorder");
+                                    }
                                 });
                         }
 
@@ -950,6 +997,9 @@ namespace Caiqelle
                     }
                 });
             }
+
+            _syncCaiqelleBarVisibilityAction = SyncBarVisibility;
+            SyncBarVisibility();
 
             audioVm.PropertyChanged += (_, e) =>
             {

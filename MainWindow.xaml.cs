@@ -279,6 +279,24 @@ namespace Caiqelle
             }
         }
 
+        private async void EditCaiqelleBarShortcutBtn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var captured = await ShowShortcutCaptureDialogAsync(
+                    "CaiqelleBar を開く / 閉じるのショートカット変更",
+                    ViewModel.GetCaiqelleBarToggleShortcut());
+                if (captured != null)
+                {
+                    ViewModel.SetCaiqelleBarToggleShortcut(captured);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] EditCaiqelleBarShortcut error: {ex.Message}");
+            }
+        }
+
         private async void EditAutoCopyShortcutBtn_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -474,7 +492,11 @@ namespace Caiqelle
                         e.Handled = true;
                         break;
                     case VirtualKey.R:
-                        ViewModel.NavigateToRewindCommand.Execute(null);
+                        ViewModel.OpenScreenRewindWindowCommand.Execute(null);
+                        e.Handled = true;
+                        break;
+                    case VirtualKey.A:
+                        ViewModel.OpenAudioRewindWindowCommand.Execute(null);
                         e.Handled = true;
                         break;
                     case VirtualKey.S:

@@ -18,7 +18,7 @@ namespace Caiqelle.Services.Audio
 
         // 変換を許可する直後の助数詞・単位（単独 1 文字漢数字や「十」「百」の直後チェック用）
         private static readonly Regex CounterSuffixRegex = new(
-            @"^(?:年間|年|ヶ月|か月|カ月|箇月|月|日間|日|時間|時|分間|分前|分後|分|秒間|秒|円|ドル|ユーロ|個|回|件|名|歳|才|階|号|ページ|頁|割|％|%|パーセント|倍|社|点|枚|本|台|冊|軒|箇所|か所|週間|週|メートル|キロメートル|キログラム|キロ|センチ|ミリ|グラム|リットル|バイト|ギガ|メガ|ヘルツ|万|億|つ)",
+            @"^(?:年間|年|ヶ月|か月|カ月|箇月|月|日間|日|時間|時|分間|分前|分後|分|秒間|秒|円|ドル|ユーロ|個|回|件|名|人|歳|才|階|号|番|度|位|等|勝|敗|歩|曲|話|章|節|行|列|文字|畳|坪|杯|匹|頭|羽|組|棟|足|着|袋|箱|缶|瓶|粒|滴|通|ページ|頁|割|％|%|パーセント|倍|社|点|枚|本|台|冊|軒|箇所|か所|週間|週|メートル|キロメートル|キログラム|キロ|センチ|ミリ|グラム|リットル|バイト|ギガ|メガ|ヘルツ|万|億|つ)",
             RegexOptions.Compiled);
 
         // 単独「十分」が時間（10分）として使われている場合の直後語
@@ -129,13 +129,14 @@ namespace Caiqelle.Services.Audio
         {
             if (string.IsNullOrWhiteSpace(text)) return text;
 
-            string normalized = KanjiNumberRegex.Replace(text.Trim(), match =>
+            string trimmed = text.Trim();
+            string normalized = KanjiNumberRegex.Replace(trimmed, match =>
             {
                 string token = match.Value;
                 int start = match.Index;
                 int end = start + match.Length;
-                char prevChar = start > 0 ? text[start - 1] : '\0';
-                string after = end < text.Length ? text.Substring(end) : string.Empty;
+                char prevChar = start > 0 ? trimmed[start - 1] : '\0';
+                string after = end < trimmed.Length ? trimmed.Substring(end) : string.Empty;
 
                 if (ShouldPreserveAsIdiom(token, prevChar, after))
                 {

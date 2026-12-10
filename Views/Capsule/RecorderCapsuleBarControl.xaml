@@ -37,7 +37,8 @@
                             HorizontalAlignment="Center"/>
             </Grid>
 
-            <Button Grid.Column="1"
+            <Button x:Name="StopButtonH"
+                    Grid.Column="1"
                     Width="34"
                     Height="34"
                     CornerRadius="17"
@@ -84,7 +85,8 @@
                             VerticalAlignment="Center"/>
             </Grid>
 
-            <Button Grid.Row="1"
+            <Button x:Name="StopButtonV"
+                    Grid.Row="1"
                     Width="34"
                     Height="34"
                     CornerRadius="17"

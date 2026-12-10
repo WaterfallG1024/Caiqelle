@@ -23,6 +23,8 @@ namespace Caiqelle.Services
             _settings.CaiqelleBarSettingsChanged += OnSettingsChanged;
         }
 
+        public bool IsVisible => !_disposed && _window != null && _window.IsBarVisible;
+
         public bool IsShowing(string ownerKey) =>
             !_disposed && _window != null && _window.IsBarVisible && string.Equals(_activeOwnerKey, ownerKey, StringComparison.Ordinal);
 

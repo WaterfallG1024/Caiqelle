@@ -82,7 +82,15 @@ namespace Caiqelle.ViewModels
         {
             GetCaptureManager?.Invoke()?.ClearPrefrozenSnapshot();
             RequestHideWindow?.Invoke();
-            ((App)Microsoft.UI.Xaml.Application.Current).ShowMainWindowAtTab(MainTab.Rewind);
+            ((App)Microsoft.UI.Xaml.Application.Current).OpenScreenRewindWindow();
+        }
+
+        [RelayCommand]
+        private void OpenAudioRewind()
+        {
+            GetCaptureManager?.Invoke()?.ClearPrefrozenSnapshot();
+            RequestHideWindow?.Invoke();
+            ((App)Microsoft.UI.Xaml.Application.Current).OpenAudioRewindWindow();
         }
 
         [RelayCommand]

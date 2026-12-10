@@ -111,6 +111,11 @@ namespace Caiqelle.Views.Capsule
 
         private void OnWaveTimerTick(DispatcherQueueTimer sender, object args)
         {
+            bool isRecording = _viewModel.IsRecorderRecording;
+            Visibility stopVis = isRecording ? Visibility.Visible : Visibility.Collapsed;
+            if (StopButtonH.Visibility != stopVis) StopButtonH.Visibility = stopVis;
+            if (StopButtonV.Visibility != stopVis) StopButtonV.Visibility = stopVis;
+
             bool isPaused = _viewModel.IsRecorderPaused;
             var dotBrush = isPaused ? PausedDotBrush : RecordingDotBrush;
             var barBrush = isPaused ? PausedBarBrush : ActiveBarBrush;

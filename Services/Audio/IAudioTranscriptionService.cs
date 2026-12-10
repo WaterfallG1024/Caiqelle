@@ -141,6 +141,9 @@ namespace Caiqelle.Services.Audio
         /// <summary>現在稼働中の推論バックエンド名</summary>
         string ActiveBackendName { get; }
 
+        /// <summary>AIモデルがすでにメモリにロード済みかどうか</summary>
+        bool IsModelLoaded { get; }
+
         /// <summary>モデルをバックグラウンドで事前ロードし、初回推論の待機をなくす</summary>
         Task WarmupAsync(CancellationToken cancellationToken = default);
 
@@ -195,6 +198,7 @@ namespace Caiqelle.Services.Audio
         public bool IsAvailable => false;
         public string UnavailableReason => "文字起こし機能は現在利用できません。";
         public string ActiveBackendName => "未稼働";
+        public bool IsModelLoaded => false;
 
         public Task WarmupAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 

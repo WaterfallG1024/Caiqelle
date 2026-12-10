@@ -212,6 +212,9 @@ namespace Caiqelle.ViewModels
         public partial bool IsRecorderCaiqelleBarEnabled { get; set; } = true;
 
         [ObservableProperty]
+        public partial bool IsCaiqelleBarAlwaysVisible { get; set; } = false;
+
+        [ObservableProperty]
         public partial int SelectedCaiqelleBarPositionIndex { get; set; } = 0; // 既定 上部中央
 
         [ObservableProperty]
@@ -739,10 +742,12 @@ namespace Caiqelle.ViewModels
                 _hookService.IsAudioRewindEnabled = _settings.IsAudioRewindEnabled;
                 _hookService.RewindToggleShortcut = _settings.RewindToggleShortcut;
                 _hookService.AudioRewindToggleShortcut = _settings.AudioRewindToggleShortcut;
+                _hookService.CaiqelleBarToggleShortcut = _settings.CaiqelleBarToggleShortcut;
                 _hookService.AutoCopyToggleShortcut = _settings.AutoCopyToggleShortcut;
 
                 OnPropertyChanged(nameof(RewindToggleShortcutText));
                 OnPropertyChanged(nameof(AudioRewindToggleShortcutText));
+                OnPropertyChanged(nameof(CaiqelleBarToggleShortcutText));
                 OnPropertyChanged(nameof(AutoCopyToggleShortcutText));
 
                 UpdateRewindStatusCard();
@@ -823,12 +828,13 @@ namespace Caiqelle.ViewModels
             IsBackgroundTranscriptionEnabled = _settings.IsBackgroundTranscriptionEnabled;
             IsAutoExportTranscriptEnabled = _settings.IsAutoExportTranscriptEnabled;
             AutoExportTranscriptFolderDisplay = string.IsNullOrWhiteSpace(_settings.AutoExportTranscriptFolderPath)
-                ? "未指定（ドキュメント\\Caiqelle\\Transcripts）"
+                ? "デフォルト(ドキュメント\\Caiqelle\\Transcripts)"
                 : _settings.AutoExportTranscriptFolderPath;
             CustomTranscriptionDictionary = _settings.CustomTranscriptionDictionary;
             IsAutoTranscribeAfterSaveEnabled = _settings.IsAutoTranscribeAfterSaveEnabled;
             SelectedRecorderAutoExportModeIndex = (int)_settings.RecorderAutoExportMode;
             IsRecorderCaiqelleBarEnabled = _settings.IsRecorderCaiqelleBarEnabled;
+            IsCaiqelleBarAlwaysVisible = _settings.IsCaiqelleBarAlwaysVisible;
             SelectedCaiqelleBarPositionIndex = (int)_settings.CaiqelleBarPosition;
             SelectedLiveAccuracyIndex = (int)_settings.LiveTranscriptionAccuracyMode;
             SelectedPostRecordAccuracyIndex = (int)_settings.PostRecordTranscriptionAccuracyMode;
@@ -886,6 +892,14 @@ namespace Caiqelle.ViewModels
         {
             if (_isInitializing) return;
             _settings.IsRecorderCaiqelleBarEnabled = value;
+            _settings.SaveSettings();
+            _settings.NotifyCaiqelleBarSettingsChanged();
+        }
+
+        partial void OnIsCaiqelleBarAlwaysVisibleChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsCaiqelleBarAlwaysVisible = value;
             _settings.SaveSettings();
             _settings.NotifyCaiqelleBarSettingsChanged();
         }
@@ -954,7 +968,7 @@ namespace Caiqelle.ViewModels
             _settings.AutoExportTranscriptFolderPath = folderPath ?? string.Empty;
             _settings.SaveSettings();
             AutoExportTranscriptFolderDisplay = string.IsNullOrWhiteSpace(_settings.AutoExportTranscriptFolderPath)
-                ? "未指定（ドキュメント\\Caiqelle\\Transcripts）"
+                ? "デフォルト(ドキュメント\\Caiqelle\\Transcripts)"
                 : _settings.AutoExportTranscriptFolderPath;
         }
 
@@ -1158,7 +1172,7 @@ namespace Caiqelle.ViewModels
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[MainViewModel] Model download failed: {ex.Message}");
-                _notificationService.ShowNotification($"モデルダウンロードに失敗しました: {ex.Message}", "\uE7BA");
+                _notificationService.ShowNotification("AIモデルのダウンロードに失敗しました。ネットワーク接続を確認して再度お試しください", "\uE7BA");
             }
             finally
             {
@@ -1301,6 +1315,7 @@ namespace Caiqelle.ViewModels
 
         public string RewindToggleShortcutText => _settings.RewindToggleShortcut.DisplayText;
         public string AudioRewindToggleShortcutText => _settings.AudioRewindToggleShortcut.DisplayText;
+        public string CaiqelleBarToggleShortcutText => _settings.CaiqelleBarToggleShortcut.DisplayText;
         public string AutoCopyToggleShortcutText => _settings.AutoCopyToggleShortcut.DisplayText;
 
         partial void OnIsActionUrlWhitelistEnabledChanged(bool value)
@@ -1420,6 +1435,22 @@ namespace Caiqelle.ViewModels
         private void ResetAudioRewindToggleShortcut()
         {
             SetAudioRewindToggleShortcut(ShortcutBinding.CreateDefaultAudioRewindToggle());
+        }
+
+        public ShortcutBinding GetCaiqelleBarToggleShortcut() => _settings.CaiqelleBarToggleShortcut.Clone();
+
+        public void SetCaiqelleBarToggleShortcut(ShortcutBinding binding)
+        {
+            _settings.CaiqelleBarToggleShortcut = binding.Clone();
+            _hookService.CaiqelleBarToggleShortcut = _settings.CaiqelleBarToggleShortcut;
+            _settings.SaveSettings();
+            OnPropertyChanged(nameof(CaiqelleBarToggleShortcutText));
+        }
+
+        [RelayCommand]
+        private void ResetCaiqelleBarToggleShortcut()
+        {
+            SetCaiqelleBarToggleShortcut(new ShortcutBinding());
         }
 
         public void SetAutoCopyToggleShortcut(ShortcutBinding binding)

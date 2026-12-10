@@ -107,7 +107,7 @@ namespace Caiqelle.Services.Audio
                     System.Diagnostics.Debug.WriteLine($"[AudioExportService] MediaFoundation encode failed ({format}), falling back to WAV: {mfEx.Message}");
                     string fallbackPath = Path.ChangeExtension(outputPath, ".wav");
                     WriteWav(clip.PcmBytes, waveFormat, fallbackPath);
-                    return new AudioExportResult(true, fallbackPath, AudioExportFormat.Wav, true, mfEx.Message);
+                    return new AudioExportResult(true, fallbackPath, AudioExportFormat.Wav, true, "指定形式への変換に失敗したため、WAV形式で保存しました。");
                 }
             }
             catch (OperationCanceledException)
@@ -116,7 +116,8 @@ namespace Caiqelle.Services.Audio
             }
             catch (Exception ex)
             {
-                return new AudioExportResult(false, outputPath, format, false, ex.Message);
+                System.Diagnostics.Debug.WriteLine($"[AudioExportService] Export failed: {ex.Message}");
+                return new AudioExportResult(false, outputPath, format, false, "音声ファイルの保存に失敗しました。");
             }
         }
 

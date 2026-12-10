@@ -10,22 +10,39 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- タブ切替バー -->
-        <SelectorBar x:Name="CapsuleTabBar"
-                     Grid.Row="0"
-                     SelectionChanged="CapsuleTabBar_SelectionChanged"
-                     HorizontalAlignment="Left">
-            <SelectorBarItem x:Name="RecorderTabItem" Text="レコーダー" IsSelected="True">
-                <SelectorBarItem.Icon>
-                    <FontIcon Glyph="&#xE720;" FontSize="13"/>
-                </SelectorBarItem.Icon>
-            </SelectorBarItem>
-            <SelectorBarItem x:Name="TranscriptTabItem" Text="文字起こし" Visibility="Collapsed">
-                <SelectorBarItem.Icon>
-                    <FontIcon Glyph="&#xE8D2;" FontSize="13"/>
-                </SelectorBarItem.Icon>
-            </SelectorBarItem>
-        </SelectorBar>
+        <!-- タブ切替バー + 閉じるボタン -->
+        <Grid Grid.Row="0" ColumnSpacing="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <SelectorBar x:Name="CapsuleTabBar"
+                         Grid.Column="0"
+                         SelectionChanged="CapsuleTabBar_SelectionChanged"
+                         HorizontalAlignment="Left">
+                <SelectorBarItem x:Name="RecorderTabItem" Text="レコーダー" IsSelected="True">
+                    <SelectorBarItem.Icon>
+                        <FontIcon Glyph="&#xE720;" FontSize="13"/>
+                    </SelectorBarItem.Icon>
+                </SelectorBarItem>
+                <SelectorBarItem x:Name="TranscriptTabItem" Text="文字起こし" Visibility="Collapsed">
+                    <SelectorBarItem.Icon>
+                        <FontIcon Glyph="&#xE8D2;" FontSize="13"/>
+                    </SelectorBarItem.Icon>
+                </SelectorBarItem>
+            </SelectorBar>
+            <Button Grid.Column="1"
+                    Click="ClosePanelButton_Click"
+                    Width="28" Height="28"
+                    Padding="0"
+                    CornerRadius="6"
+                    Background="#1FFFFFFF"
+                    BorderBrush="#28FFFFFF"
+                    VerticalAlignment="Center"
+                    ToolTipService.ToolTip="閉じる">
+                <FontIcon Glyph="&#xE711;" FontSize="11" Foreground="White"/>
+            </Button>
+        </Grid>
 
         <!-- タブ1: レコーダー情報・設定・プレビュー／詳細設定起動 -->
         <Grid x:Name="RecorderTabPanel" Grid.Row="1" RowSpacing="8">
@@ -49,8 +66,62 @@
                                    Foreground="#B3FFFFFF"/>
                     </StackPanel>
 
-                    <!-- 一時停止・ライブ文字起こし操作 -->
-                    <Grid ColumnSpacing="6">
+                    <!-- 待機中: 単体録音開始（音声リワインドON時は3モード / OFF時は新規録音） -->
+                    <StackPanel x:Name="IdleStartPanel" Spacing="5" Visibility="Collapsed">
+                        <Grid x:Name="IdleRewindModesGrid" ColumnSpacing="5" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0"
+                                    HorizontalAlignment="Stretch"
+                                    Click="StartKeepRewindButton_Click"
+                                    Padding="4,6"
+                                    CornerRadius="8"
+                                    Background="#B8E11D48"
+                                    BorderBrush="#40FFFFFF"
+                                    ToolTipService.ToolTip="過去のリワインド音声を保持して統合録音">
+                                <TextBlock Text="自動リセットOFF" FontSize="10.5" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                            </Button>
+                            <Button Grid.Column="1"
+                                    HorizontalAlignment="Stretch"
+                                    Click="StartResetRewindButton_Click"
+                                    Padding="4,6"
+                                    CornerRadius="8"
+                                    Background="#28FFFFFF"
+                                    BorderBrush="#32FFFFFF"
+                                    ToolTipService.ToolTip="過去のリワインド音声をリセットして新規録音">
+                                <TextBlock Text="自動リセットON" FontSize="10.5" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                            </Button>
+                            <Button Grid.Column="2"
+                                    HorizontalAlignment="Stretch"
+                                    Click="StartSplitRewindButton_Click"
+                                    Padding="4,6"
+                                    CornerRadius="8"
+                                    Background="#28FFFFFF"
+                                    BorderBrush="#32FFFFFF"
+                                    ToolTipService.ToolTip="過去データを保存してから新規録音">
+                                <TextBlock Text="分割録音" FontSize="10.5" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                            </Button>
+                        </Grid>
+                        <Button x:Name="IdleSimpleStartButton"
+                                HorizontalAlignment="Stretch"
+                                Click="StartResetRewindButton_Click"
+                                Padding="8,7"
+                                CornerRadius="8"
+                                Background="#B8E11D48"
+                                BorderBrush="#40FFFFFF"
+                                Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE7C8;" FontSize="12" Foreground="White"/>
+                                <TextBlock Text="録音開始" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- 録音中: 一時停止・ライブ文字起こし操作 -->
+                    <Grid x:Name="RecordingActionGrid" ColumnSpacing="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
@@ -209,65 +280,32 @@
         <Grid x:Name="TranscriptTabPanel" Grid.Row="1" Visibility="Collapsed" RowSpacing="6">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- AIモデル読み込み中ローディング表示 -->
-            <StackPanel x:Name="CapsuleModelLoadingPanel"
-                        Grid.Row="0"
-                        Orientation="Horizontal"
-                        Spacing="8"
-                        Visibility="Collapsed">
-                <ProgressRing x:Name="CapsuleModelLoadingRing" Width="15" Height="15" IsActive="False"/>
-                <TextBlock Text="AIモデルを読み込み中..." FontSize="11.5" Foreground="#CCFFFFFF" VerticalAlignment="Center"/>
-            </StackPanel>
-
-            <ScrollViewer x:Name="TranscriptScrollViewer"
-                          Grid.Row="1"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="6" Padding="2,0,6,2">
-                    <ItemsControl x:Name="TranscriptItemsControl">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="audio:AudioTranscriptSegment">
-                                <StackPanel Spacing="1" Margin="0,0,0,4">
-                                    <TextBlock Text="{x:Bind Speaker}"
-                                               FontSize="10.5"
-                                               FontWeight="SemiBold"
-                                               Foreground="#FF70D6FF"/>
-                                    <TextBlock Text="{x:Bind Text}"
-                                               FontSize="12.5"
-                                               Foreground="White"
-                                               TextWrapping="Wrap"/>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-
-                    <!-- 認識中の仮テキスト -->
-                    <TextBlock x:Name="DraftTextBlock"
-                               FontSize="12"
-                               Foreground="#AAFFFFFF"
-                               FontStyle="Italic"
-                               TextWrapping="Wrap"
-                               Visibility="Collapsed"/>
-                </StackPanel>
-            </ScrollViewer>
-
-            <Grid Grid.Row="2" ColumnSpacing="6">
+            <!-- 上部アクションバー（検索 / コピー / 保存 / 削除） -->
+            <Grid Grid.Row="0" ColumnSpacing="6">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="TranscriptStatusFooter"
-                           Grid.Column="0"
-                           Text="リアルタイム文字起こし稼働中"
-                           FontSize="11"
-                           Foreground="#88FFFFFF"
-                           VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="0"
+                           Text="文字起こし"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="#CCFFFFFF"
+                           VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                    <Button Click="SearchToggleButton_Click"
+                            Padding="7,4"
+                            CornerRadius="6"
+                            Background="#24FFFFFF"
+                            BorderBrush="#28FFFFFF"
+                            ToolTipService.ToolTip="検索">
+                        <FontIcon Glyph="&#xE721;" FontSize="12" Foreground="White"/>
+                    </Button>
                     <Button Click="CopyTranscriptButton_Click"
                             Padding="7,4"
                             CornerRadius="6"
@@ -294,6 +332,78 @@
                     </Button>
                 </StackPanel>
             </Grid>
+
+            <!-- 検索バー＆AIモデル読み込み中ローディング表示 -->
+            <StackPanel Grid.Row="1" Spacing="4">
+                <Grid x:Name="CapsuleSearchBar" ColumnSpacing="6" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="CapsuleSearchBox"
+                             Grid.Column="0"
+                             PlaceholderText="テキスト・話者名で検索..."
+                             TextChanged="CapsuleSearchBox_TextChanged"
+                             FontSize="11.5"/>
+                    <Button Grid.Column="1"
+                            Click="CloseSearchButton_Click"
+                            Padding="6,4"
+                            CornerRadius="6"
+                            Background="#24FFFFFF"
+                            BorderBrush="#28FFFFFF">
+                        <FontIcon Glyph="&#xE711;" FontSize="10.5" Foreground="White"/>
+                    </Button>
+                </Grid>
+
+                <StackPanel x:Name="CapsuleModelLoadingPanel"
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            Visibility="Collapsed">
+                    <ProgressRing x:Name="CapsuleModelLoadingRing" Width="15" Height="15" IsActive="False"/>
+                    <TextBlock Text="AIモデルを読み込み中..." FontSize="11.5" Foreground="#CCFFFFFF" VerticalAlignment="Center"/>
+                </StackPanel>
+            </StackPanel>
+
+            <ScrollViewer x:Name="TranscriptScrollViewer"
+                          Grid.Row="2"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="6" Padding="2,0,6,2">
+                    <ItemsControl x:Name="TranscriptItemsControl">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="audio:AudioTranscriptSegment">
+                                <StackPanel Spacing="1" Margin="0,0,0,4">
+                                    <TextBlock Text="{x:Bind Speaker}"
+                                               FontSize="10.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#FF70D6FF"/>
+                                    <TextBlock Text="{x:Bind Text}"
+                                               FontSize="12.5"
+                                               Foreground="White"
+                                               TextWrapping="Wrap"
+                                               IsTextSelectionEnabled="True"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- 認識中の仮テキスト -->
+                    <TextBlock x:Name="DraftTextBlock"
+                               FontSize="12"
+                               Foreground="#AAFFFFFF"
+                               FontStyle="Italic"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <TextBlock x:Name="TranscriptStatusFooter"
+                       Grid.Row="3"
+                       Text="リアルタイム文字起こし稼働中"
+                       FontSize="11"
+                       Foreground="#88FFFFFF"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"/>
         </Grid>
     </Grid>
 </UserControl>

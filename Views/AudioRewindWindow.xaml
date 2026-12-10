@@ -125,6 +125,23 @@
                             </Grid>
                         </Border>
 
+                        <!-- 音声リワインド動作中の案内バナー -->
+                        <Border Visibility="{x:Bind ViewModel.IsIdleWithAudioRewindOn, Mode=OneWay}"
+                                Background="{StaticResource BentoCardBackgroundBrush}"
+                                BorderBrush="{StaticResource BentoCardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12,7">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE946;" FontSize="13" Foreground="{StaticResource FluentPrimaryBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="音声リワインドは指定時間を過ぎたデータは自動で消去されます。記録するにはエディターで保存するか、画面下部の録音ボタンで保存できます"
+                                           FontSize="11.5"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- AIモデル読み込み中ローディングバナー -->
                         <Border Visibility="{x:Bind ViewModel.IsModelLoading, Mode=OneWay}"
                                 Background="{StaticResource FluentPrimaryContainerGlassBrush}"
@@ -462,7 +479,7 @@
 
                             <Button Style="{StaticResource FluentFilledPrimaryButtonStyle}"
                                     Click="SaveButton_Click"
-                                    Visibility="{x:Bind ViewModel.IsRewindMode, Mode=OneWay}"
+                                    Visibility="{x:Bind ViewModel.IsSaveButtonVisible, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.HasBufferedAudio, Mode=OneWay}"
                                     Padding="14,7"
                                     CornerRadius="6"
