@@ -69,7 +69,7 @@
                                    TextWrapping="Wrap"/>
                     </Border>
 
-                    <!-- 波形 & 再生 / エディターカード -->
+                    <!-- 波形 & プレビュー（再生・カット・保存）カード -->
                     <Border Background="#14FFFFFF"
                             BorderBrush="#22FFFFFF"
                             BorderThickness="1"
@@ -77,37 +77,30 @@
                             Padding="10,8">
                         <Grid RowSpacing="6">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="86"/>
+                                <RowDefinition x:Name="WaveformRowDef" Height="86"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <views:AudioWaveformCanvas x:Name="CapsuleWaveformCanvas" Grid.Row="0"/>
-                            <Grid Grid.Row="1" ColumnSpacing="6">
+
+                            <!-- 通常時アクション（プレビュー開始 / リセット） -->
+                            <Grid x:Name="NormalWaveformActionsGrid" Grid.Row="1" ColumnSpacing="6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0"
-                                        Click="PlayPauseButton_Click"
-                                        Padding="8,4"
+                                <Button x:Name="PreviewModeButton"
+                                        Grid.Column="0"
+                                        Click="PreviewModeButton_Click"
+                                        Padding="9,4"
                                         CornerRadius="6"
-                                        Background="#24FFFFFF"
-                                        BorderBrush="#28FFFFFF"
-                                        ToolTipService.ToolTip="再生 / 一時停止">
-                                    <FontIcon x:Name="PlayPauseIcon" Glyph="&#xE768;" FontSize="11.5" Foreground="White"/>
-                                </Button>
-                                <Button x:Name="EditorToggleButton"
-                                        Grid.Column="1"
-                                        Click="EditorToggleButton_Click"
-                                        Padding="8,4"
-                                        CornerRadius="6"
-                                        Background="#24FFFFFF"
-                                        BorderBrush="#28FFFFFF"
-                                        Visibility="Collapsed"
-                                        ToolTipService.ToolTip="トリミング編集モード切替">
-                                    <TextBlock x:Name="EditorToggleLabel" Text="エディター" FontSize="11" Foreground="White"/>
+                                        Background="#2EFFFFFF"
+                                        BorderBrush="#38FFFFFF"
+                                        ToolTipService.ToolTip="録音を一時停止してプレビュー（再生・カット・保存）を開く">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon Glyph="&#xE768;" FontSize="11" Foreground="White"/>
+                                        <TextBlock Text="プレビュー" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                                    </StackPanel>
                                 </Button>
                                 <Button x:Name="ResetRecordingButton"
                                         Grid.Column="1"
@@ -122,25 +115,97 @@
                                         <TextBlock Text="リセット" FontSize="11" Foreground="White"/>
                                     </StackPanel>
                                 </Button>
-                                <ComboBox x:Name="ExportFormatComboBox"
-                                          Grid.Column="3"
-                                          Width="78"
-                                          SelectionChanged="ExportFormatComboBox_SelectionChanged">
-                                    <ComboBoxItem Content="M4A"/>
-                                    <ComboBoxItem Content="MP3"/>
-                                    <ComboBoxItem Content="WAV"/>
-                                </ComboBox>
-                                <Button x:Name="SaveAudioButton"
-                                        Grid.Column="4"
-                                        Click="SaveAudioButton_Click"
-                                        Padding="10,5"
-                                        CornerRadius="6"
-                                        Background="#B8E11D48"
-                                        BorderBrush="#40FFFFFF"
-                                        ToolTipService.ToolTip="音声を保存">
-                                    <TextBlock x:Name="SaveAudioLabel" Text="保存" FontSize="11.5" FontWeight="SemiBold" Foreground="White"/>
-                                </Button>
                             </Grid>
+
+                            <!-- プレビューモード時アクション（一時停止中：再生・カット・保存・終了） -->
+                            <StackPanel x:Name="PreviewWaveformActionsPanel" Grid.Row="1" Spacing="6" Visibility="Collapsed">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Border Background="#38E11D48" CornerRadius="4" Padding="5,1">
+                                            <TextBlock Text="プレビュー中（録音一時停止）" FontSize="10" FontWeight="SemiBold" Foreground="#FFFF8CA3"/>
+                                        </Border>
+                                        <TextBlock x:Name="PreviewRangeTextBlock"
+                                                   Text="00:00.0 - 00:00.0"
+                                                   FontSize="10.5"
+                                                   Foreground="#CCFFFFFF"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            Click="PreviewModeButton_Click"
+                                            Padding="7,3"
+                                            CornerRadius="6"
+                                            Background="#24FFFFFF"
+                                            BorderBrush="#30FFFFFF"
+                                            ToolTipService.ToolTip="プレビューを終了して元の状態に戻る">
+                                        <TextBlock Text="終了" FontSize="10.5" Foreground="White"/>
+                                    </Button>
+                                </Grid>
+
+                                <Grid ColumnSpacing="5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0"
+                                            Click="PlayPauseButton_Click"
+                                            Padding="8,4"
+                                            CornerRadius="6"
+                                            Background="#2EFFFFFF"
+                                            BorderBrush="#38FFFFFF"
+                                            ToolTipService.ToolTip="選択範囲を再生 / 一時停止">
+                                        <FontIcon x:Name="PlayPauseIcon" Glyph="&#xE768;" FontSize="11.5" Foreground="White"/>
+                                    </Button>
+                                    <Button Grid.Column="1"
+                                            Click="CutStartButton_Click"
+                                            Padding="7,4"
+                                            CornerRadius="6"
+                                            Background="#24FFFFFF"
+                                            BorderBrush="#28FFFFFF"
+                                            ToolTipService.ToolTip="現在の再生位置より前をカット">
+                                        <TextBlock Text="開始位置" FontSize="10.5" Foreground="White"/>
+                                    </Button>
+                                    <Button Grid.Column="2"
+                                            Click="CutEndButton_Click"
+                                            Padding="7,4"
+                                            CornerRadius="6"
+                                            Background="#24FFFFFF"
+                                            BorderBrush="#28FFFFFF"
+                                            ToolTipService.ToolTip="現在の再生位置より後をカット">
+                                        <TextBlock Text="終了位置" FontSize="10.5" Foreground="White"/>
+                                    </Button>
+                                    <Button Grid.Column="3"
+                                            Click="SelectFullRangeButton_Click"
+                                            Padding="7,4"
+                                            CornerRadius="6"
+                                            Background="#24FFFFFF"
+                                            BorderBrush="#28FFFFFF"
+                                            ToolTipService.ToolTip="カットを解除して全範囲を選択">
+                                        <TextBlock Text="全範囲" FontSize="10.5" Foreground="White"/>
+                                    </Button>
+                                    <Button x:Name="PreviewSaveButton"
+                                            Grid.Column="5"
+                                            Click="PreviewSaveButton_Click"
+                                            Padding="10,4"
+                                            CornerRadius="6"
+                                            Background="#B8E11D48"
+                                            BorderBrush="#40FFFFFF"
+                                            ToolTipService.ToolTip="選択範囲を保存">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <FontIcon Glyph="&#xE74E;" FontSize="11" Foreground="White"/>
+                                            <TextBlock Text="保存" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
                         </Grid>
                     </Border>
 
@@ -276,24 +341,6 @@
                         </ComboBox>
                     </Grid>
 
-                    <!-- カプセル表示位置 -->
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="表示位置" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        <ComboBox x:Name="PositionComboBox"
-                                  Grid.Column="1"
-                                  Width="140"
-                                  SelectionChanged="PositionComboBox_SelectionChanged">
-                            <ComboBoxItem Content="上部中央"/>
-                            <ComboBoxItem Content="下部中央"/>
-                            <ComboBoxItem Content="左中央"/>
-                            <ComboBoxItem Content="右中央"/>
-                        </ComboBox>
-                    </Grid>
-
                     <!-- バックグラウンド文字起こし（設定廃止により常時ON） -->
                     <Grid ColumnSpacing="8" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
@@ -310,13 +357,30 @@
                                       Toggled="BackgroundTranscriptToggle_Toggled"/>
                     </Grid>
 
-                    <!-- 保存内容（常時有効・フォルダー選択UIで保存） -->
+                    <!-- 保存形式 -->
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="保存内容" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="0" Text="保存形式" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <ComboBox x:Name="ExportFormatComboBox"
+                                  Grid.Column="1"
+                                  Width="140"
+                                  SelectionChanged="ExportFormatComboBox_SelectionChanged">
+                            <ComboBoxItem Content="M4A"/>
+                            <ComboBoxItem Content="MP3"/>
+                            <ComboBoxItem Content="WAV"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <!-- 保存するデータ（常時有効・フォルダー選択UIで保存） -->
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="保存するデータ" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         <ComboBox x:Name="AutoExportModeComboBox"
                                   Grid.Column="1"
                                   Width="140"
@@ -324,6 +388,24 @@
                             <ComboBoxItem Content="テキストのみ"/>
                             <ComboBoxItem Content="音声のみ"/>
                             <ComboBoxItem Content="テキストと音声"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <!-- カプセル表示位置（一番下に配置） -->
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="表示位置" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <ComboBox x:Name="PositionComboBox"
+                                  Grid.Column="1"
+                                  Width="140"
+                                  SelectionChanged="PositionComboBox_SelectionChanged">
+                            <ComboBoxItem Content="上部中央"/>
+                            <ComboBoxItem Content="下部中央"/>
+                            <ComboBoxItem Content="左中央"/>
+                            <ComboBoxItem Content="右中央"/>
                         </ComboBox>
                     </Grid>
                 </StackPanel>

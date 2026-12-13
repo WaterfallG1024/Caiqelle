@@ -380,6 +380,26 @@ namespace Caiqelle.ViewModels
 
         private AudioClipSnapshot? _preservedRewindPrefixClip;
         private bool _hasAutoWarmedUpOnShow;
+        private bool _pausedRecorderByPreview;
+        private bool _pausedAutoRecordByPreview;
+
+        public string PreviewRangeText
+        {
+            get
+            {
+                if (!IsEditorMode || _editorSnapshotClip == null) return string.Empty;
+                double dur = Math.Max(0.0, _editorEndSec - _editorStartSec);
+                return $"{FormatMinSecDec(_editorStartSec)} - {FormatMinSecDec(_editorEndSec)}（{dur:0.0}秒）";
+            }
+        }
+
+        private static string FormatMinSecDec(double sec)
+        {
+            double s = Math.Max(0.0, sec);
+            int min = (int)(s / 60.0);
+            double rem = s - min * 60.0;
+            return $"{min:00}:{rem:00.0}";
+        }
 
         /// <summary>
         /// プレビューウィンドウ初回表示時に、AIモデルがダウンロード済みなら自動で読み込みを開始する
@@ -609,6 +629,12 @@ namespace Caiqelle.ViewModels
                 // フォルダー選択UI経由で保存（テキストのみ / 音声のみ / テキストと音声）
                 await SaveAudioViaFolderSelectorAsync();
 
+                if (IsEditorMode)
+                {
+                    ExitPreviewModeInternal(resumePausedRecording: false);
+                }
+                _pausedRecorderByPreview = false;
+                _pausedAutoRecordByPreview = false;
                 _preservedRewindPrefixClip = null;
                 // 長時間録音で確保した RAM チャンクを保存完了後に即座に解放する
                 _audioRewindService.Stop(clearBuffer: true);
@@ -691,20 +717,38 @@ namespace Caiqelle.ViewModels
 
             IsExporting = true;
             string? savedAudioPath = null;
+            string? savedTxtPath = null;
             bool savedText = false;
+            using var saveCts = new CancellationTokenSource();
+            void CancelSave()
+            {
+                try { saveCts.Cancel(); } catch { }
+            }
+
             try
             {
                 if ((mode == RecorderAutoExportMode.AudioOnly || mode == RecorderAutoExportMode.TextAndAudio) && hasAudio)
                 {
+                    _notificationService.ShowSaveProgress("音声を保存中...", 0, CancelSave);
                     string audioPath = Path.Combine(folder, baseName + ext);
-                    var res = await _audioExportService.ExportAsync(clip, audioPath, format);
+                    var audioProgress = new Progress<double>(p =>
+                    {
+                        if (!saveCts.IsCancellationRequested)
+                        {
+                            _notificationService.ShowSaveProgress("音声を保存中...", p * 100.0, CancelSave);
+                        }
+                    });
+
+                    var res = await _audioExportService.ExportAsync(clip, audioPath, format, saveCts.Token, audioProgress);
+                    saveCts.Token.ThrowIfCancellationRequested();
+
                     if (res.Success)
                     {
-                        savedAudioPath = audioPath;
+                        savedAudioPath = res.OutputPath;
                     }
                     else
                     {
-                        _notificationService.ShowNotification("音声の保存に失敗しました。保存先の権限や空き容量をご確認ください", "\uE7BA");
+                        _notificationService.CompleteSaveProgress("音声の保存に失敗しました。保存先の権限や空き容量をご確認ください", isSuccess: false, durationMs: 4500);
                         return;
                     }
                 }
@@ -713,18 +757,35 @@ namespace Caiqelle.ViewModels
                 {
                     if (hasText)
                     {
+                        _notificationService.ShowSaveProgress("テキストを保存中...", 60, CancelSave);
                         string txtPath = Path.Combine(folder, baseName + ".txt");
-                        await File.WriteAllTextAsync(txtPath, existingText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                        await File.WriteAllTextAsync(txtPath, existingText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), saveCts.Token);
+                        savedTxtPath = txtPath;
                         savedText = true;
                     }
                     else if (!string.IsNullOrWhiteSpace(savedAudioPath) && _settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
                     {
-                        await TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false, isPostRecordAuto: true);
+                        _notificationService.ShowSaveProgress("文字起こしテキストを作成中...", 0, CancelSave);
+                        await TranscribeAudioFilePathAsync(
+                            savedAudioPath,
+                            savePairedTxt: false,
+                            isPostRecordAuto: true,
+                            externalCancellationToken: saveCts.Token,
+                            onExternalProgress: pct =>
+                            {
+                                if (!saveCts.IsCancellationRequested)
+                                {
+                                    _notificationService.ShowSaveProgress("文字起こしテキストを作成中...", pct, CancelSave);
+                                }
+                            });
+                        saveCts.Token.ThrowIfCancellationRequested();
+
                         string generatedText = GetFormattedTranscriptText();
                         if (!string.IsNullOrWhiteSpace(generatedText))
                         {
                             string txtPath = Path.Combine(folder, baseName + ".txt");
-                            await File.WriteAllTextAsync(txtPath, generatedText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                            await File.WriteAllTextAsync(txtPath, generatedText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), saveCts.Token);
+                            savedTxtPath = txtPath;
                             savedText = true;
                         }
                     }
@@ -733,15 +794,40 @@ namespace Caiqelle.ViewModels
                         string tempWav = Path.Combine(Path.GetTempPath(), $"{baseName}.wav");
                         try
                         {
-                            var tempRes = await _audioExportService.ExportAsync(clip, tempWav, AudioExportFormat.Wav);
+                            _notificationService.ShowSaveProgress("一時音声を準備中...", 0, CancelSave);
+                            var tempProgress = new Progress<double>(p =>
+                            {
+                                if (!saveCts.IsCancellationRequested)
+                                {
+                                    _notificationService.ShowSaveProgress("一時音声を準備中...", p * 100.0, CancelSave);
+                                }
+                            });
+                            var tempRes = await _audioExportService.ExportAsync(clip, tempWav, AudioExportFormat.Wav, saveCts.Token, tempProgress);
+                            saveCts.Token.ThrowIfCancellationRequested();
+
                             if (tempRes.Success)
                             {
-                                await TranscribeAudioFilePathAsync(tempWav, savePairedTxt: false, isPostRecordAuto: true);
+                                _notificationService.ShowSaveProgress("文字起こしテキストを作成中...", 0, CancelSave);
+                                await TranscribeAudioFilePathAsync(
+                                    tempWav,
+                                    savePairedTxt: false,
+                                    isPostRecordAuto: true,
+                                    externalCancellationToken: saveCts.Token,
+                                    onExternalProgress: pct =>
+                                    {
+                                        if (!saveCts.IsCancellationRequested)
+                                        {
+                                            _notificationService.ShowSaveProgress("文字起こしテキストを作成中...", pct, CancelSave);
+                                        }
+                                    });
+                                saveCts.Token.ThrowIfCancellationRequested();
+
                                 string generatedText = GetFormattedTranscriptText();
                                 if (!string.IsNullOrWhiteSpace(generatedText))
                                 {
                                     string txtPath = Path.Combine(folder, baseName + ".txt");
-                                    await File.WriteAllTextAsync(txtPath, generatedText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                                    await File.WriteAllTextAsync(txtPath, generatedText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), saveCts.Token);
+                                    savedTxtPath = txtPath;
                                     savedText = true;
                                 }
                             }
@@ -753,10 +839,17 @@ namespace Caiqelle.ViewModels
                     }
                 }
             }
+            catch (OperationCanceledException)
+            {
+                TryDeleteFileSafely(savedAudioPath);
+                TryDeleteFileSafely(savedTxtPath);
+                _notificationService.CompleteSaveProgress("保存をキャンセルしました", isSuccess: false, durationMs: 3500);
+                return;
+            }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] SaveAudioViaFolderSelectorAsync failed: {ex.Message}");
-                _notificationService.ShowNotification("保存に失敗しました。保存先の権限や空き容量をご確認ください", "\uE7BA");
+                _notificationService.CompleteSaveProgress("保存に失敗しました。保存先の権限や空き容量をご確認ください", isSuccess: false, durationMs: 4500);
                 return;
             }
             finally
@@ -768,18 +861,18 @@ namespace Caiqelle.ViewModels
             {
                 if (savedText)
                 {
-                    _notificationService.ShowNotification("テキストのみ保存しました", "\uE74E");
+                    _notificationService.CompleteSaveProgress("テキストのみ保存しました", isSuccess: true);
                 }
                 else
                 {
-                    _notificationService.ShowNotification("保存できる文字起こしテキストがありません", "\uE7BA");
+                    _notificationService.CompleteSaveProgress("保存できる文字起こしテキストがありません", isSuccess: false, durationMs: 4000);
                 }
             }
             else if (mode == RecorderAutoExportMode.AudioOnly)
             {
                 if (!string.IsNullOrWhiteSpace(savedAudioPath))
                 {
-                    _notificationService.ShowNotification("音声のみ保存しました", "\uE74E");
+                    _notificationService.CompleteSaveProgress("音声のみ保存しました", isSuccess: true);
                     if (_settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
                     {
                         _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false, isPostRecordAuto: true);
@@ -790,17 +883,29 @@ namespace Caiqelle.ViewModels
             {
                 if (!string.IsNullOrWhiteSpace(savedAudioPath) && savedText)
                 {
-                    _notificationService.ShowNotification("テキストと音声を保存しました", "\uE74E");
+                    _notificationService.CompleteSaveProgress("テキストと音声を保存しました", isSuccess: true);
                 }
                 else if (!string.IsNullOrWhiteSpace(savedAudioPath))
                 {
-                    _notificationService.ShowNotification("音声のみ保存しました", "\uE74E");
+                    _notificationService.CompleteSaveProgress("音声のみ保存しました", isSuccess: true);
                 }
                 else if (savedText)
                 {
-                    _notificationService.ShowNotification("テキストのみ保存しました", "\uE74E");
+                    _notificationService.CompleteSaveProgress("テキストのみ保存しました", isSuccess: true);
                 }
             }
+        }
+
+        private static void TryDeleteFileSafely(string? path)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch { }
         }
 
         private void OnBackgroundTranscriptionSettingChanged()
@@ -913,8 +1018,24 @@ namespace Caiqelle.ViewModels
                 double totalSec = waveform.BufferedDuration.TotalSeconds;
                 if (totalSec < 0.3 || clip.PcmBytes.Length == 0)
                 {
-                    _notificationService.ShowNotification("編集できる録音データがまだありません", "\uE7BA");
+                    _notificationService.ShowNotification("プレビューできる録音データがまだありません", "\uE7BA");
                     return;
+                }
+
+                // プレビュー突入時はすべての録音（通常録音・自動録音）を一時停止する
+                _pausedRecorderByPreview = false;
+                _pausedAutoRecordByPreview = false;
+                if (IsRecorderRecording && !IsRecorderPaused)
+                {
+                    _recorderAccumulatedElapsed += DateTimeOffset.UtcNow - _recorderStartedUtc;
+                    IsRecorderPaused = true;
+                    _audioRewindService.Pause();
+                    _pausedRecorderByPreview = true;
+                }
+                else if (!IsRecorderRecording && _audioRewindService.IsRunning && !_audioRewindService.IsPaused)
+                {
+                    _audioRewindService.Pause();
+                    _pausedAutoRecordByPreview = true;
                 }
 
                 _editorSnapshotClip = clip;
@@ -922,21 +1043,51 @@ namespace Caiqelle.ViewModels
                 _editorSnapshotDuration = waveform.BufferedDuration;
                 _bufferedDuration = _editorSnapshotDuration;
 
-                // エディター突入時は直近 30秒（または全範囲）を初期選択として開く
+                // プレビュー突入時は全範囲を初期選択とし、左右ハンドルやカットボタンで自由に範囲調整できる
+                _editorStartSec = 0.0;
                 _editorEndSec = totalSec;
-                _editorStartSec = Math.Max(0.0, totalSec - Math.Min(30.0, totalSec));
-                _headFromEndSec = Math.Max(0.0, totalSec - _editorStartSec);
+                _headFromEndSec = totalSec;
                 IsEditorMode = true;
+                OnPropertyChanged(nameof(IsAutoRecordingPaused));
+                OnPropertyChanged(nameof(PreviewRangeText));
             }
             else
             {
-                IsEditorMode = false;
-                ClearEditorSnapshot();
-                _headFromEndSec = 0.0;
+                ExitPreviewModeInternal(resumePausedRecording: true);
             }
 
             UpdateTimeDisplay();
             PushWaveformState();
+        }
+
+        private void ExitPreviewModeInternal(bool resumePausedRecording)
+        {
+            if (_isPlaying) StopPlayback();
+            IsEditorMode = false;
+            ClearEditorSnapshot();
+            _headFromEndSec = 0.0;
+
+            bool resumeRec = _pausedRecorderByPreview;
+            bool resumeAuto = _pausedAutoRecordByPreview;
+            _pausedRecorderByPreview = false;
+            _pausedAutoRecordByPreview = false;
+
+            if (resumePausedRecording)
+            {
+                if (resumeRec && IsRecorderRecording && IsRecorderPaused)
+                {
+                    _recorderStartedUtc = DateTimeOffset.UtcNow;
+                    IsRecorderPaused = false;
+                    _audioRewindService.Resume();
+                }
+                else if (resumeAuto && !IsRecorderRecording && _settingsManager.IsAudioRewindEnabled && _audioRewindService.IsRunning && _audioRewindService.IsPaused)
+                {
+                    _audioRewindService.Resume();
+                }
+            }
+
+            OnPropertyChanged(nameof(IsAutoRecordingPaused));
+            OnPropertyChanged(nameof(PreviewRangeText));
         }
 
         [RelayCommand]
@@ -952,6 +1103,7 @@ namespace Caiqelle.ViewModels
             UpdateSnapshotPlaybackRangeIfPlaying();
             UpdateTimeDisplay();
             PushWaveformState();
+            OnPropertyChanged(nameof(PreviewRangeText));
         }
 
         [RelayCommand]
@@ -967,6 +1119,7 @@ namespace Caiqelle.ViewModels
             UpdateSnapshotPlaybackRangeIfPlaying();
             UpdateTimeDisplay();
             PushWaveformState();
+            OnPropertyChanged(nameof(PreviewRangeText));
         }
 
         [RelayCommand]
@@ -980,6 +1133,7 @@ namespace Caiqelle.ViewModels
             UpdateSnapshotPlaybackRangeIfPlaying();
             UpdateTimeDisplay();
             PushWaveformState();
+            OnPropertyChanged(nameof(PreviewRangeText));
         }
 
         public void OnCanvasHeadScrubbed(double headFromEndSec)
@@ -1030,6 +1184,7 @@ namespace Caiqelle.ViewModels
 
             if (_isPlaying) StopPlayback();
             UpdateTimeDisplay();
+            OnPropertyChanged(nameof(PreviewRangeText));
         }
 
         [RelayCommand]
@@ -1349,7 +1504,12 @@ namespace Caiqelle.ViewModels
             await TranscribeAudioFilePathAsync(file.Path, savePairedTxt: false, isPostRecordAuto: false);
         }
 
-        public async Task TranscribeAudioFilePathAsync(string filePath, bool savePairedTxt = false, bool isPostRecordAuto = false)
+        public async Task TranscribeAudioFilePathAsync(
+            string filePath,
+            bool savePairedTxt = false,
+            bool isPostRecordAuto = false,
+            CancellationToken externalCancellationToken = default,
+            Action<double>? onExternalProgress = null)
         {
             if (!_transcriptionService.IsAvailable || string.IsNullOrWhiteSpace(filePath)) return;
 
@@ -1370,15 +1530,18 @@ namespace Caiqelle.ViewModels
                 return;
             }
 
-            await WarmupModelWithLoadingAsync();
-
             if (isPostRecordAuto)
             {
                 StopLiveTranscription();
                 CancelFileTranscription();
             }
-            _fileTranscriptionCts = new CancellationTokenSource();
+            _fileTranscriptionCts = externalCancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(externalCancellationToken)
+                : new CancellationTokenSource();
             var ct = _fileTranscriptionCts.Token;
+
+            await WarmupModelWithLoadingAsync(ct);
+            ct.ThrowIfCancellationRequested();
 
             _isFileTranscriptSource = true;
             _lastTranscriptionResult = null;
@@ -1406,6 +1569,7 @@ namespace Caiqelle.ViewModels
                     double pct = Math.Clamp(p * 100.0, 0.0, 100.0);
                     FileTranscriptionProgress = pct;
                     TranscriptStatusText = $"文字起こし中... ({pct:0}% / {fileName})";
+                    onExternalProgress?.Invoke(pct);
                 });
 
                 var result = await _transcriptionService.TranscribeAudioFileAsync(
@@ -1459,6 +1623,10 @@ namespace Caiqelle.ViewModels
             catch (OperationCanceledException)
             {
                 TranscriptStatusText = "ファイル文字起こしをキャンセルしました";
+                if (externalCancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
             }
             catch (Exception ex)
             {
@@ -1564,15 +1732,16 @@ namespace Caiqelle.ViewModels
 
             try
             {
+                _notificationService.ShowSaveProgress("テキストを保存中...", 50, null);
                 Directory.CreateDirectory(folder);
                 string filePath = Path.Combine(folder, baseName + ".txt");
                 await File.WriteAllTextAsync(filePath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-                _notificationService.ShowNotification("テキストのみ保存しました", "\uE74E");
+                _notificationService.CompleteSaveProgress("テキストのみ保存しました", isSuccess: true);
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Save transcript failed: {ex.Message}");
-                _notificationService.ShowNotification("ファイルの保存に失敗しました。保存先の権限や空き容量をご確認ください", "\uE7BA");
+                _notificationService.CompleteSaveProgress("ファイルの保存に失敗しました。保存先の権限や空き容量をご確認ください", isSuccess: false, durationMs: 4500);
             }
         }
 
@@ -2305,8 +2474,14 @@ namespace Caiqelle.ViewModels
 
         public void ResetRecordedAudio()
         {
+            if (IsEditorMode)
+            {
+                ExitPreviewModeInternal(resumePausedRecording: false);
+            }
             StopPlayback();
             ClearEditorSnapshot();
+            _pausedRecorderByPreview = false;
+            _pausedAutoRecordByPreview = false;
             _preservedRewindPrefixClip = null;
             _audioRewindService.ClearBuffer();
             IsEditorMode = false;

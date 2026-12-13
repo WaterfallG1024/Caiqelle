@@ -106,13 +106,13 @@ namespace Caiqelle.Tests
                 Assert.False(mgr1.IsAudioRewindEnabled);
                 Assert.Equal(300, mgr1.AudioRewindDurationSeconds);
                 Assert.Equal(AudioCaptureSource.SystemOnly, mgr1.AudioRewindSource);
-                Assert.Equal(AudioExportFormat.Mp3, mgr1.AudioRewindExportFormat);
+                Assert.Equal(AudioExportFormat.M4a, mgr1.AudioRewindExportFormat);
                 Assert.Equal(AudioQualityPreset.Medium, mgr1.AudioRewindQuality);
 
                 mgr1.IsAudioRewindEnabled = true;
                 mgr1.AudioRewindDurationSeconds = 1800; // 30分
                 mgr1.AudioRewindSource = AudioCaptureSource.Both;
-                mgr1.AudioRewindExportFormat = AudioExportFormat.M4a;
+                mgr1.AudioRewindExportFormat = AudioExportFormat.Mp3;
                 mgr1.AudioRewindQuality = AudioQualityPreset.Ultra;
                 mgr1.SaveSettings();
 
@@ -120,8 +120,36 @@ namespace Caiqelle.Tests
                 Assert.True(mgr2.IsAudioRewindEnabled);
                 Assert.Equal(1800, mgr2.AudioRewindDurationSeconds);
                 Assert.Equal(AudioCaptureSource.Both, mgr2.AudioRewindSource);
-                Assert.Equal(AudioExportFormat.M4a, mgr2.AudioRewindExportFormat);
+                Assert.Equal(AudioExportFormat.Mp3, mgr2.AudioRewindExportFormat);
                 Assert.Equal(AudioQualityPreset.Ultra, mgr2.AudioRewindQuality);
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void SettingsManager_MigratesLegacyMp3ToM4aOnceAndPreservesManualMp3Afterward()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "Caiqelle_AudioFormatMigrateTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tempDir);
+                // 旧バージョン相当の settings.json（Mp3 かつ HasMigratedDefaultAudioFormatToM4a 未設定）を配置
+                File.WriteAllText(
+                    Path.Combine(tempDir, "settings.json"),
+                    "{\"AudioRewindExportFormat\":1}");
+
+                var migrated = new SettingsManager(tempDir);
+                Assert.Equal(AudioExportFormat.M4a, migrated.AudioRewindExportFormat);
+
+                // 移行後にユーザーが手動で MP3 を選択した場合は維持される
+                migrated.AudioRewindExportFormat = AudioExportFormat.Mp3;
+                migrated.SaveSettings();
+
+                var reloaded = new SettingsManager(tempDir);
+                Assert.Equal(AudioExportFormat.Mp3, reloaded.AudioRewindExportFormat);
             }
             finally
             {

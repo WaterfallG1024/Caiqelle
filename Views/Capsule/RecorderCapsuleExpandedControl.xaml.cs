@@ -167,10 +167,12 @@ namespace Caiqelle.Views.Capsule
 
                 RewindGuideBanner.Visibility = Visibility.Collapsed;
                 PlayPauseIcon.Glyph = _viewModel.PlayPauseGlyph;
-                EditorToggleButton.Visibility = Visibility.Collapsed;
+                bool isPreview = _viewModel.IsEditorMode;
+                NormalWaveformActionsGrid.Visibility = isPreview ? Visibility.Collapsed : Visibility.Visible;
+                PreviewWaveformActionsPanel.Visibility = isPreview ? Visibility.Visible : Visibility.Collapsed;
+                WaveformRowDef.Height = new GridLength(isPreview ? 112 : 86);
+                PreviewRangeTextBlock.Text = _viewModel.PreviewRangeText;
                 ExportFormatComboBox.SelectedIndex = Math.Clamp(_viewModel.SelectedExportFormatIndex, 0, 2);
-                SaveAudioButton.IsEnabled = _viewModel.HasBufferedAudio;
-                SaveAudioLabel.Text = "保存";
 
                 PauseResumeLabel.Text = _viewModel.RecorderPauseButtonText;
                 PauseResumeIcon.Glyph = _viewModel.RecorderPauseButtonGlyph;
@@ -330,28 +332,67 @@ namespace Caiqelle.Views.Capsule
                 _viewModel.TogglePlayPauseCommand.Execute(null);
         }
 
-        private void EditorToggleButton_Click(object sender, RoutedEventArgs e)
+        private void PreviewModeButton_Click(object sender, RoutedEventArgs e)
         {
             if (_viewModel.ToggleEditorModeCommand.CanExecute(null))
                 _viewModel.ToggleEditorModeCommand.Execute(null);
             SyncFromViewModel();
         }
 
+        private void CutStartButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.SetEditorStartToHeadCommand.CanExecute(null))
+                _viewModel.SetEditorStartToHeadCommand.Execute(null);
+            SyncFromViewModel();
+        }
+
+        private void CutEndButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.SetEditorEndToHeadCommand.CanExecute(null))
+                _viewModel.SetEditorEndToHeadCommand.Execute(null);
+            SyncFromViewModel();
+        }
+
+        private void SelectFullRangeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.SelectEditorFullRangeCommand.CanExecute(null))
+                _viewModel.SelectEditorFullRangeCommand.Execute(null);
+            SyncFromViewModel();
+        }
+
+        private void PreviewSaveButton_Click(object sender, RoutedEventArgs e)
+        {
+            _saveAudioAction();
+        }
+
+        private ConfirmModalWindow? _resetConfirmModal;
+
         private void ResetRecordingButton_Click(object sender, RoutedEventArgs e)
         {
-            _viewModel.ResetRecordedAudio();
-            SyncFromViewModel();
+            if (_resetConfirmModal != null) return;
+
+            var modal = new ConfirmModalWindow(
+                title: "本当にリセットしますか",
+                message: "現在の録音データと文字起こし結果をすべて消去し、録音時間を 00:00 にリセットします。",
+                confirmButtonText: "はい（リセット）",
+                cancelButtonText: "いいえ（キャンセル）",
+                onCompleted: confirmed =>
+                {
+                    _resetConfirmModal = null;
+                    if (confirmed)
+                    {
+                        _viewModel.ResetRecordedAudio();
+                        SyncFromViewModel();
+                    }
+                });
+            _resetConfirmModal = modal;
+            modal.ShowCentered();
         }
 
         private void ExportFormatComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_isSyncingUi || ExportFormatComboBox.SelectedIndex < 0) return;
             _viewModel.SelectedExportFormatIndex = Math.Clamp(ExportFormatComboBox.SelectedIndex, 0, 2);
-        }
-
-        private void SaveAudioButton_Click(object sender, RoutedEventArgs e)
-        {
-            _saveAudioAction();
         }
 
         private void TranscribeFileButton_Click(object sender, RoutedEventArgs e)

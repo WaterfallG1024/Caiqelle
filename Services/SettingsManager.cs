@@ -153,7 +153,8 @@ namespace Caiqelle.Services
         public bool IsAudioRewindEnabled { get; set; } = false;
         public int AudioRewindDurationSeconds { get; set; } = 300; // 既定 5分
         public Audio.AudioCaptureSource AudioRewindSource { get; set; } = Audio.AudioCaptureSource.SystemOnly;
-        public Audio.AudioExportFormat AudioRewindExportFormat { get; set; } = Audio.AudioExportFormat.Mp3;
+        public Audio.AudioExportFormat AudioRewindExportFormat { get; set; } = Audio.AudioExportFormat.M4a;
+        public bool HasMigratedDefaultAudioFormatToM4a { get; set; } = false;
         public Audio.AudioQualityPreset AudioRewindQuality { get; set; } = Audio.AudioQualityPreset.Medium;
         public AudioTranscriptionLanguage AudioTranscriptionLanguage { get; set; } = AudioTranscriptionLanguage.Japanese;
         public bool IsLiveTranscriptionEnabled { get; set; } = true;
@@ -709,6 +710,17 @@ namespace Caiqelle.Services
             if (_data.AudioFolderMappings.Count == 0)
             {
                 _data.AudioFolderMappings.Add(new FolderMapping { Key = "@", FolderName = "default_recording" });
+                needSave = true;
+            }
+
+            // 既定の保存形式を MP3 から M4A へ1回限り移行
+            if (!_data.HasMigratedDefaultAudioFormatToM4a)
+            {
+                if (_data.AudioRewindExportFormat == Audio.AudioExportFormat.Mp3)
+                {
+                    _data.AudioRewindExportFormat = Audio.AudioExportFormat.M4a;
+                }
+                _data.HasMigratedDefaultAudioFormatToM4a = true;
                 needSave = true;
             }
 
