@@ -81,6 +81,7 @@ namespace Caiqelle.Views.Capsule
             _settings.BackgroundTranscriptionSettingChanged += OnExternalSettingsChanged;
             _viewModel.SetCapsuleTranscriptActive(true, DispatcherQueue);
             _viewModel.StartUiPolling(DispatcherQueue);
+            CapsuleWaveformCanvas.StartAnimation();
             _timerRefreshTimer.Start();
             SyncFromViewModel();
         }
@@ -88,6 +89,7 @@ namespace Caiqelle.Views.Capsule
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
             _timerRefreshTimer.Stop();
+            CapsuleWaveformCanvas.StopAnimation();
             _viewModel.SetCapsuleTranscriptActive(false);
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.WaveformStateUpdated -= CapsuleWaveformCanvas.UpdateState;
@@ -176,6 +178,8 @@ namespace Caiqelle.Views.Capsule
 
                 PauseResumeLabel.Text = _viewModel.RecorderPauseButtonText;
                 PauseResumeIcon.Glyph = _viewModel.RecorderPauseButtonGlyph;
+                PauseResumeButton.IsEnabled = !isPreview;
+                AutoRecordPauseButton.IsEnabled = !isPreview;
 
                 bool isLive = _viewModel.IsLiveTranscriptionRunning;
                 LiveTranscriptLabel.Text = isLive ? "文字起こし停止" : "文字起こし開始";

@@ -281,7 +281,8 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0"
+                            <Button x:Name="AutoRecordPauseButton"
+                                    Grid.Column="0"
                                     HorizontalAlignment="Stretch"
                                     Click="AutoRecordPauseResumeButton_Click"
                                     Padding="6,6"

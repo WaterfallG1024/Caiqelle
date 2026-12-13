@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -260,6 +261,7 @@ namespace Caiqelle.ViewModels
             NotificationService notificationService)
         {
             _audioRewindService = audioRewindService;
+            _audioRewindService.RecordingPartLimitReached += OnRecordingPartLimitReached;
             _audioExportService = audioExportService;
             _transcriptionService = transcriptionService;
             _modelManager = modelManager;
@@ -383,6 +385,32 @@ namespace Caiqelle.ViewModels
         private bool _pausedRecorderByPreview;
         private bool _pausedAutoRecordByPreview;
 
+        // 長時間録音・自動分割保存のセッション管理
+        public static string TempRecordingPartsRoot => Path.Combine(Path.GetTempPath(), "Caiqelle", "RecordingParts");
+        private readonly object _splitPartsLock = new();
+        private readonly List<(int Seq, string Path)> _tempPartFiles = new();
+        private readonly List<Task> _pendingPartExportTasks = new();
+        private volatile bool _hasAutoSplitOccurred;
+        private int _tempPartSequenceNumber;
+        private string? _currentRecordingSessionDir;
+
+        /// <summary>
+        /// アプリ強制終了等で一時フォルダーに残留した未回収パートファイルをすべて削除する（起動時掃除用）。
+        /// </summary>
+        public static void CleanupOrphanedTempRecordingParts()
+        {
+            try
+            {
+                string root = TempRecordingPartsRoot;
+                if (!Directory.Exists(root)) return;
+                Directory.Delete(root, recursive: true);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] CleanupOrphanedTempRecordingParts failed: {ex.Message}");
+            }
+        }
+
         public string PreviewRangeText
         {
             get
@@ -503,6 +531,7 @@ namespace Caiqelle.ViewModels
         [RelayCommand]
         private void ToggleRecorderPause()
         {
+            if (IsEditorMode) return;
             if (!IsRecorderMode || !IsRecorderRecording) return;
 
             if (!IsRecorderPaused)
@@ -561,7 +590,8 @@ namespace Caiqelle.ViewModels
             }
 
             _audioRewindService.Stop();
-            // 通常録音はリワインド保持時間（既定5分）で古いデータが破棄されないよう無制限RAMモードで記録
+            ResetSplitRecordingSessionState(deleteTempFiles: true);
+            // 通常録音はリワインド保持時間（既定5分）で古いデータが破棄されないよう音質別上限のRAMモードで記録
             _audioRewindService.Start(clearBuffer: true, forceStart: true, unlimitedCapacity: true);
             IsRecorderMode = true;
             _recorderAccumulatedElapsed = TimeSpan.Zero;
@@ -626,8 +656,24 @@ namespace Caiqelle.ViewModels
                     _audioRewindService.Pause();
                 }
 
-                // フォルダー選択UI経由で保存（テキストのみ / 音声のみ / テキストと音声）
-                await SaveAudioViaFolderSelectorAsync();
+                // 裏でバックグラウンド一時保存が走っている場合は完了を待機する
+                await WaitForPendingSplitPartExportsAsync();
+
+                bool isSplitMode;
+                lock (_splitPartsLock)
+                {
+                    isSplitMode = _hasAutoSplitOccurred || _tempPartFiles.Count > 0;
+                }
+
+                if (isSplitMode)
+                {
+                    await SaveSplitRecordingPartsAsync();
+                }
+                else
+                {
+                    // フォルダー選択UI経由で保存（テキストのみ / 音声のみ / テキストと音声）
+                    await SaveAudioViaFolderSelectorAsync();
+                }
 
                 if (IsEditorMode)
                 {
@@ -636,6 +682,7 @@ namespace Caiqelle.ViewModels
                 _pausedRecorderByPreview = false;
                 _pausedAutoRecordByPreview = false;
                 _preservedRewindPrefixClip = null;
+                ResetSplitRecordingSessionState(deleteTempFiles: true);
                 // 長時間録音で確保した RAM チャンクを保存完了後に即座に解放する
                 _audioRewindService.Stop(clearBuffer: true);
                 _recorderAccumulatedElapsed = TimeSpan.Zero;
@@ -651,6 +698,315 @@ namespace Caiqelle.ViewModels
                 StatusDetail = _settingsManager.IsAudioRewindEnabled
                     ? "自動リセットOFF/ON・分割録音、または直前の音声を保存できます"
                     : "「録音開始」を押すと新しい録音を開始します";
+            }
+        }
+
+        private void OnRecordingPartLimitReached(AudioChunkedSnapshot partSnapshot)
+        {
+            if (partSnapshot == null || partSnapshot.ValidBytes <= 0)
+            {
+                partSnapshot?.ReleaseChunks();
+                return;
+            }
+
+            bool isFirstSplit;
+            int partSeq;
+            string sessionDir;
+            lock (_splitPartsLock)
+            {
+                isFirstSplit = !_hasAutoSplitOccurred;
+                _hasAutoSplitOccurred = true;
+                _tempPartSequenceNumber++;
+                partSeq = _tempPartSequenceNumber;
+                if (string.IsNullOrWhiteSpace(_currentRecordingSessionDir))
+                {
+                    _currentRecordingSessionDir = Path.Combine(TempRecordingPartsRoot, $"session_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}");
+                }
+                sessionDir = _currentRecordingSessionDir;
+            }
+
+            if (isFirstSplit)
+            {
+                // 1回目の上限到達で「音声のみの保存モード」へ自動切替し、録音後自動文字起こしを無効化
+                if (_settingsManager.RecorderAutoExportMode != RecorderAutoExportMode.AudioOnly)
+                {
+                    _settingsManager.RecorderAutoExportMode = RecorderAutoExportMode.AudioOnly;
+                    _settingsManager.SaveSettings();
+                    _settingsManager.NotifyAudioSettingsChanged();
+                }
+
+                if (IsLiveTranscriptionRunning)
+                {
+                    StopLiveTranscription();
+                }
+
+                _notificationService.ShowNotification(
+                    "上限時間に達したためパートを一時保存し、音声のみの分割保存モードで録音を継続します",
+                    "\uE74E",
+                    durationMs: 6000);
+            }
+
+            var format = (AudioExportFormat)Math.Clamp(SelectedExportFormatIndex, 0, 2);
+            string ext = format switch
+            {
+                AudioExportFormat.M4a => ".m4a",
+                AudioExportFormat.Mp3 => ".mp3",
+                _ => ".wav"
+            };
+            string tempFilePath = Path.Combine(sessionDir, $"part_{partSeq:D2}{ext}");
+
+            Task exportTask = Task.Run(async () =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(sessionDir);
+                    var res = await _audioExportService.ExportChunkedAsync(partSnapshot, tempFilePath, format);
+                    if (res.Success && !string.IsNullOrWhiteSpace(res.OutputPath))
+                    {
+                        lock (_splitPartsLock)
+                        {
+                            _tempPartFiles.Add((partSeq, res.OutputPath));
+                        }
+                    }
+                    else
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Temp part export failed (part {partSeq}): {res.ErrorMessage}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Temp part export exception (part {partSeq}): {ex.Message}");
+                }
+                finally
+                {
+                    // エンコード完了後、旧チャンクの参照を破棄して即座に RAM を解放する
+                    partSnapshot.ReleaseChunks();
+                    AudioRingBuffer.RequestMemoryReclaimAsync();
+                }
+            });
+
+            lock (_splitPartsLock)
+            {
+                _pendingPartExportTasks.Add(exportTask);
+            }
+        }
+
+        private async Task WaitForPendingSplitPartExportsAsync()
+        {
+            Task[] pending;
+            lock (_splitPartsLock)
+            {
+                pending = _pendingPartExportTasks.Where(t => !t.IsCompleted).ToArray();
+            }
+
+            if (pending.Length == 0) return;
+
+            _notificationService.ShowSaveProgress("一時保存の完了を待機中...", 50, null);
+            try
+            {
+                await Task.WhenAll(pending);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] WaitForPendingSplitPartExportsAsync error: {ex.Message}");
+            }
+        }
+
+        private async Task SaveSplitRecordingPartsAsync()
+        {
+            if (IsExporting) return;
+
+            List<(int Seq, string Path)> savedTempParts;
+            lock (_splitPartsLock)
+            {
+                savedTempParts = _tempPartFiles
+                    .Where(p => File.Exists(p.Path))
+                    .OrderBy(p => p.Seq)
+                    .ToList();
+            }
+
+            // 最終パートは単一 byte[] 結合を行わずチャンク列のまま切り離す
+            var finalChunkedPart = _audioRewindService.DetachCurrentChunks();
+            bool hasFinalAudio = finalChunkedPart.ValidBytes > 0 && finalChunkedPart.Chunks.Count > 0;
+
+            if (savedTempParts.Count == 0 && !hasFinalAudio)
+            {
+                finalChunkedPart.ReleaseChunks();
+                _notificationService.ShowNotification("保存できる録音データがまだありません", "\uE7BA");
+                return;
+            }
+
+            string folder;
+            string baseName;
+            if (RequestSelectAudioFolder != null)
+            {
+                var (confirmed, selectedFolder, selectedBaseName) = await RequestSelectAudioFolder();
+                if (!confirmed)
+                {
+                    // フォルダー選択キャンセル時は一時ファイルを放置せず削除して終了する
+                    finalChunkedPart.ReleaseChunks();
+                    ResetSplitRecordingSessionState(deleteTempFiles: true);
+                    _notificationService.DismissSaveProgress();
+                    return;
+                }
+                folder = string.IsNullOrWhiteSpace(selectedFolder)
+                    ? _settingsManager.GetAudioRootFolderPath()
+                    : selectedFolder;
+                baseName = SanitizeAudioFileBaseName(selectedBaseName, "Caiqelle_Audio");
+            }
+            else
+            {
+                folder = _settingsManager.GetAudioRootFolderPath();
+                baseName = $"Caiqelle_Audio_{DateTime.Now:yyyyMMdd_HHmmss}";
+            }
+
+            Directory.CreateDirectory(folder);
+
+            var format = (AudioExportFormat)Math.Clamp(SelectedExportFormatIndex, 0, 2);
+            string ext = format switch
+            {
+                AudioExportFormat.M4a => ".m4a",
+                AudioExportFormat.Mp3 => ".mp3",
+                _ => ".wav"
+            };
+
+            IsExporting = true;
+            var writtenDestPaths = new List<string>();
+            using var saveCts = new CancellationTokenSource();
+            void CancelSave()
+            {
+                try { saveCts.Cancel(); } catch { }
+            }
+
+            try
+            {
+                int totalParts = savedTempParts.Count + (hasFinalAudio ? 1 : 0);
+                int partIndex = 0;
+
+                // 一時保存済みパート（1 〜 N-1）を保存先フォルダーへ連番移動
+                foreach (var tempPart in savedTempParts)
+                {
+                    saveCts.Token.ThrowIfCancellationRequested();
+                    partIndex++;
+                    string partExt = Path.GetExtension(tempPart.Path);
+                    if (string.IsNullOrWhiteSpace(partExt)) partExt = ext;
+                    string destPath = Path.Combine(folder, $"{baseName}_part{partIndex:D2}{partExt}");
+
+                    double pct = (double)(partIndex - 1) / Math.Max(1, totalParts) * 100.0;
+                    _notificationService.ShowSaveProgress($"音声を保存中... ({partIndex}/{totalParts})", pct, CancelSave);
+
+                    await Task.Run(() => MoveOrCopyFile(tempPart.Path, destPath), saveCts.Token);
+                    writtenDestPaths.Add(destPath);
+                }
+
+                // RAM 上の最終パートをチャンクストリーム経由で直接書き出し
+                if (hasFinalAudio)
+                {
+                    saveCts.Token.ThrowIfCancellationRequested();
+                    partIndex++;
+                    string finalPath = Path.Combine(folder, $"{baseName}_part{partIndex:D2}{ext}");
+                    double basePct = (double)(partIndex - 1) / Math.Max(1, totalParts) * 100.0;
+                    double spanPct = 100.0 / Math.Max(1, totalParts);
+
+                    var partProgress = new Progress<double>(p =>
+                    {
+                        if (!saveCts.IsCancellationRequested)
+                        {
+                            _notificationService.ShowSaveProgress(
+                                $"音声を保存中... ({partIndex}/{totalParts})",
+                                basePct + p * spanPct,
+                                CancelSave);
+                        }
+                    });
+
+                    var res = await _audioExportService.ExportChunkedAsync(finalChunkedPart, finalPath, format, saveCts.Token, partProgress);
+                    saveCts.Token.ThrowIfCancellationRequested();
+
+                    if (res.Success)
+                    {
+                        writtenDestPaths.Add(res.OutputPath);
+                    }
+                    else
+                    {
+                        _notificationService.CompleteSaveProgress("音声の保存に失敗しました。保存先の権限や空き容量をご確認ください", isSuccess: false, durationMs: 4500);
+                        return;
+                    }
+                }
+
+                _notificationService.CompleteSaveProgress($"音声のみ保存しました（全{writtenDestPaths.Count}パート）", isSuccess: true);
+            }
+            catch (OperationCanceledException)
+            {
+                foreach (string p in writtenDestPaths)
+                {
+                    TryDeleteFileSafely(p);
+                }
+                _notificationService.CompleteSaveProgress("保存をキャンセルしました", isSuccess: false, durationMs: 3500);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] SaveSplitRecordingPartsAsync failed: {ex.Message}");
+                _notificationService.CompleteSaveProgress("保存に失敗しました。保存先の権限や空き容量をご確認ください", isSuccess: false, durationMs: 4500);
+            }
+            finally
+            {
+                finalChunkedPart.ReleaseChunks();
+                AudioRingBuffer.RequestMemoryReclaimAsync();
+                ResetSplitRecordingSessionState(deleteTempFiles: true);
+                IsExporting = false;
+            }
+        }
+
+        private static void MoveOrCopyFile(string sourcePath, string destPath)
+        {
+            if (File.Exists(destPath))
+            {
+                File.Delete(destPath);
+            }
+            try
+            {
+                File.Move(sourcePath, destPath);
+            }
+            catch (IOException)
+            {
+                // 異なるドライブ間など Move できない場合はコピー後に元ファイルを削除
+                File.Copy(sourcePath, destPath, overwrite: true);
+                TryDeleteFileSafely(sourcePath);
+            }
+        }
+
+        private void ResetSplitRecordingSessionState(bool deleteTempFiles)
+        {
+            List<string> pathsToDelete;
+            string? sessionDirToDelete;
+            lock (_splitPartsLock)
+            {
+                pathsToDelete = _tempPartFiles.Select(p => p.Path).ToList();
+                sessionDirToDelete = _currentRecordingSessionDir;
+                _tempPartFiles.Clear();
+                _pendingPartExportTasks.Clear();
+                _hasAutoSplitOccurred = false;
+                _tempPartSequenceNumber = 0;
+                _currentRecordingSessionDir = null;
+            }
+
+            if (deleteTempFiles)
+            {
+                foreach (string path in pathsToDelete)
+                {
+                    TryDeleteFileSafely(path);
+                }
+                if (!string.IsNullOrWhiteSpace(sessionDirToDelete))
+                {
+                    try
+                    {
+                        if (Directory.Exists(sessionDirToDelete))
+                        {
+                            Directory.Delete(sessionDirToDelete, recursive: true);
+                        }
+                    }
+                    catch { }
+                }
             }
         }
 
@@ -1190,6 +1546,7 @@ namespace Caiqelle.ViewModels
         [RelayCommand]
         private void TogglePauseResume()
         {
+            if (IsEditorMode) return;
             if (!_audioRewindService.IsRunning)
             {
                 _settingsManager.IsAudioRewindEnabled = true;

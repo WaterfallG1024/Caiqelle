@@ -606,6 +606,101 @@ namespace Caiqelle.Tests
             Assert.False(ViewModels.AudioRewindViewModel.MatchesTranscriptSearch(seg, "予算"));
         }
 
+        [Fact]
+        public void AudioQualitySpec_MaxPartDuration_MatchesSpecAndStaysUnder2GB()
+        {
+            const long twoGiB = 2L * 1024 * 1024 * 1024;
+
+            var low = AudioQualitySpec.FromPreset(AudioQualityPreset.Low);
+            var medium = AudioQualitySpec.FromPreset(AudioQualityPreset.Medium);
+            var high = AudioQualitySpec.FromPreset(AudioQualityPreset.High);
+            var ultra = AudioQualitySpec.FromPreset(AudioQualityPreset.Ultra);
+
+            Assert.Equal(3 * 3600, low.MaxPartDurationSeconds);
+            Assert.Equal(3 * 3600, medium.MaxPartDurationSeconds);
+            Assert.Equal(150 * 60, high.MaxPartDurationSeconds);
+            Assert.Equal(2 * 3600, ultra.MaxPartDurationSeconds);
+
+            Assert.True(low.MaxPartBytes < twoGiB);
+            Assert.True(medium.MaxPartBytes < twoGiB);
+            Assert.True(high.MaxPartBytes < twoGiB);
+            Assert.True(ultra.MaxPartBytes < twoGiB);
+        }
+
+        [Fact]
+        public void AudioRingBuffer_AutoSplitsLosslesslyOnPartLimit()
+        {
+            var buf = new AudioRingBuffer(capacitySeconds: 300, preset: AudioQualityPreset.Low);
+            buf.Reconfigure(300, AudioQualityPreset.Low, unlimitedCapacity: true);
+            long partLimitBytes = buf.QualitySpec.BytesPerSecond * 2L; // テスト用に2秒上限へ設定
+            buf.SetCustomPartLimitBytesForTesting(partLimitBytes);
+
+            var detachedParts = new System.Collections.Generic.List<AudioChunkedSnapshot>();
+            buf.PartLimitReached += part => detachedParts.Add(part);
+
+            // 合計 5 秒分を書き込み（2秒 + 2秒 + 残り1秒）
+            byte[] oneSec = CreateConstantPcm16(buf.QualitySpec.BytesPerSecond, 1234);
+            for (int i = 0; i < 5; i++)
+            {
+                buf.WritePcm16(oneSec);
+            }
+
+            Assert.Equal(2, detachedParts.Count);
+            Assert.Equal(partLimitBytes, detachedParts[0].ValidBytes);
+            Assert.Equal(partLimitBytes, detachedParts[1].ValidBytes);
+            Assert.Equal(buf.QualitySpec.BytesPerSecond, buf.ValidByteCount);
+
+            foreach (var p in detachedParts)
+            {
+                p.ReleaseChunks();
+                Assert.Empty(p.Chunks);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task AudioExportService_ExportChunkedAsync_WritesWavAndM4aFrom24Bit()
+        {
+            var buf = new AudioRingBuffer(capacitySeconds: 60, preset: AudioQualityPreset.Ultra);
+            buf.Reconfigure(60, AudioQualityPreset.Ultra, unlimitedCapacity: true);
+
+            // Ultra (48kHz / 24bit / Stereo) 0.5秒分を書き込み
+            int halfSecBytes = buf.QualitySpec.BytesPerSecond / 2;
+            var pcm24 = new byte[halfSecBytes];
+            for (int i = 0; i + 2 < pcm24.Length; i += 3)
+            {
+                pcm24[i] = 0x00;
+                pcm24[i + 1] = 0x10;
+                pcm24[i + 2] = 0x08;
+            }
+            buf.WritePcm16(pcm24);
+
+            var snapshot = buf.DetachCurrentChunks();
+            Assert.Equal(halfSecBytes, snapshot.ValidBytes);
+
+            string tempDir = Path.Combine(Path.GetTempPath(), $"CaiqelleChunkedTest_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                using var exporter = new AudioExportService();
+                string wavPath = Path.Combine(tempDir, "test_part01.wav");
+                var wavRes = await exporter.ExportChunkedAsync(snapshot, wavPath, AudioExportFormat.Wav);
+                Assert.True(wavRes.Success);
+                Assert.True(File.Exists(wavRes.OutputPath));
+                Assert.True(new FileInfo(wavRes.OutputPath).Length > halfSecBytes);
+
+                string m4aPath = Path.Combine(tempDir, "test_part01.m4a");
+                var m4aRes = await exporter.ExportChunkedAsync(snapshot, m4aPath, AudioExportFormat.M4a);
+                Assert.True(m4aRes.Success);
+                Assert.True(File.Exists(m4aRes.OutputPath));
+                Assert.True(new FileInfo(m4aRes.OutputPath).Length > 0);
+            }
+            finally
+            {
+                snapshot.ReleaseChunks();
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        }
+
         private static byte[] CreateConstantPcm16(int byteLength, short value)
         {
             var buf = new byte[byteLength];

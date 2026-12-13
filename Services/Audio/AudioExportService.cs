@@ -41,6 +41,122 @@ namespace Caiqelle.Services.Audio
             return Task.Run(() => ExportInternal(clip, outputPath, format, cancellationToken, progress), cancellationToken);
         }
 
+        /// <summary>
+        /// チャンク列を単一 byte[] に結合せずストリーム経由で直接ファイルへ書き出す（長時間録音・自動分割保存用）。
+        /// </summary>
+        public Task<AudioExportResult> ExportChunkedAsync(
+            AudioChunkedSnapshot snapshot,
+            string outputPath,
+            AudioExportFormat format,
+            CancellationToken cancellationToken = default,
+            IProgress<double>? progress = null)
+        {
+            return Task.Run(() => ExportChunkedInternal(snapshot, outputPath, format, cancellationToken, progress), cancellationToken);
+        }
+
+        private AudioExportResult ExportChunkedInternal(
+            AudioChunkedSnapshot snapshot,
+            string outputPath,
+            AudioExportFormat format,
+            CancellationToken cancellationToken,
+            IProgress<double>? progress)
+        {
+            if (snapshot == null || snapshot.ValidBytes <= 0 || snapshot.Chunks.Count == 0)
+            {
+                return new AudioExportResult(false, outputPath, format, false, "書き出す音声データがありません。");
+            }
+
+            if (string.IsNullOrWhiteSpace(outputPath))
+            {
+                return new AudioExportResult(false, outputPath, format, false, "保存先パスが無効です。");
+            }
+
+            try
+            {
+                string? dir = Path.GetDirectoryName(outputPath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(0.0);
+
+                var waveFormat = new WaveFormat(snapshot.SampleRate, snapshot.BitsPerSample, snapshot.Channels);
+
+                if (format == AudioExportFormat.Wav)
+                {
+                    WriteChunkedWav(snapshot, waveFormat, outputPath, cancellationToken, progress);
+                    progress?.Report(1.0);
+                    return new AudioExportResult(true, outputPath, AudioExportFormat.Wav, false);
+                }
+
+                try
+                {
+                    EnsureMediaFoundationStarted();
+                    int bitrate = AudioQualitySpec.FromPreset(snapshot.QualityPreset).ExportBitrateBps;
+
+                    IWaveProvider sourceProvider = new ChunkedPcmWaveProvider(snapshot, waveFormat);
+                    long encoderTotalBytes = snapshot.ValidBytes;
+                    if (snapshot.BitsPerSample == 24)
+                    {
+                        // 24bit → 16bit をストリーム単位で逐次変換し、全量配列コピーによるメモリ倍増を防ぐ
+                        sourceProvider = new Pcm24To16StreamWaveProvider(sourceProvider);
+                        encoderTotalBytes = (snapshot.ValidBytes / 3) * 2;
+                    }
+
+                    var progressProvider = new ProgressReportingWaveProvider(sourceProvider, encoderTotalBytes, progress, cancellationToken);
+
+                    if (format == AudioExportFormat.M4a)
+                    {
+                        int aacBitrate = Math.Min(bitrate, 192000);
+                        MediaFoundationEncoder.EncodeToAac(progressProvider, outputPath, aacBitrate);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        progress?.Report(1.0);
+                        return new AudioExportResult(true, outputPath, AudioExportFormat.M4a, false);
+                    }
+                    else
+                    {
+                        MediaFoundationEncoder.EncodeToMp3(progressProvider, outputPath, bitrate);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        progress?.Report(1.0);
+                        return new AudioExportResult(true, outputPath, AudioExportFormat.Mp3, false);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    TryDeletePartialFile(outputPath);
+                    throw;
+                }
+                catch (Exception mfEx)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        TryDeletePartialFile(outputPath);
+                        throw new OperationCanceledException(cancellationToken);
+                    }
+
+                    System.Diagnostics.Debug.WriteLine($"[AudioExportService] MediaFoundation chunked encode failed ({format}), falling back to WAV: {mfEx.Message}");
+                    TryDeletePartialFile(outputPath);
+                    string fallbackPath = Path.ChangeExtension(outputPath, ".wav");
+                    WriteChunkedWav(snapshot, waveFormat, fallbackPath, cancellationToken, progress);
+                    progress?.Report(1.0);
+                    return new AudioExportResult(true, fallbackPath, AudioExportFormat.Wav, true, "指定形式への変換に失敗したため、WAV形式で保存しました。");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                TryDeletePartialFile(outputPath);
+                return new AudioExportResult(false, outputPath, format, false, "書き出しがキャンセルされました。");
+            }
+            catch (Exception ex)
+            {
+                TryDeletePartialFile(outputPath);
+                System.Diagnostics.Debug.WriteLine($"[AudioExportService] ExportChunked failed: {ex.Message}");
+                return new AudioExportResult(false, outputPath, format, false, "音声ファイルの保存に失敗しました。");
+            }
+        }
+
         private AudioExportResult ExportInternal(
             AudioClipSnapshot clip,
             string outputPath,
@@ -157,6 +273,137 @@ namespace Caiqelle.Services.Audio
                 }
             }
             catch { }
+        }
+
+        private sealed class ChunkedPcmWaveProvider : IWaveProvider
+        {
+            private readonly System.Collections.Generic.IReadOnlyList<byte[]> _chunks;
+            private readonly int _chunkSizeBytes;
+            private readonly long _totalValidBytes;
+            private long _position;
+
+            public WaveFormat WaveFormat { get; }
+
+            public ChunkedPcmWaveProvider(AudioChunkedSnapshot snapshot, WaveFormat waveFormat)
+            {
+                _chunks = snapshot.Chunks;
+                _chunkSizeBytes = snapshot.ChunkSizeBytes;
+                _totalValidBytes = snapshot.ValidBytes;
+                WaveFormat = waveFormat;
+            }
+
+            public int Read(byte[] buffer, int offset, int count)
+            {
+                return Read(buffer.AsSpan(offset, count));
+            }
+
+            public int Read(Span<byte> buffer)
+            {
+                if (_position >= _totalValidBytes || buffer.Length == 0) return 0;
+
+                int totalRead = 0;
+                int maxToRead = (int)Math.Min(buffer.Length, _totalValidBytes - _position);
+                while (totalRead < maxToRead)
+                {
+                    int chunkIdx = (int)(_position / _chunkSizeBytes);
+                    int inChunkOffset = (int)(_position % _chunkSizeBytes);
+                    if (chunkIdx < 0 || chunkIdx >= _chunks.Count) break;
+
+                    byte[] chunk = _chunks[chunkIdx];
+                    int availInChunk = Math.Min(chunk.Length, _chunkSizeBytes) - inChunkOffset;
+                    if (availInChunk <= 0) break;
+
+                    int toCopy = Math.Min(maxToRead - totalRead, availInChunk);
+                    chunk.AsSpan(inChunkOffset, toCopy).CopyTo(buffer.Slice(totalRead, toCopy));
+                    _position += toCopy;
+                    totalRead += toCopy;
+                }
+
+                return totalRead;
+            }
+        }
+
+        private sealed class Pcm24To16StreamWaveProvider : IWaveProvider
+        {
+            private readonly IWaveProvider _source24;
+            private byte[] _scratch24 = Array.Empty<byte>();
+
+            public WaveFormat WaveFormat { get; }
+
+            public Pcm24To16StreamWaveProvider(IWaveProvider source24)
+            {
+                _source24 = source24;
+                WaveFormat = new WaveFormat(source24.WaveFormat.SampleRate, 16, source24.WaveFormat.Channels);
+            }
+
+            public int Read(byte[] buffer, int offset, int count)
+            {
+                return Read(buffer.AsSpan(offset, count));
+            }
+
+            public int Read(Span<byte> buffer)
+            {
+                int frameBytes16 = WaveFormat.Channels * 2;
+                int alignedOutBytes = buffer.Length - (buffer.Length % frameBytes16);
+                if (alignedOutBytes <= 0) return 0;
+
+                int sampleCount = alignedOutBytes / 2;
+                int requiredInBytes = sampleCount * 3;
+                if (_scratch24.Length < requiredInBytes)
+                {
+                    _scratch24 = new byte[requiredInBytes];
+                }
+
+                int readIn = _source24.Read(_scratch24.AsSpan(0, requiredInBytes));
+                int readSamples = readIn / 3;
+                for (int i = 0; i < readSamples; i++)
+                {
+                    int s24 = _scratch24[i * 3] | (_scratch24[i * 3 + 1] << 8) | ((sbyte)_scratch24[i * 3 + 2] << 16);
+                    int rounded = Math.Clamp((s24 + 128) >> 8, short.MinValue, short.MaxValue);
+                    buffer[i * 2] = (byte)(rounded & 0xFF);
+                    buffer[i * 2 + 1] = (byte)((rounded >> 8) & 0xFF);
+                }
+
+                return readSamples * 2;
+            }
+        }
+
+        private static void WriteChunkedWav(
+            AudioChunkedSnapshot snapshot,
+            WaveFormat waveFormat,
+            string outputPath,
+            CancellationToken cancellationToken,
+            IProgress<double>? progress)
+        {
+            using var writer = new WaveFileWriter(outputPath, waveFormat);
+            long remaining = snapshot.ValidBytes;
+            long written = 0;
+            long total = Math.Max(1, snapshot.ValidBytes);
+            int lastPct = -1;
+
+            for (int i = 0; i < snapshot.Chunks.Count && remaining > 0; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                byte[] chunk = snapshot.Chunks[i];
+                int toWrite = (int)Math.Min(remaining, Math.Min(chunk.Length, snapshot.ChunkSizeBytes));
+                if (toWrite <= 0) break;
+
+                writer.Write(chunk, 0, toWrite);
+                remaining -= toWrite;
+                written += toWrite;
+
+                if (progress != null)
+                {
+                    double ratio = Math.Clamp((double)written / total, 0.0, 0.99);
+                    int pct = (int)(ratio * 100.0);
+                    if (pct != lastPct)
+                    {
+                        lastPct = pct;
+                        progress.Report(ratio);
+                    }
+                }
+            }
+            writer.Flush();
         }
 
         private sealed class ProgressReportingWaveProvider : IWaveProvider

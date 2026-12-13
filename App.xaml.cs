@@ -105,6 +105,9 @@ namespace Caiqelle
             Services = ConfigureServices();
             InitializeComponent();
 
+            // 前回の異常終了等で残留した長時間録音の一時パートファイルをバックグラウンドで掃除する
+            _ = Task.Run(ViewModels.AudioRewindViewModel.CleanupOrphanedTempRecordingParts);
+
             const string eventName = @"Local\Caiqelle_ShowWindowEvent";
 
             // IPCスレッドの開始
