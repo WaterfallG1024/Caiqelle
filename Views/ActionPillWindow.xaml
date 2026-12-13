@@ -40,7 +40,7 @@
             </Storyboard>
         </Grid.Resources>
 
-        <!-- DynamicCapsule 非展開時と同一サイズ (192x62, CornerRadius=31) -->
+        <!-- 非展開時のサイズ (192x62, CornerRadius=31) -->
         <Border x:Name="CapsuleBorder"
                 Width="192"
                 Height="62"
