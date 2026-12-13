@@ -35,6 +35,14 @@ namespace Caiqelle.Services
             }
         }
 
+        public void ActivateForTextInput()
+        {
+            if (!_disposed)
+            {
+                _window?.ActivateForTextInput();
+            }
+        }
+
         public bool IsShowing(string ownerKey) =>
             !_disposed && _window != null && _window.IsBarVisible && string.Equals(_activeOwnerKey, ownerKey, StringComparison.Ordinal);
 

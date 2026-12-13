@@ -229,14 +229,9 @@
                         </Grid>
                     </StackPanel>
 
-                    <!-- 録音中: 一時停止・ライブ文字起こし操作 -->
-                    <Grid x:Name="RecordingActionGrid" ColumnSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
+                    <!-- 録音中: 一時停止操作 -->
+                    <Grid x:Name="RecordingActionGrid">
                         <Button x:Name="PauseResumeButton"
-                                Grid.Column="0"
                                 HorizontalAlignment="Stretch"
                                 Click="PauseResumeButton_Click"
                                 Padding="8,6"
@@ -246,20 +241,6 @@
                             <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
                                 <FontIcon x:Name="PauseResumeIcon" Glyph="&#xE769;" FontSize="12" Foreground="White"/>
                                 <TextBlock x:Name="PauseResumeLabel" Text="一時停止" FontSize="11.5" Foreground="White"/>
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="LiveTranscriptButton"
-                                Grid.Column="1"
-                                HorizontalAlignment="Stretch"
-                                Click="LiveTranscriptButton_Click"
-                                Padding="8,6"
-                                CornerRadius="8"
-                                Background="#24FFFFFF"
-                                BorderBrush="#28FFFFFF"
-                                ToolTipService.ToolTip="ライブ文字起こしをON/OFF">
-                            <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                <FontIcon x:Name="LiveTranscriptIcon" Glyph="&#xE8D2;" FontSize="12" Foreground="White"/>
-                                <TextBlock x:Name="LiveTranscriptLabel" Text="文字起こし" FontSize="11.5" Foreground="White"/>
                             </StackPanel>
                         </Button>
                     </Grid>
@@ -394,19 +375,27 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- 上部アクションバー（検索 / コピー / 保存 / 削除） -->
+            <!-- 上部アクションバー（文字起こし開始/停止 / 検索 / コピー / 保存 / 削除） -->
             <Grid Grid.Row="0" ColumnSpacing="6">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0"
-                           Text="文字起こし"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           Foreground="#CCFFFFFF"
-                           VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                <Button x:Name="LiveTranscriptButton"
+                        Grid.Column="0"
+                        Click="LiveTranscriptButton_Click"
+                        Padding="10,4"
+                        CornerRadius="6"
+                        Background="#B8E11D48"
+                        BorderBrush="#40FFFFFF"
+                        ToolTipService.ToolTip="ライブ文字起こしを開始 / 停止">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon x:Name="LiveTranscriptIcon" Glyph="&#xE8D2;" FontSize="11.5" Foreground="White"/>
+                        <TextBlock x:Name="LiveTranscriptLabel" Text="文字起こし開始" FontSize="11.5" FontWeight="SemiBold" Foreground="White"/>
+                    </StackPanel>
+                </Button>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
                     <Button Click="SearchToggleButton_Click"
                             Padding="7,4"
                             CornerRadius="6"
@@ -485,51 +474,78 @@
                 </Grid>
             </StackPanel>
 
-            <ScrollViewer x:Name="TranscriptScrollViewer"
-                          Grid.Row="2"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="6" Padding="2,0,6,2">
-                    <ItemsControl x:Name="TranscriptItemsControl">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="audio:AudioTranscriptSegment">
-                                <StackPanel Spacing="1" Margin="0,0,0,5">
-                                    <Button Visibility="{x:Bind HasSpeaker}"
-                                            Tag="{x:Bind SpeakerBadge}"
-                                            Click="SpeakerBadgeButton_Click"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Padding="0"
-                                            MinWidth="0"
-                                            MinHeight="0"
-                                            ToolTipService.ToolTip="クリックして話者名を一括変更">
-                                        <TextBlock x:Name="CapsuleSegmentSpeakerText"
-                                                   Text="{x:Bind SpeakerBadge}"
-                                                   FontSize="11"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="#FF70D6FF"/>
-                                    </Button>
-                                    <TextBlock x:Name="CapsuleSegmentBodyText"
-                                               Text="{x:Bind Text}"
-                                               FontSize="13"
-                                               LineHeight="20"
-                                               Foreground="White"
-                                               TextWrapping="Wrap"
-                                               IsTextSelectionEnabled="True"/>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+            <Grid Grid.Row="2">
+                <ScrollViewer x:Name="TranscriptScrollViewer"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="6" Padding="2,0,6,2">
+                        <ItemsControl x:Name="TranscriptItemsControl">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="audio:AudioTranscriptSegment">
+                                    <StackPanel Spacing="1" Margin="0,0,0,5">
+                                        <Button Visibility="{x:Bind HasSpeaker}"
+                                                Tag="{x:Bind SpeakerBadge}"
+                                                Click="SpeakerBadgeButton_Click"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Padding="0"
+                                                MinWidth="0"
+                                                MinHeight="0"
+                                                ToolTipService.ToolTip="クリックして話者名を一括変更">
+                                            <TextBlock x:Name="CapsuleSegmentSpeakerText"
+                                                       Text="{x:Bind SpeakerBadge}"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#FF70D6FF"/>
+                                        </Button>
+                                        <TextBlock x:Name="CapsuleSegmentBodyText"
+                                                   Text="{x:Bind Text}"
+                                                   FontSize="13"
+                                                   LineHeight="20"
+                                                   Foreground="White"
+                                                   TextWrapping="Wrap"
+                                                   IsTextSelectionEnabled="True"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
-                    <!-- 認識中の仮テキスト -->
-                    <TextBlock x:Name="DraftTextBlock"
+                        <!-- 認識中の仮テキスト -->
+                        <TextBlock x:Name="DraftTextBlock"
+                                   FontSize="12"
+                                   Foreground="#AAFFFFFF"
+                                   FontStyle="Italic"
+                                   TextWrapping="Wrap"
+                                   Visibility="Collapsed"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel x:Name="TranscriptEmptyStatePanel"
+                            Spacing="10"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Padding="16"
+                            Visibility="Collapsed">
+                    <FontIcon Glyph="&#xE8D2;" FontSize="26" Foreground="#88FFFFFF" HorizontalAlignment="Center"/>
+                    <TextBlock Text="文字起こしを開始すると、ここにリアルタイムでテキストが表示されます"
                                FontSize="12"
-                               Foreground="#AAFFFFFF"
-                               FontStyle="Italic"
+                               Foreground="#B3FFFFFF"
+                               TextAlignment="Center"
                                TextWrapping="Wrap"
-                               Visibility="Collapsed"/>
+                               MaxWidth="280"/>
+                    <Button Click="LiveTranscriptButton_Click"
+                            HorizontalAlignment="Center"
+                            Padding="14,7"
+                            CornerRadius="8"
+                            Background="#B8E11D48"
+                            BorderBrush="#40FFFFFF">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE768;" FontSize="11.5" Foreground="White"/>
+                            <TextBlock Text="文字起こしを開始" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
-            </ScrollViewer>
+            </Grid>
 
             <TextBlock x:Name="TranscriptStatusFooter"
                        Grid.Row="3"

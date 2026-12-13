@@ -539,7 +539,8 @@ namespace Caiqelle.ViewModels
             }
 
             _audioRewindService.Stop();
-            _audioRewindService.Start(clearBuffer: true, forceStart: true);
+            // 通常録音はリワインド保持時間（既定5分）で古いデータが破棄されないよう無制限RAMモードで記録
+            _audioRewindService.Start(clearBuffer: true, forceStart: true, unlimitedCapacity: true);
             IsRecorderMode = true;
             _recorderAccumulatedElapsed = TimeSpan.Zero;
             _recorderStartedUtc = DateTimeOffset.UtcNow;
@@ -614,7 +615,8 @@ namespace Caiqelle.ViewModels
                 }
 
                 _preservedRewindPrefixClip = null;
-                _audioRewindService.Stop();
+                // 長時間録音で確保した RAM チャンクを保存完了後に即座に解放する
+                _audioRewindService.Stop(clearBuffer: true);
                 _recorderAccumulatedElapsed = TimeSpan.Zero;
                 RecorderTimerText = "00:00";
 

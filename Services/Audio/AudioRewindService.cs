@@ -51,6 +51,7 @@ namespace Caiqelle.Services.Audio
         public AudioQualitySpec CurrentQualitySpec => _ringBuffer.QualitySpec;
         public string? LastWarningMessage => _lastWarningMessage;
         public int CapacitySeconds => _ringBuffer.CapacitySeconds;
+        public bool IsUnlimitedCapacity => _ringBuffer.IsUnlimitedCapacity;
         public TimeSpan BufferedDuration => _ringBuffer.BufferedDuration;
         public long TotalBytesWritten => _ringBuffer.TotalBytesWritten;
         public long OldestAvailableBytePosition => _ringBuffer.OldestAvailableBytePosition;
@@ -64,7 +65,7 @@ namespace Caiqelle.Services.Audio
             AllocateMixBuffersUnsafe(_currentSpec);
         }
 
-        public void Start(bool clearBuffer = false, bool forceStart = false)
+        public void Start(bool clearBuffer = false, bool forceStart = false, bool unlimitedCapacity = false)
         {
             CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
@@ -74,7 +75,7 @@ namespace Caiqelle.Services.Audio
 
                 _currentSource = _settingsManager.AudioRewindSource;
                 _currentSpec = AudioQualitySpec.FromPreset(_settingsManager.AudioRewindQuality);
-                _ringBuffer.Reconfigure(_settingsManager.AudioRewindDurationSeconds, _currentSpec.Preset);
+                _ringBuffer.Reconfigure(_settingsManager.AudioRewindDurationSeconds, _currentSpec.Preset, unlimitedCapacity);
                 AllocateMixBuffersUnsafe(_currentSpec);
                 if (clearBuffer)
                 {
@@ -186,7 +187,7 @@ namespace Caiqelle.Services.Audio
             {
                 if (_currentSpec.Preset == preset) return;
                 _currentSpec = AudioQualitySpec.FromPreset(preset);
-                _ringBuffer.Reconfigure(_ringBuffer.CapacitySeconds, preset);
+                _ringBuffer.Reconfigure(_ringBuffer.CapacitySeconds, preset, _ringBuffer.IsUnlimitedCapacity);
                 AllocateMixBuffersUnsafe(_currentSpec);
 
                 if (_isRunning)

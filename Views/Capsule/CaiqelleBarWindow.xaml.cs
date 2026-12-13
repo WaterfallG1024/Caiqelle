@@ -59,6 +59,38 @@ namespace Caiqelle.Views.Capsule
             NativeMethods.SetForegroundWindow(_hwnd);
         }
 
+        public void ActivateForTextInput()
+        {
+            if (_isClosed) return;
+            SetActivateable(true);
+            EnsureTopMost();
+            NativeMethods.SetForegroundWindow(_hwnd);
+        }
+
+        private void SetActivateable(bool canActivate)
+        {
+            if (_isClosed) return;
+            const int GWL_EXSTYLE = -20;
+            const int WS_EX_NOACTIVATE = 0x08000000;
+            const uint SWP_NOMOVE = 0x0002;
+            const uint SWP_NOSIZE = 0x0001;
+            const uint SWP_NOZORDER = 0x0004;
+            const uint SWP_NOACTIVATE = 0x0010;
+            const uint SWP_FRAMECHANGED = 0x0020;
+
+            int exStyle = GetWindowLong(_hwnd, GWL_EXSTYLE);
+            int newExStyle = canActivate
+                ? (exStyle & ~WS_EX_NOACTIVATE)
+                : (exStyle | WS_EX_NOACTIVATE);
+
+            if (newExStyle != exStyle)
+            {
+                SetWindowLong(_hwnd, GWL_EXSTYLE, newExStyle);
+                SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
+        }
+
         public event Action<bool>? ExpandedStateChanged;
         public event Action<bool>? OrientationChanged;
         public event Action<string[]>? FilesDropped;
@@ -315,6 +347,8 @@ namespace Caiqelle.Views.Capsule
         {
             if (_isClosed || _isExpanded == expanded) return;
             _isExpanded = expanded;
+
+            SetActivateable(_isExpanded);
 
             bool isVertical = IsVerticalLayout;
 

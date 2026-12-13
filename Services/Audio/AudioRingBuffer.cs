@@ -272,9 +272,13 @@ namespace Caiqelle.Services.Audio
         private AudioQualitySpec _spec;
         private int _bytesPerPeakBucket;
         private int _chunkSizeBytes;
+        // 単一 byte[] 配列上限（約 2GB）と OOM 回避のための安全上限（約 1.77GB: 中音質で約 3 時間、低音質で約 11 時間）
+        private const long MaxUnlimitedCapacityBytes = 1_900_000_000L;
+
         private int _capacitySeconds;
         private long _capacityBytes;
         private int _maxPeakBuckets;
+        private bool _isUnlimitedCapacity;
 
         // 時系列順に並ぶオンデマンド PCM チャンク列と、先頭チャンクの絶対開始バイト位置
         private readonly List<byte[]> _chunks = new();
@@ -313,6 +317,11 @@ namespace Caiqelle.Services.Audio
             get { lock (_lock) { return _capacitySeconds; } }
         }
 
+        public bool IsUnlimitedCapacity
+        {
+            get { lock (_lock) { return _isUnlimitedCapacity; } }
+        }
+
         public TimeSpan BufferedDuration
         {
             get
@@ -343,21 +352,21 @@ namespace Caiqelle.Services.Audio
         /// 保持秒数や音質プリセットを変更する。
         /// 音質が同じ場合は既存の録音データをリセットせずそのまま保持（短縮時は古い部分のみ切り捨て）する。
         /// </summary>
-        public void Reconfigure(int capacitySeconds, AudioQualityPreset preset)
+        public void Reconfigure(int capacitySeconds, AudioQualityPreset preset, bool unlimitedCapacity = false)
         {
             int clamped = Math.Clamp(capacitySeconds, 10, 1800);
             bool releasedMemory = false;
 
             lock (_lock)
             {
-                if (_capacitySeconds == clamped && _spec.Preset == preset) return;
+                if (_capacitySeconds == clamped && _spec.Preset == preset && _isUnlimitedCapacity == unlimitedCapacity) return;
 
                 if (_spec.Preset == preset)
                 {
-                    // 同一音質なら録音データを維持したまま保持秒数だけを更新
+                    // 同一音質なら録音データを維持したまま保持秒数・無制限モードだけを更新
                     _capacitySeconds = clamped;
-                    _capacityBytes = (long)_capacitySeconds * _spec.BytesPerSecond;
-                    _maxPeakBuckets = _capacitySeconds * PeakBucketsPerSecond;
+                    _isUnlimitedCapacity = unlimitedCapacity;
+                    ApplyCapacityLimitsUnsafe();
 
                     if (_validBytes > _capacityBytes)
                     {
@@ -378,6 +387,7 @@ namespace Caiqelle.Services.Audio
                 {
                     // 音質プリセットが変わる場合のみフォーマット変更のため全クリア
                     _capacitySeconds = clamped;
+                    _isUnlimitedCapacity = unlimitedCapacity;
                     _spec = AudioQualitySpec.FromPreset(preset);
                     ApplySpecMetricsUnsafe();
                     releasedMemory = _chunks.Count > 0;
@@ -397,8 +407,13 @@ namespace Caiqelle.Services.Audio
         public void Resize(int capacitySeconds)
         {
             AudioQualityPreset currentPreset;
-            lock (_lock) { currentPreset = _spec.Preset; }
-            Reconfigure(capacitySeconds, currentPreset);
+            bool currentUnlimited;
+            lock (_lock)
+            {
+                currentPreset = _spec.Preset;
+                currentUnlimited = _isUnlimitedCapacity;
+            }
+            Reconfigure(capacitySeconds, currentPreset, currentUnlimited);
         }
 
         /// <summary>
@@ -551,10 +566,12 @@ namespace Caiqelle.Services.Audio
             lock (_lock)
             {
                 float[] result = _peakQueue.Count > 0 ? _peakQueue.ToArray() : Array.Empty<float>();
+                double bufferedSec = (double)_validBytes / _spec.BytesPerSecond;
+                double capacitySec = _isUnlimitedCapacity ? Math.Max(_capacitySeconds, bufferedSec) : _capacitySeconds;
                 return new AudioWaveformSnapshot(
                     result,
-                    TimeSpan.FromSeconds((double)_validBytes / _spec.BytesPerSecond),
-                    TimeSpan.FromSeconds(_capacitySeconds),
+                    TimeSpan.FromSeconds(bufferedSec),
+                    TimeSpan.FromSeconds(capacitySec),
                     DateTimeOffset.UtcNow);
             }
         }
@@ -568,8 +585,10 @@ namespace Caiqelle.Services.Audio
             {
                 var now = DateTimeOffset.UtcNow;
                 float[] peaks = _peakQueue.Count > 0 ? _peakQueue.ToArray() : Array.Empty<float>();
-                var duration = TimeSpan.FromSeconds((double)_validBytes / _spec.BytesPerSecond);
-                var waveform = new AudioWaveformSnapshot(peaks, duration, TimeSpan.FromSeconds(_capacitySeconds), now);
+                double bufferedSec = (double)_validBytes / _spec.BytesPerSecond;
+                double capacitySec = _isUnlimitedCapacity ? Math.Max(_capacitySeconds, bufferedSec) : _capacitySeconds;
+                var duration = TimeSpan.FromSeconds(bufferedSec);
+                var waveform = new AudioWaveformSnapshot(peaks, duration, TimeSpan.FromSeconds(capacitySec), now);
 
                 int frameBytes = _spec.BytesPerFrame;
                 int copyLen = (int)AlignToFrame(_validBytes, frameBytes);
@@ -709,8 +728,22 @@ namespace Caiqelle.Services.Audio
             _bytesPerPeakBucket = Math.Max(_spec.BytesPerFrame, _spec.BytesPerSecond / PeakBucketsPerSecond);
             int rawChunk = Math.Max(_spec.BytesPerFrame, _spec.BytesPerSecond / ChunksPerSecond);
             _chunkSizeBytes = rawChunk - (rawChunk % _spec.BytesPerFrame);
-            _capacityBytes = (long)_capacitySeconds * _spec.BytesPerSecond;
-            _maxPeakBuckets = _capacitySeconds * PeakBucketsPerSecond;
+            ApplyCapacityLimitsUnsafe();
+        }
+
+        private void ApplyCapacityLimitsUnsafe()
+        {
+            if (_isUnlimitedCapacity)
+            {
+                _capacityBytes = AlignToFrame(MaxUnlimitedCapacityBytes, _spec.BytesPerFrame);
+                long maxBuckets = Math.Max(1L, _capacityBytes / Math.Max(1, _bytesPerPeakBucket));
+                _maxPeakBuckets = (int)Math.Min(int.MaxValue, maxBuckets + PeakBucketsPerSecond);
+            }
+            else
+            {
+                _capacityBytes = (long)_capacitySeconds * _spec.BytesPerSecond;
+                _maxPeakBuckets = _capacitySeconds * PeakBucketsPerSecond;
+            }
         }
 
         private bool TrimOldChunksUnsafe()

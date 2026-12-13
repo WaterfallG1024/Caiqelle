@@ -61,7 +61,7 @@ namespace Caiqelle
                 global::System.Threading.SynchronizationContext.SetSynchronizationContext(context);
                 new App();
             });
-            
+
             mutex?.ReleaseMutex();
         }
     }
@@ -71,7 +71,7 @@ namespace Caiqelle
         private Window? _window;
         public Window? MainWindow => _window;
         public Window? ClipboardOwnerWindow => _hiddenTrayWindow ?? _window;
-        
+
         private Views.FloatingWindow? _floatingWindow;
         private Views.ActionPillWindow? _actionPillWindow;
         private Window? _hiddenTrayWindow;
@@ -106,7 +106,7 @@ namespace Caiqelle
             InitializeComponent();
 
             const string eventName = @"Local\Caiqelle_ShowWindowEvent";
-            
+
             // IPCスレッドの開始
             _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, eventName);
             Task.Run(() =>
@@ -153,203 +153,203 @@ namespace Caiqelle
         {
             var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
             if (dispatcher == null) return;
-            
+
             dispatcher.TryEnqueue(async () =>
             {
                 try
                 {
                     if (key == CapturedKey.OpenDashboard)
-                {
-                    PositionAndShowWindow();
-                    return;
-                }
-
-                if (key == CapturedKey.ToggleRewind)
-                {
-                    var rewindService = Services.GetRequiredService<RewindService>();
-                    var settings = Services.GetRequiredService<SettingsManager>();
-                    var notificationService = Services.GetRequiredService<NotificationService>();
-
-                    if (!settings.IsRewindEnabled)
                     {
-                        notificationService.ShowNotification("リワインド機能が無効です", "\uE7BA");
+                        PositionAndShowWindow();
                         return;
                     }
 
-                    if (rewindService.IsRunning && !rewindService.IsPaused)
+                    if (key == CapturedKey.ToggleRewind)
                     {
-                        rewindService.Pause();
-                        notificationService.ShowNotification("リワインドを一時停止しました", "\uE71A");
-                    }
-                    else
-                    {
-                        // バッファを保持したまま再開
-                        if (rewindService.IsRunning)
+                        var rewindService = Services.GetRequiredService<RewindService>();
+                        var settings = Services.GetRequiredService<SettingsManager>();
+                        var notificationService = Services.GetRequiredService<NotificationService>();
+
+                        if (!settings.IsRewindEnabled)
                         {
-                            rewindService.Resume();
+                            notificationService.ShowNotification("リワインド機能が無効です", "\uE7BA");
+                            return;
                         }
-                        else
-                        {
-                            rewindService.Start(clearBuffer: false);
-                        }
+
                         if (rewindService.IsRunning && !rewindService.IsPaused)
                         {
-                            notificationService.ShowNotification("リワインドを再開しました", "\uE7C8");
-                        }
-                    }
-                    return;
-                }
-
-                if (key == CapturedKey.ToggleCaiqelleBar)
-                {
-                    ToggleCaiqelleBarFromShortcut();
-                    return;
-                }
-
-                if (key == CapturedKey.ToggleAudioRewind)
-                {
-                    var audioRewindService = Services.GetRequiredService<Services.Audio.AudioRewindService>();
-                    var settings = Services.GetRequiredService<SettingsManager>();
-                    var notificationService = Services.GetRequiredService<NotificationService>();
-
-                    if (!settings.IsAudioRewindEnabled)
-                    {
-                        notificationService.ShowNotification("音声リワインド機能が無効です", "\uE7BA");
-                        return;
-                    }
-
-                    if (audioRewindService.IsRunning && !audioRewindService.IsPaused)
-                    {
-                        audioRewindService.Pause();
-                        notificationService.ShowNotification("音声リワインドを一時停止しました", "\uE71A");
-                    }
-                    else
-                    {
-                        if (audioRewindService.IsRunning)
-                        {
-                            audioRewindService.Resume();
+                            rewindService.Pause();
+                            notificationService.ShowNotification("リワインドを一時停止しました", "\uE71A");
                         }
                         else
                         {
-                            audioRewindService.Start(clearBuffer: false);
+                            // バッファを保持したまま再開
+                            if (rewindService.IsRunning)
+                            {
+                                rewindService.Resume();
+                            }
+                            else
+                            {
+                                rewindService.Start(clearBuffer: false);
+                            }
+                            if (rewindService.IsRunning && !rewindService.IsPaused)
+                            {
+                                notificationService.ShowNotification("リワインドを再開しました", "\uE7C8");
+                            }
                         }
-                        if (audioRewindService.IsRunning && !audioRewindService.IsPaused)
-                        {
-                            notificationService.ShowNotification("音声リワインドを再開しました", "\uE7C8");
-                        }
-                    }
-                    return;
-                }
-
-                if (key == CapturedKey.ToggleAutoCopy)
-                {
-                    var settings = Services.GetRequiredService<SettingsManager>();
-                    var notificationService = Services.GetRequiredService<NotificationService>();
-                    settings.IsAutoCopyToClipboard = !settings.IsAutoCopyToClipboard;
-                    settings.SaveSettings();
-                    settings.NotifyAutoCopyChanged();
-                    notificationService.ShowNotification(
-                        settings.IsAutoCopyToClipboard ? "自動クリップボードコピーを ON にしました" : "自動クリップボードコピーを OFF にしました",
-                        "\uE8C8");
-                    return;
-                }
-
-                if (key == CapturedKey.ShiftPrintScreen)
-                {
-                    OpenScreenRewindWindow();
-                }
-                else if (key == CapturedKey.AltPrintScreen)
-                {
-                    var settings = Services.GetRequiredService<SettingsManager>();
-                    var notificationService = Services.GetRequiredService<NotificationService>();
-
-                    if (!settings.IsAudioRewindEnabled)
-                    {
-                        notificationService.ShowNotification("音声リワインド機能が無効です", "\uE7BA");
                         return;
                     }
 
-                    OpenAudioRewindWindow();
-                }
-                else if (key == CapturedKey.PrintScreen || key == CapturedKey.WinShiftS)
-                {
-                    var floating = GetFloatingWindow();
-                    if (!floating.IsWindowVisible)
+                    if (key == CapturedKey.ToggleCaiqelleBar)
                     {
-                        if (_isPreparingFloating) return;
-                        _isPreparingFloating = true;
-                        int showGen = ++_floatingShowGeneration;
-                        try
-                        {
-                            // クイックアクセス表示でフォーカスが移動してタスクトレイやメニューが閉じる前に画面を事前スナップショットする
-                            if (CaptureManager != null)
-                            {
-                                await CaptureManager.PreparePrefrozenSnapshotAsync();
-                            }
-                            if (showGen != _floatingShowGeneration)
-                            {
-                                CaptureManager?.ClearPrefrozenSnapshot();
-                                return;
-                            }
-                            floating.ShowAnimated();
-                        }
-                        finally
-                        {
-                            _isPreparingFloating = false;
-                        }
+                        ToggleCaiqelleBarFromShortcut();
+                        return;
                     }
 
-                    var hookService = Services.GetRequiredService<HookService>();
-                    hookService.IsFloatingUiActive = true;
-                }
-                else if (key == CapturedKey.Esc)
-                {
-                    _floatingShowGeneration++;
-                    _floatingWindow?.CloseWithAnimation();
-                    CaptureManager?.CancelCapture();
-                }
-                else if (key == CapturedKey.ActionApply)
-                {
-                    _actionPillWindow?.TriggerApplyFromShortcut();
-                }
-                else if (key == CapturedKey.ActionDismiss)
-                {
-                    _actionPillWindow?.TriggerDismissFromShortcut();
-                }
-                else if (key == CapturedKey.R)
-                {
-                    CaptureManager?.ClearPrefrozenSnapshot();
-                    _floatingWindow?.HideInstantlyAndClose();
-                    OpenScreenRewindWindow();
-                }
-                else if (key == CapturedKey.A)
-                {
-                    CaptureManager?.ClearPrefrozenSnapshot();
-                    _floatingWindow?.HideInstantlyAndClose();
-                    OpenAudioRewindWindow();
-                }
-                else if (key == CapturedKey.S)
-                {
-                    CaptureManager?.ClearPrefrozenSnapshot();
-                    _floatingWindow?.HideInstantlyAndClose();
-                    Services.GetRequiredService<StickyTextService>().OpenStickyText();
-                }
-                else if (key == CapturedKey.V)
-                {
-                    CaptureManager?.ClearPrefrozenSnapshot();
-                    _floatingWindow?.HideInstantlyAndClose();
-                    Services.GetRequiredService<StickyTextService>().OpenStickyTextList();
-                }
-                else if (key == CapturedKey.C || key == CapturedKey.W || key == CapturedKey.F || key == CapturedKey.E || key == CapturedKey.P || key == CapturedKey.L)
-                {
-                    System.Diagnostics.Debug.WriteLine($"Action: {key}");
-                    _floatingWindow?.HideInstantlyAndClose();
-                    
-                    if (CaptureManager != null)
+                    if (key == CapturedKey.ToggleAudioRewind)
                     {
-                        await CaptureManager.StartCaptureAsync(key);
+                        var audioRewindService = Services.GetRequiredService<Services.Audio.AudioRewindService>();
+                        var settings = Services.GetRequiredService<SettingsManager>();
+                        var notificationService = Services.GetRequiredService<NotificationService>();
+
+                        if (!settings.IsAudioRewindEnabled)
+                        {
+                            notificationService.ShowNotification("音声リワインド機能が無効です", "\uE7BA");
+                            return;
+                        }
+
+                        if (audioRewindService.IsRunning && !audioRewindService.IsPaused)
+                        {
+                            audioRewindService.Pause();
+                            notificationService.ShowNotification("音声リワインドを一時停止しました", "\uE71A");
+                        }
+                        else
+                        {
+                            if (audioRewindService.IsRunning)
+                            {
+                                audioRewindService.Resume();
+                            }
+                            else
+                            {
+                                audioRewindService.Start(clearBuffer: false);
+                            }
+                            if (audioRewindService.IsRunning && !audioRewindService.IsPaused)
+                            {
+                                notificationService.ShowNotification("音声リワインドを再開しました", "\uE7C8");
+                            }
+                        }
+                        return;
                     }
-                }
+
+                    if (key == CapturedKey.ToggleAutoCopy)
+                    {
+                        var settings = Services.GetRequiredService<SettingsManager>();
+                        var notificationService = Services.GetRequiredService<NotificationService>();
+                        settings.IsAutoCopyToClipboard = !settings.IsAutoCopyToClipboard;
+                        settings.SaveSettings();
+                        settings.NotifyAutoCopyChanged();
+                        notificationService.ShowNotification(
+                            settings.IsAutoCopyToClipboard ? "自動クリップボードコピーを ON にしました" : "自動クリップボードコピーを OFF にしました",
+                            "\uE8C8");
+                        return;
+                    }
+
+                    if (key == CapturedKey.ShiftPrintScreen)
+                    {
+                        OpenScreenRewindWindow();
+                    }
+                    else if (key == CapturedKey.AltPrintScreen)
+                    {
+                        var settings = Services.GetRequiredService<SettingsManager>();
+                        var notificationService = Services.GetRequiredService<NotificationService>();
+
+                        if (!settings.IsAudioRewindEnabled)
+                        {
+                            notificationService.ShowNotification("音声リワインド機能が無効です", "\uE7BA");
+                            return;
+                        }
+
+                        OpenAudioRewindWindow();
+                    }
+                    else if (key == CapturedKey.PrintScreen || key == CapturedKey.WinShiftS)
+                    {
+                        var floating = GetFloatingWindow();
+                        if (!floating.IsWindowVisible)
+                        {
+                            if (_isPreparingFloating) return;
+                            _isPreparingFloating = true;
+                            int showGen = ++_floatingShowGeneration;
+                            try
+                            {
+                                // クイックアクセス表示でフォーカスが移動してタスクトレイやメニューが閉じる前に画面を事前スナップショットする
+                                if (CaptureManager != null)
+                                {
+                                    await CaptureManager.PreparePrefrozenSnapshotAsync();
+                                }
+                                if (showGen != _floatingShowGeneration)
+                                {
+                                    CaptureManager?.ClearPrefrozenSnapshot();
+                                    return;
+                                }
+                                floating.ShowAnimated();
+                            }
+                            finally
+                            {
+                                _isPreparingFloating = false;
+                            }
+                        }
+
+                        var hookService = Services.GetRequiredService<HookService>();
+                        hookService.IsFloatingUiActive = true;
+                    }
+                    else if (key == CapturedKey.Esc)
+                    {
+                        _floatingShowGeneration++;
+                        _floatingWindow?.CloseWithAnimation();
+                        CaptureManager?.CancelCapture();
+                    }
+                    else if (key == CapturedKey.ActionApply)
+                    {
+                        _actionPillWindow?.TriggerApplyFromShortcut();
+                    }
+                    else if (key == CapturedKey.ActionDismiss)
+                    {
+                        _actionPillWindow?.TriggerDismissFromShortcut();
+                    }
+                    else if (key == CapturedKey.R)
+                    {
+                        CaptureManager?.ClearPrefrozenSnapshot();
+                        _floatingWindow?.HideInstantlyAndClose();
+                        OpenScreenRewindWindow();
+                    }
+                    else if (key == CapturedKey.A)
+                    {
+                        CaptureManager?.ClearPrefrozenSnapshot();
+                        _floatingWindow?.HideInstantlyAndClose();
+                        OpenAudioRewindWindow();
+                    }
+                    else if (key == CapturedKey.S)
+                    {
+                        CaptureManager?.ClearPrefrozenSnapshot();
+                        _floatingWindow?.HideInstantlyAndClose();
+                        Services.GetRequiredService<StickyTextService>().OpenStickyText();
+                    }
+                    else if (key == CapturedKey.V)
+                    {
+                        CaptureManager?.ClearPrefrozenSnapshot();
+                        _floatingWindow?.HideInstantlyAndClose();
+                        Services.GetRequiredService<StickyTextService>().OpenStickyTextList();
+                    }
+                    else if (key == CapturedKey.C || key == CapturedKey.W || key == CapturedKey.F || key == CapturedKey.E || key == CapturedKey.P || key == CapturedKey.L)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"Action: {key}");
+                        _floatingWindow?.HideInstantlyAndClose();
+
+                        if (CaptureManager != null)
+                        {
+                            await CaptureManager.StartCaptureAsync(key);
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -440,7 +440,7 @@ namespace Caiqelle
                 {
                     _ = Task.Run(() => startupService.SetRunAtStartup(true));
                 }
-                
+
                 if (settings.IsRewindEnabled)
                 {
                     var rewindService = Services.GetRequiredService<RewindService>();
@@ -470,7 +470,7 @@ namespace Caiqelle
                     Icon = LoadTrayIcon(),
                     ToolTipText = "Caiqelle",
                 };
-                
+
                 var leftClickCommand = new Microsoft.UI.Xaml.Input.XamlUICommand();
                 leftClickCommand.ExecuteRequested += (s, e) => { TrayLeftClick(s, null!); };
                 _trayIcon.LeftClickCommand = leftClickCommand;
@@ -479,7 +479,7 @@ namespace Caiqelle
                 var rightClickCommand = new Microsoft.UI.Xaml.Input.XamlUICommand();
                 rightClickCommand.ExecuteRequested += (s, e) => { ShowNativeTrayContextMenu(); };
                 _trayIcon.RightClickCommand = rightClickCommand;
-                
+
                 try
                 {
                     _trayIcon.ForceCreate();
@@ -613,8 +613,8 @@ namespace Caiqelle
             GetCursorPos(out POINT pt);
 
             // フォアグラウンドに設定しないとメニューが表示されない場合がある
-            var hwnd = _hiddenTrayWindow != null 
-                ? WinRT.Interop.WindowNative.GetWindowHandle(_hiddenTrayWindow) 
+            var hwnd = _hiddenTrayWindow != null
+                ? WinRT.Interop.WindowNative.GetWindowHandle(_hiddenTrayWindow)
                 : IntPtr.Zero;
             if (hwnd != IntPtr.Zero) SetForegroundWindow(hwnd);
 
@@ -976,7 +976,8 @@ namespace Caiqelle
                                         _recorderCapsuleBarControl?.StopAnimation();
                                         barManager.Hide("recorder");
                                     }
-                                });
+                                },
+                                () => barManager.ActivateForTextInput());
                         }
 
                         _recorderCapsuleBarControl.StartAnimation();
