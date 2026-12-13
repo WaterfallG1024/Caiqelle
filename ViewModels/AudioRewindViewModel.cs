@@ -737,7 +737,16 @@ namespace Caiqelle.ViewModels
 
                 if (IsLiveTranscriptionRunning)
                 {
-                    StopLiveTranscription();
+                    // OnRecordingPartLimitReached は録音タイマーのバックグラウンドスレッドから呼ばれるため
+                    // UI バインド済みプロパティを更新する StopLiveTranscription は必ず UI スレッドへディスパッチする
+                    if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+                    {
+                        _dispatcherQueue.TryEnqueue(StopLiveTranscription);
+                    }
+                    else
+                    {
+                        StopLiveTranscription();
+                    }
                 }
 
                 _notificationService.ShowNotification(
@@ -1023,9 +1032,19 @@ namespace Caiqelle.ViewModels
                 trimmed = trimmed.Replace(c, '_');
             }
             trimmed = trimmed.Trim('.', ' ');
-            return string.IsNullOrWhiteSpace(trimmed)
-                ? $"{fallbackPrefix}_{DateTime.Now:yyyyMMdd_HHmmss}"
-                : trimmed;
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                return $"{fallbackPrefix}_{DateTime.Now:yyyyMMdd_HHmmss}";
+            }
+
+            // Windows 予約デバイス名（CON, PRN, AUX, NUL, COM1-9, LPT1-9）を回避
+            string upper = trimmed.ToUpperInvariant();
+            if (upper is "CON" or "PRN" or "AUX" or "NUL"
+                || (upper.Length == 4 && (upper.StartsWith("COM") || upper.StartsWith("LPT")) && upper[3] >= '1' && upper[3] <= '9'))
+            {
+                trimmed = "_" + trimmed;
+            }
+            return trimmed;
         }
 
         private async Task SaveAudioViaFolderSelectorAsync()
