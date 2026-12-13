@@ -373,6 +373,8 @@ namespace Caiqelle.ViewModels
             OnPropertyChanged(nameof(IsAutoRecordingPaused));
         }
 
+        public Func<Task<(bool Confirmed, string FolderPath, string BaseName)>>? RequestSelectAudioFolder { get; set; }
+
         public bool IsIdleWithAudioRewindOn => !IsRecorderRecording && _settingsManager.IsAudioRewindEnabled;
         public bool IsIdleWithAudioRewindOff => !IsRecorderRecording && !_settingsManager.IsAudioRewindEnabled;
 
@@ -604,15 +606,8 @@ namespace Caiqelle.ViewModels
                     _audioRewindService.Pause();
                 }
 
-                // 指定フォルダー自動保存が ON なら選択モード（テキストのみ/音声のみ/テキストと音声）で自動保存
-                if (_settingsManager.IsAutoExportTranscriptEnabled)
-                {
-                    await AutoSaveRecorderOutputAsync();
-                }
-                else
-                {
-                    await SaveAudioAsync(ownerHwnd);
-                }
+                // フォルダー選択UI経由で保存（テキストのみ / 音声のみ / テキストと音声）
+                await SaveAudioViaFolderSelectorAsync();
 
                 _preservedRewindPrefixClip = null;
                 // 長時間録音で確保した RAM チャンクを保存完了後に即座に解放する
@@ -633,13 +628,59 @@ namespace Caiqelle.ViewModels
             }
         }
 
-        private async Task AutoSaveRecorderOutputAsync()
+        private static string SanitizeAudioFileBaseName(string? rawName, string fallbackPrefix)
         {
-            var clip = ExtractClipForExport();
-            string folder = ResolveTranscriptExportFolder();
-            Directory.CreateDirectory(folder);
-            string baseName = $"Caiqelle_Recorder_{DateTime.Now:yyyyMMdd_HHmmss}";
+            if (string.IsNullOrWhiteSpace(rawName))
+            {
+                return $"{fallbackPrefix}_{DateTime.Now:yyyyMMdd_HHmmss}";
+            }
+
+            string trimmed = rawName.Trim();
+            foreach (char c in Path.GetInvalidFileNameChars())
+            {
+                trimmed = trimmed.Replace(c, '_');
+            }
+            trimmed = trimmed.Trim('.', ' ');
+            return string.IsNullOrWhiteSpace(trimmed)
+                ? $"{fallbackPrefix}_{DateTime.Now:yyyyMMdd_HHmmss}"
+                : trimmed;
+        }
+
+        private async Task SaveAudioViaFolderSelectorAsync()
+        {
+            if (IsExporting) return;
+
             var mode = _settingsManager.RecorderAutoExportMode;
+            var clip = ExtractClipForExport();
+            string existingText = GetFormattedTranscriptText();
+
+            bool hasAudio = clip.PcmBytes.Length > 0;
+            bool hasText = !string.IsNullOrWhiteSpace(existingText);
+            if (!hasAudio && !(mode == RecorderAutoExportMode.TextOnly && hasText))
+            {
+                _notificationService.ShowNotification("保存できる録音データがまだありません", "\uE7BA");
+                return;
+            }
+
+            string folder;
+            string baseName;
+            if (RequestSelectAudioFolder != null)
+            {
+                var (confirmed, selectedFolder, selectedBaseName) = await RequestSelectAudioFolder();
+                if (!confirmed) return;
+                folder = string.IsNullOrWhiteSpace(selectedFolder)
+                    ? _settingsManager.GetAudioRootFolderPath()
+                    : selectedFolder;
+                baseName = SanitizeAudioFileBaseName(selectedBaseName, "Caiqelle_Audio");
+            }
+            else
+            {
+                folder = _settingsManager.GetAudioRootFolderPath();
+                baseName = $"Caiqelle_Audio_{DateTime.Now:yyyyMMdd_HHmmss}";
+            }
+
+            Directory.CreateDirectory(folder);
+
             var format = (AudioExportFormat)Math.Clamp(SelectedExportFormatIndex, 0, 2);
             string ext = format switch
             {
@@ -648,64 +689,116 @@ namespace Caiqelle.ViewModels
                 _ => ".wav"
             };
 
+            IsExporting = true;
             string? savedAudioPath = null;
-            if ((mode == RecorderAutoExportMode.AudioOnly || mode == RecorderAutoExportMode.TextAndAudio) && clip.PcmBytes.Length > 0)
+            bool savedText = false;
+            try
             {
-                string audioPath = Path.Combine(folder, baseName + ext);
-                var res = await _audioExportService.ExportAsync(clip, audioPath, format);
-                if (res.Success)
+                if ((mode == RecorderAutoExportMode.AudioOnly || mode == RecorderAutoExportMode.TextAndAudio) && hasAudio)
                 {
-                    savedAudioPath = audioPath;
-                }
-            }
-
-            if (mode == RecorderAutoExportMode.TextOnly || mode == RecorderAutoExportMode.TextAndAudio)
-            {
-                string existingText = GetFormattedTranscriptText();
-                if (!string.IsNullOrWhiteSpace(existingText))
-                {
-                    string txtPath = Path.Combine(folder, baseName + ".txt");
-                    await File.WriteAllTextAsync(txtPath, existingText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-                    _notificationService.ShowNotification(
-                        mode == RecorderAutoExportMode.TextAndAudio
-                            ? "音声とテキストを指定フォルダーへ自動保存しました"
-                            : "テキストを指定フォルダーへ自動保存しました",
-                        "\uE74E");
-                }
-                else if (!string.IsNullOrWhiteSpace(savedAudioPath) && _settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
-                {
-                    await TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: true, isPostRecordAuto: true);
-                }
-                else if (mode == RecorderAutoExportMode.TextOnly && clip.PcmBytes.Length > 0 && _modelManager.IsModelDownloaded)
-                {
-                    string tempWav = Path.Combine(Path.GetTempPath(), $"{baseName}.wav");
-                    try
+                    string audioPath = Path.Combine(folder, baseName + ext);
+                    var res = await _audioExportService.ExportAsync(clip, audioPath, format);
+                    if (res.Success)
                     {
-                        var tempRes = await _audioExportService.ExportAsync(clip, tempWav, AudioExportFormat.Wav);
-                        if (tempRes.Success)
+                        savedAudioPath = audioPath;
+                    }
+                    else
+                    {
+                        _notificationService.ShowNotification("音声の保存に失敗しました。保存先の権限や空き容量をご確認ください", "\uE7BA");
+                        return;
+                    }
+                }
+
+                if (mode == RecorderAutoExportMode.TextOnly || mode == RecorderAutoExportMode.TextAndAudio)
+                {
+                    if (hasText)
+                    {
+                        string txtPath = Path.Combine(folder, baseName + ".txt");
+                        await File.WriteAllTextAsync(txtPath, existingText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                        savedText = true;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(savedAudioPath) && _settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
+                    {
+                        await TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false, isPostRecordAuto: true);
+                        string generatedText = GetFormattedTranscriptText();
+                        if (!string.IsNullOrWhiteSpace(generatedText))
                         {
-                            await TranscribeAudioFilePathAsync(tempWav, savePairedTxt: false, isPostRecordAuto: true);
-                            string generatedText = GetFormattedTranscriptText();
-                            if (!string.IsNullOrWhiteSpace(generatedText))
-                            {
-                                string txtPath = Path.Combine(folder, baseName + ".txt");
-                                await File.WriteAllTextAsync(txtPath, generatedText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-                                _notificationService.ShowNotification("テキストを指定フォルダーへ自動保存しました", "\uE74E");
-                            }
+                            string txtPath = Path.Combine(folder, baseName + ".txt");
+                            await File.WriteAllTextAsync(txtPath, generatedText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                            savedText = true;
                         }
                     }
-                    finally
+                    else if (mode == RecorderAutoExportMode.TextOnly && hasAudio && _modelManager.IsModelDownloaded)
                     {
-                        try { if (File.Exists(tempWav)) File.Delete(tempWav); } catch { }
+                        string tempWav = Path.Combine(Path.GetTempPath(), $"{baseName}.wav");
+                        try
+                        {
+                            var tempRes = await _audioExportService.ExportAsync(clip, tempWav, AudioExportFormat.Wav);
+                            if (tempRes.Success)
+                            {
+                                await TranscribeAudioFilePathAsync(tempWav, savePairedTxt: false, isPostRecordAuto: true);
+                                string generatedText = GetFormattedTranscriptText();
+                                if (!string.IsNullOrWhiteSpace(generatedText))
+                                {
+                                    string txtPath = Path.Combine(folder, baseName + ".txt");
+                                    await File.WriteAllTextAsync(txtPath, generatedText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                                    savedText = true;
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            try { if (File.Exists(tempWav)) File.Delete(tempWav); } catch { }
+                        }
                     }
                 }
             }
-            else if (!string.IsNullOrWhiteSpace(savedAudioPath))
+            catch (Exception ex)
             {
-                _notificationService.ShowNotification("音声を指定フォルダーへ自動保存しました", "\uE74E");
-                if (_settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
+                System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] SaveAudioViaFolderSelectorAsync failed: {ex.Message}");
+                _notificationService.ShowNotification("保存に失敗しました。保存先の権限や空き容量をご確認ください", "\uE7BA");
+                return;
+            }
+            finally
+            {
+                IsExporting = false;
+            }
+
+            if (mode == RecorderAutoExportMode.TextOnly)
+            {
+                if (savedText)
                 {
-                    _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false, isPostRecordAuto: true);
+                    _notificationService.ShowNotification("テキストのみ保存しました", "\uE74E");
+                }
+                else
+                {
+                    _notificationService.ShowNotification("保存できる文字起こしテキストがありません", "\uE7BA");
+                }
+            }
+            else if (mode == RecorderAutoExportMode.AudioOnly)
+            {
+                if (!string.IsNullOrWhiteSpace(savedAudioPath))
+                {
+                    _notificationService.ShowNotification("音声のみ保存しました", "\uE74E");
+                    if (_settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
+                    {
+                        _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: false, isPostRecordAuto: true);
+                    }
+                }
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(savedAudioPath) && savedText)
+                {
+                    _notificationService.ShowNotification("テキストと音声を保存しました", "\uE74E");
+                }
+                else if (!string.IsNullOrWhiteSpace(savedAudioPath))
+                {
+                    _notificationService.ShowNotification("音声のみ保存しました", "\uE74E");
+                }
+                else if (savedText)
+                {
+                    _notificationService.ShowNotification("テキストのみ保存しました", "\uE74E");
                 }
             }
         }
@@ -1083,84 +1176,9 @@ namespace Caiqelle.ViewModels
             PushWaveformState();
         }
 
-        public async Task SaveAudioAsync(IntPtr ownerHwnd)
+        public Task SaveAudioAsync(IntPtr ownerHwnd)
         {
-            if (IsExporting) return;
-
-            var clip = ExtractClipForExport();
-            if (clip.PcmBytes.Length == 0)
-            {
-                _notificationService.ShowNotification("保存できる録音データがまだありません", "\uE7BA");
-                return;
-            }
-
-            var format = (AudioExportFormat)Math.Clamp(SelectedExportFormatIndex, 0, 2);
-            string ext = format switch
-            {
-                AudioExportFormat.M4a => ".m4a",
-                AudioExportFormat.Mp3 => ".mp3",
-                _ => ".wav"
-            };
-            string label = format switch
-            {
-                AudioExportFormat.M4a => "M4A オーディオ (AAC)",
-                AudioExportFormat.Mp3 => "MP3 オーディオ",
-                _ => "WAV オーディオ (無圧縮)"
-            };
-
-            var picker = new FileSavePicker
-            {
-                SuggestedStartLocation = PickerLocationId.MusicLibrary,
-                SuggestedFileName = $"Caiqelle_Audio_{DateTime.Now:yyyyMMdd_HHmmss}"
-            };
-            picker.FileTypeChoices.Add(label, new[] { ext });
-            if (ownerHwnd != IntPtr.Zero) Caiqelle.Views.NativeMethods.SetForegroundWindow(ownerHwnd);
-            InitializeWithWindow.Initialize(picker, ownerHwnd);
-
-            var file = await picker.PickSaveFileAsync();
-            if (file == null) return;
-
-            IsExporting = true;
-            string? savedAudioPath = null;
-            try
-            {
-                var result = await _audioExportService.ExportAsync(clip, file.Path, format);
-                if (result.Success)
-                {
-                    savedAudioPath = file.Path;
-                    _notificationService.ShowNotification("音声を保存しました", "\uE74E");
-                }
-                else
-                {
-                    _notificationService.ShowNotification($"音声の保存に失敗しました: {result.ErrorMessage}", "\uE7BA");
-                }
-            }
-            finally
-            {
-                IsExporting = false;
-            }
-
-            if (!string.IsNullOrWhiteSpace(savedAudioPath))
-            {
-                string existingTranscript = GetFormattedTranscriptText();
-                if (!string.IsNullOrWhiteSpace(existingTranscript))
-                {
-                    try
-                    {
-                        string txtPath = Path.ChangeExtension(savedAudioPath, ".txt");
-                        await File.WriteAllTextAsync(txtPath, existingTranscript, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-                        _notificationService.ShowNotification($"テキストも保存しました ({Path.GetFileName(txtPath)})", "\uE74E");
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"[AudioRewindViewModel] Manual paired txt save failed: {ex.Message}");
-                    }
-                }
-                else if (_settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
-                {
-                    _ = TranscribeAudioFilePathAsync(savedAudioPath, savePairedTxt: true, isPostRecordAuto: true);
-                }
-            }
+            return SaveAudioViaFolderSelectorAsync();
         }
 
         /// <summary>
@@ -1527,25 +1545,29 @@ namespace Caiqelle.ViewModels
             string text = GetFormattedTranscriptText();
             if (string.IsNullOrWhiteSpace(text)) return;
 
-            var picker = new FileSavePicker
+            string folder;
+            string baseName;
+            if (RequestSelectAudioFolder != null)
             {
-                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                SuggestedFileName = $"Caiqelle_Transcript_{DateTime.Now:yyyyMMdd_HHmmss}"
-            };
-            picker.FileTypeChoices.Add("テキストファイル (.txt)", new[] { ".txt" });
-            picker.FileTypeChoices.Add("字幕ファイル (.srt)", new[] { ".srt" });
-            InitializeWithWindow.Initialize(picker, ownerHwnd);
-
-            var file = await picker.PickSaveFileAsync();
-            if (file == null) return;
+                var (confirmed, selectedFolder, selectedBaseName) = await RequestSelectAudioFolder();
+                if (!confirmed) return;
+                folder = string.IsNullOrWhiteSpace(selectedFolder)
+                    ? _settingsManager.GetAudioRootFolderPath()
+                    : selectedFolder;
+                baseName = SanitizeAudioFileBaseName(selectedBaseName, "Caiqelle_Transcript");
+            }
+            else
+            {
+                folder = _settingsManager.GetAudioRootFolderPath();
+                baseName = $"Caiqelle_Transcript_{DateTime.Now:yyyyMMdd_HHmmss}";
+            }
 
             try
             {
-                string content = file.Path.EndsWith(".srt", StringComparison.OrdinalIgnoreCase)
-                    ? BuildSrtResult().FormatSrt()
-                    : text;
-                await File.WriteAllTextAsync(file.Path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-                _notificationService.ShowNotification("文字起こし結果を保存しました", "\uE74E");
+                Directory.CreateDirectory(folder);
+                string filePath = Path.Combine(folder, baseName + ".txt");
+                await File.WriteAllTextAsync(filePath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                _notificationService.ShowNotification("テキストのみ保存しました", "\uE74E");
             }
             catch (Exception ex)
             {
@@ -2285,23 +2307,28 @@ namespace Caiqelle.ViewModels
         {
             StopPlayback();
             ClearEditorSnapshot();
+            _preservedRewindPrefixClip = null;
             _audioRewindService.ClearBuffer();
             IsEditorMode = false;
             _headFromEndSec = 0.0;
             _editorStartSec = 0.0;
             _editorEndSec = 0.0;
             _liveTranscribedAbsPos = 0;
+            _recorderAccumulatedElapsed = TimeSpan.Zero;
+            _recorderStartedUtc = DateTimeOffset.UtcNow;
+            RecorderTimerText = "00:00";
             if (!_isFileTranscriptSource)
             {
                 _rawTranscriptSegments.Clear();
                 LiveDraftText = string.Empty;
                 TranscriptSegments.Clear();
+                FilteredTranscriptSegments.Clear();
                 HasTranscriptResult = false;
                 _liveSessionStartUtc = DateTimeOffset.UtcNow;
                 _transcriptionService.ResetLiveSpeakerSession();
             }
             OnRefreshTick();
-            _notificationService.ShowNotification("録音データをリセットしました", "\uE74D");
+            _notificationService.ShowNotification("録音データをリセットしました", "\uE72C");
         }
 
         private AudioClipSnapshot ExtractClipForExport()

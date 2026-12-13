@@ -70,8 +70,8 @@
                 <DoubleAnimation Storyboard.TargetName="ExpandedBorder"
                                  Storyboard.TargetProperty="Opacity"
                                  To="0"
-                                 BeginTime="0:0:0.2"
-                                 Duration="0:0:0.1"/>
+                                 BeginTime="0:0:0.05"
+                                 Duration="0:0:0.15"/>
             </Storyboard>
 
             <Storyboard x:Name="ShowCapsuleStoryboard">
@@ -153,6 +153,7 @@
 
         <!-- 展開時の長方形パネル（汎用コンテンツスロット） -->
         <Border x:Name="ExpandedBorder"
+                Visibility="Collapsed"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Top"
                 Margin="0,68,0,0"

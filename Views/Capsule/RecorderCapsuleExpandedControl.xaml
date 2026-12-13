@@ -105,8 +105,22 @@
                                         CornerRadius="6"
                                         Background="#24FFFFFF"
                                         BorderBrush="#28FFFFFF"
+                                        Visibility="Collapsed"
                                         ToolTipService.ToolTip="トリミング編集モード切替">
                                     <TextBlock x:Name="EditorToggleLabel" Text="エディター" FontSize="11" Foreground="White"/>
+                                </Button>
+                                <Button x:Name="ResetRecordingButton"
+                                        Grid.Column="1"
+                                        Click="ResetRecordingButton_Click"
+                                        Padding="8,4"
+                                        CornerRadius="6"
+                                        Background="#24FFFFFF"
+                                        BorderBrush="#28FFFFFF"
+                                        ToolTipService.ToolTip="録音データをリセット">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="11" Foreground="White"/>
+                                        <TextBlock Text="リセット" FontSize="11" Foreground="White"/>
+                                    </StackPanel>
                                 </Button>
                                 <ComboBox x:Name="ExportFormatComboBox"
                                           Grid.Column="3"
@@ -296,38 +310,22 @@
                                       Toggled="BackgroundTranscriptToggle_Toggled"/>
                     </Grid>
 
-                    <!-- 指定フォルダーへ自動保存 -->
-                    <StackPanel Spacing="6">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="指定フォルダー自動保存" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            <ToggleSwitch x:Name="AutoExportToggle"
-                                          Grid.Column="1"
-                                          OnContent=""
-                                          OffContent=""
-                                          MinWidth="0"
-                                          Padding="0"
-                                          Toggled="AutoExportToggle_Toggled"/>
-                        </Grid>
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="保存内容" FontSize="11.5" Foreground="#B3FFFFFF" VerticalAlignment="Center"/>
-                            <ComboBox x:Name="AutoExportModeComboBox"
-                                      Grid.Column="1"
-                                      Width="140"
-                                      SelectionChanged="AutoExportModeComboBox_SelectionChanged">
-                                <ComboBoxItem Content="テキストのみ"/>
-                                <ComboBoxItem Content="音声のみ"/>
-                                <ComboBoxItem Content="テキストと音声"/>
-                            </ComboBox>
-                        </Grid>
-                    </StackPanel>
+                    <!-- 保存内容（常時有効・フォルダー選択UIで保存） -->
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="保存内容" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <ComboBox x:Name="AutoExportModeComboBox"
+                                  Grid.Column="1"
+                                  Width="140"
+                                  SelectionChanged="AutoExportModeComboBox_SelectionChanged">
+                            <ComboBoxItem Content="テキストのみ"/>
+                            <ComboBoxItem Content="音声のみ"/>
+                            <ComboBoxItem Content="テキストと音声"/>
+                        </ComboBox>
+                    </Grid>
                 </StackPanel>
             </ScrollViewer>
 

@@ -121,6 +121,24 @@ namespace Caiqelle.Views
             return _tcs.Task;
         }
 
+        public async Task<(bool Confirmed, string FolderPath, string BaseName)> ShowForAudioAsync()
+        {
+            _tcs = new TaskCompletionSource<bool>();
+            ViewModel.PrepareForAudioShow();
+
+            var hwnd = WindowNative.GetWindowHandle(this);
+            CenterOnCursorDisplay(hwnd);
+
+            _appWindow.Show();
+            this.Activate();
+
+            NativeMethods.SetForegroundWindow(hwnd);
+            DummyFocus.Focus(FocusState.Programmatic);
+
+            bool ok = await _tcs.Task;
+            return (ok, ViewModel.SelectedAudioFolderPath, ViewModel.SelectedAudioBaseName);
+        }
+
         private void CloseWithResult(bool result)
         {
             _tcs?.TrySetResult(result);

@@ -485,13 +485,14 @@
                     <!-- Folder Tab (Fluent 2) -->
                     <Grid x:Name="FolderTab" Visibility="{x:Bind ViewModel.IsFolderTabVisible, Mode=OneWay}">
                         <StackPanel Spacing="12">
-                            <Grid Margin="4,0,0,0">
+                            <Grid Margin="4,0,0,0" ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="画像保存先フォルダ" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{x:Bind ViewModel.FolderTabHeaderTitle, Mode=OneWay}" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
                                     <Button Background="Transparent" BorderThickness="0" Margin="8,0,0,0" Padding="4" CornerRadius="4" ToolTipService.ToolTip="ルールの確認">
                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE946;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         <Button.Flyout>
@@ -508,7 +509,14 @@
                                         </Button.Flyout>
                                     </Button>
                                 </StackPanel>
-                                <Border Grid.Column="1"
+                                <SelectorBar Grid.Column="1"
+                                             x:Name="FolderSubTabBar"
+                                             SelectionChanged="FolderSubTabBar_SelectionChanged"
+                                             VerticalAlignment="Center">
+                                    <SelectorBarItem x:Name="FolderSubTabScreenshot" Text="スクショ" IsSelected="True" />
+                                    <SelectorBarItem x:Name="FolderSubTabAudio" Text="録音" />
+                                </SelectorBar>
+                                <Border Grid.Column="2"
                                         Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                         CornerRadius="6"
                                         Padding="8,3"
@@ -577,9 +585,7 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
 
-                                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                                        標準フォルダ: Pictures\Caiqelle
-                                    </TextBlock>
+                                    <TextBlock Text="{x:Bind ViewModel.FolderTabDefaultRootText, Mode=OneWay}" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -833,54 +839,25 @@
                                 </Border>
 
                                 <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
-                                    <StackPanel Spacing="10">
-                                        <Grid ColumnSpacing="12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                <TextBlock Text="指定フォルダーへ自動保存" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                                <TextBlock Text="録音・文字起こしデータを指定フォルダーへ自動保存します"
-                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoExportTranscriptEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                        </Grid>
-                                        <Grid ColumnSpacing="12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="自動保存するデータ" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
-                                            <ComboBox Grid.Column="1"
-                                                      Width="170"
-                                                      SelectedIndex="{x:Bind ViewModel.SelectedRecorderAutoExportModeIndex, Mode=TwoWay}"
-                                                      IsEnabled="{x:Bind ViewModel.IsAutoExportTranscriptEnabled, Mode=OneWay}">
-                                                <ComboBoxItem Content="テキストのみ"/>
-                                                <ComboBoxItem Content="音声のみ"/>
-                                                <ComboBoxItem Content="テキストと音声"/>
-                                            </ComboBox>
-                                        </Grid>
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0"
-                                                       Text="{x:Bind ViewModel.AutoExportTranscriptFolderDisplay, Mode=OneWay}"
-                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                       FontSize="12"
-                                                       VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <Button Grid.Column="1"
-                                                    Content="フォルダーを選択"
-                                                    Style="{StaticResource FluentPillTonalButtonStyle}"
-                                                    Click="BrowseAutoExportTranscriptFolderBtn_Click"
-                                                    Padding="12,5"
-                                                    CornerRadius="6"
-                                                    FontSize="12"/>
-                                        </Grid>
-                                    </StackPanel>
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <TextBlock Text="保存するデータ" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
+                                            <TextBlock Text="録音保存時にフォルダー選択UIから書き出す対象を選択します"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ComboBox Grid.Column="1"
+                                                  Width="170"
+                                                  VerticalAlignment="Center"
+                                                  SelectedIndex="{x:Bind ViewModel.SelectedRecorderAutoExportModeIndex, Mode=TwoWay}">
+                                            <ComboBoxItem Content="テキストのみ"/>
+                                            <ComboBoxItem Content="音声のみ"/>
+                                            <ComboBoxItem Content="テキストと音声"/>
+                                        </ComboBox>
+                                    </Grid>
                                 </Border>
 
                                 <!-- カテゴリ3: 文字起こし・AIモデル -->

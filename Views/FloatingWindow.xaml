@@ -31,6 +31,8 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Text="自動クリップボードコピー" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                                 <ToggleSwitch IsOn="{x:Bind ViewModel.IsAutoCopyToClipboard, Mode=TwoWay}"
+                                              UseSystemFocusVisuals="False"
+                                              IsTabStop="False"
                                               OnContent="" OffContent="" MinWidth="0" Padding="0" Margin="0,-4,-8,-4" VerticalAlignment="Center" />
                             </StackPanel>
                         </Grid>

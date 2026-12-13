@@ -884,8 +884,52 @@ namespace Caiqelle
 
         private Views.Capsule.RecorderCapsuleBarControl? _recorderCapsuleBarControl;
         private Views.Capsule.RecorderCapsuleExpandedControl? _recorderCapsuleExpandedControl;
+        private Views.FolderSelectionWindow? _audioFolderSelectionWindow;
         private bool _isCaiqelleBarManuallyShown;
         private Action? _syncCaiqelleBarVisibilityAction;
+
+        /// <summary>
+        /// 録音・文字起こし用のフォルダー選択ウィンドウを表示し、保存先とファイル名を返す
+        /// </summary>
+        public Task<(bool Confirmed, string FolderPath, string BaseName)> SelectAudioSaveFolderAsync()
+        {
+            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+            if (dispatcher == null)
+            {
+                return Task.FromResult((false, string.Empty, string.Empty));
+            }
+
+            if (dispatcher.HasThreadAccess)
+            {
+                return ShowAudioFolderSelectionOnUiAsync();
+            }
+
+            var tcs = new TaskCompletionSource<(bool Confirmed, string FolderPath, string BaseName)>();
+            dispatcher.TryEnqueue(async () =>
+            {
+                try
+                {
+                    var res = await ShowAudioFolderSelectionOnUiAsync();
+                    tcs.TrySetResult(res);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[App] SelectAudioSaveFolderAsync failed: {ex.Message}");
+                    tcs.TrySetResult((false, string.Empty, string.Empty));
+                }
+            });
+            return tcs.Task;
+        }
+
+        private Task<(bool Confirmed, string FolderPath, string BaseName)> ShowAudioFolderSelectionOnUiAsync()
+        {
+            if (_audioFolderSelectionWindow == null)
+            {
+                _audioFolderSelectionWindow = new Views.FolderSelectionWindow(this);
+                _audioFolderSelectionWindow.Closed += (_, _) => _audioFolderSelectionWindow = null;
+            }
+            return _audioFolderSelectionWindow.ShowForAudioAsync();
+        }
 
         private void ToggleCaiqelleBarFromShortcut()
         {
@@ -920,6 +964,7 @@ namespace Caiqelle
         private void InitializeRecorderCaiqelleBarBridge()
         {
             var audioVm = Services.GetRequiredService<ViewModels.AudioRewindViewModel>();
+            audioVm.RequestSelectAudioFolder = SelectAudioSaveFolderAsync;
             var settings = Services.GetRequiredService<SettingsManager>();
             var barManager = Services.GetRequiredService<CaiqelleBarManager>();
 
@@ -938,13 +983,7 @@ namespace Caiqelle
                             _recorderCapsuleBarControl.StopClicked += () =>
                             {
                                 if (!audioVm.IsRecorderRecording) return;
-                                barManager.PrepareForFilePicker();
-                                IntPtr ownerHwnd = barManager.ActiveWindowHandle != IntPtr.Zero
-                                    ? barManager.ActiveWindowHandle
-                                    : (_hiddenTrayWindow != null
-                                        ? WinRT.Interop.WindowNative.GetWindowHandle(_hiddenTrayWindow)
-                                        : IntPtr.Zero);
-                                _ = audioVm.ToggleRecorderRecordingAsync(ownerHwnd);
+                                _ = audioVm.ToggleRecorderRecordingAsync(IntPtr.Zero);
                             };
                         }
 

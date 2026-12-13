@@ -114,6 +114,7 @@ namespace Caiqelle.Services
     public class SettingsData
     {
         public List<FolderMapping> ImageFolderMappings { get; set; } = new();
+        public List<FolderMapping> AudioFolderMappings { get; set; } = new();
         public bool IsRewindEnabled { get; set; } = false;
         public bool IsRunAtStartup { get; set; } = true;
         public int RewindDurationSeconds { get; set; } = 30; // Default 30s
@@ -571,8 +572,8 @@ namespace Caiqelle.Services
 
         public bool IsAutoExportTranscriptEnabled
         {
-            get => _data.IsAutoExportTranscriptEnabled;
-            set => _data.IsAutoExportTranscriptEnabled = value;
+            get => true; // 自動保存（フォルダ選択UI）を常時デフォルト化
+            set => _data.IsAutoExportTranscriptEnabled = true;
         }
 
         public string AutoExportTranscriptFolderPath
@@ -704,6 +705,13 @@ namespace Caiqelle.Services
                 needSave = true;
             }
 
+            // 録音用フォルダ設定のデフォルト
+            if (_data.AudioFolderMappings.Count == 0)
+            {
+                _data.AudioFolderMappings.Add(new FolderMapping { Key = "@", FolderName = "default_recording" });
+                needSave = true;
+            }
+
             if (needSave)
             {
                 SaveSettings();
@@ -742,6 +750,9 @@ namespace Caiqelle.Services
         {
             data.ImageFolderMappings ??= new List<FolderMapping>();
             data.ImageFolderMappings.RemoveAll(m => m == null);
+
+            data.AudioFolderMappings ??= new List<FolderMapping>();
+            data.AudioFolderMappings.RemoveAll(m => m == null);
 
             data.SavedStickyTexts ??= new List<StickyTextItemData>();
             data.SavedStickyTexts.RemoveAll(item => item == null);
@@ -1072,6 +1083,199 @@ namespace Caiqelle.Services
             {
                 SaveSettings();
                 MappingsChanged?.Invoke();
+            }
+        }
+
+        public List<FolderMapping> AudioFolderMappings => _data.AudioFolderMappings ??= new();
+
+        public event Action? AudioMappingsChanged;
+
+        public string GetAudioRootFolderPath()
+        {
+            string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return Path.Combine(docs, "Caiqelle", "Recordings");
+        }
+
+        public string ResolveAudioFolderPath(string folderName)
+        {
+            string root = GetAudioRootFolderPath();
+            if (string.IsNullOrWhiteSpace(folderName)) return root;
+            string candidate = Path.GetFullPath(Path.Combine(root, folderName.Trim()));
+            string rootFull = Path.GetFullPath(root);
+            if (!candidate.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
+            {
+                return root;
+            }
+            return candidate;
+        }
+
+        public bool TryValidateAudioFolderAndKey(
+            string folderInput,
+            string keyInput,
+            FolderMapping? excludingMapping,
+            out string folder,
+            out string key,
+            out string errorMessage)
+        {
+            folder = (folderInput ?? string.Empty).Trim();
+            key = (keyInput ?? string.Empty).Trim().ToUpperInvariant();
+            errorMessage = string.Empty;
+
+            if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(key))
+            {
+                errorMessage = "フォルダ名とキーを入力してください。";
+                return false;
+            }
+
+            char[] invalidChars = new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' };
+            if (folder.IndexOfAny(invalidChars) >= 0)
+            {
+                errorMessage = "フォルダ名に \\ / : * ? \" < > | は使用できません。";
+                return false;
+            }
+
+            if (!IsSafeEntryName(folder))
+            {
+                errorMessage = "そのフォルダ名はシステム予約名または無効な形式のため使用できません。";
+                return false;
+            }
+
+            if (key.Length != 1)
+            {
+                errorMessage = "キーは1文字のみ指定できます。";
+                return false;
+            }
+
+            char k = key[0];
+            bool isAlphaNumeric = (k >= '0' && k <= '9') || (k >= 'A' && k <= 'Z');
+            bool isAllowedSymbol = "/[]-^;:@".Contains(k);
+            if (!isAlphaNumeric && !isAllowedSymbol)
+            {
+                errorMessage = "キーには半角英数字(0-9, A-Z)または / [ ] - ^ ; : @ のみが使用可能です。";
+                return false;
+            }
+
+            bool folderExists = false;
+            bool keyExists = false;
+            string resolvedFolder = ResolveAudioFolderPath(folder);
+
+            foreach (var m in AudioFolderMappings)
+            {
+                if (ReferenceEquals(m, excludingMapping)) continue;
+                if (string.Equals(m.FolderName, folder, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ResolveAudioFolderPath(m.FolderName), resolvedFolder, StringComparison.OrdinalIgnoreCase))
+                {
+                    folderExists = true;
+                }
+                if (string.Equals(m.Key, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    keyExists = true;
+                }
+            }
+
+            if (folderExists && keyExists)
+            {
+                errorMessage = $"フォルダ名 '{folder}' とキー '{key}' はすでに登録されています。";
+                return false;
+            }
+            if (folderExists)
+            {
+                errorMessage = $"フォルダ名 '{folder}' はすでに登録されています。";
+                return false;
+            }
+            if (keyExists)
+            {
+                errorMessage = $"キー '{key}' はすでに登録されています。";
+                return false;
+            }
+            return true;
+        }
+
+        public bool TryAddAudioFolderMapping(string folderInput, string keyInput, bool createDirectory, out string errorMessage)
+        {
+            if (AudioFolderMappings.Count >= MaxFolderMappingCount)
+            {
+                errorMessage = $"登録できるフォルダの上限（{MaxFolderMappingCount}件）に達しています。";
+                return false;
+            }
+
+            if (!TryValidateAudioFolderAndKey(folderInput, keyInput, null, out string folder, out string key, out errorMessage))
+            {
+                return false;
+            }
+
+            if (createDirectory)
+            {
+                try
+                {
+                    string targetPath = ResolveAudioFolderPath(folder);
+                    if (!Directory.Exists(targetPath))
+                    {
+                        Directory.CreateDirectory(targetPath);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[SettingsManager] Failed to create audio folder: {ex.Message}");
+                    errorMessage = "フォルダの作成に失敗しました。フォルダ名やアクセス権限をご確認ください。";
+                    return false;
+                }
+            }
+
+            AudioFolderMappings.Add(new FolderMapping { FolderName = folder, Key = key });
+            SaveSettings();
+            AudioMappingsChanged?.Invoke();
+            return true;
+        }
+
+        public bool TryUpdateAudioFolderMapping(FolderMapping target, string folderInput, string keyInput, out string errorMessage)
+        {
+            if (target == null)
+            {
+                errorMessage = "編集対象のフォルダが見つかりません。";
+                return false;
+            }
+
+            if (!TryValidateAudioFolderAndKey(folderInput, keyInput, target, out string newFolder, out string newKey, out errorMessage))
+            {
+                return false;
+            }
+
+            string oldPath = ResolveAudioFolderPath(target.FolderName);
+            string newPath = ResolveAudioFolderPath(newFolder);
+            if (!string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase) && Directory.Exists(oldPath))
+            {
+                if (Directory.Exists(newPath))
+                {
+                    errorMessage = $"変更先のフォルダ '{newFolder}' が既に存在するため変更できません。";
+                    return false;
+                }
+
+                try
+                {
+                    Directory.Move(oldPath, newPath);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[SettingsManager] Failed to rename audio folder: {ex.Message}");
+                    errorMessage = "フォルダ名の変更に失敗しました。別のアプリで使用中でないかご確認ください。";
+                    return false;
+                }
+            }
+
+            target.FolderName = newFolder;
+            target.Key = newKey;
+            SaveSettings();
+            AudioMappingsChanged?.Invoke();
+            return true;
+        }
+
+        public void RemoveAudioFolderMapping(FolderMapping mapping)
+        {
+            if (AudioFolderMappings.Remove(mapping))
+            {
+                SaveSettings();
+                AudioMappingsChanged?.Invoke();
             }
         }
 

@@ -130,6 +130,7 @@ namespace Caiqelle.Views.Capsule
                 if (!_isExpanded && !_isClosed)
                 {
                     ExpandedBorder.IsHitTestVisible = false;
+                    ExpandedBorder.Visibility = Visibility.Collapsed;
                     UpdateWindowRegion();
                 }
             };
@@ -242,6 +243,7 @@ namespace Caiqelle.Views.Capsule
             // 展開中・折りたたみ中の現在サイズを新しい向きへ即時反映
             if (_isExpanded)
             {
+                ExpandedBorder.Visibility = Visibility.Visible;
                 ExpandedBorder.Width = targetExpW;
                 ExpandedBorder.Height = targetExpH;
                 ExpandedBorder.Opacity = 1;
@@ -255,6 +257,7 @@ namespace Caiqelle.Views.Capsule
                 ExpandedBorder.Opacity = 0;
                 ExpandedHost.Opacity = 0;
                 ExpandedBorder.IsHitTestVisible = false;
+                ExpandedBorder.Visibility = Visibility.Collapsed;
             }
 
             // リージョンを一旦解除してからウィンドウを移動・リサイズ（古いリージョンによる欠け・ズレを防止）
@@ -329,7 +332,16 @@ namespace Caiqelle.Views.Capsule
 
             if (_isExpanded)
             {
-                SetExpanded(false);
+                _isExpanded = false;
+                SetActivateable(false);
+                ExpandStoryboard.Stop();
+                CollapseStoryboard.Stop();
+                ExpandedBorder.Opacity = 0;
+                ExpandedHost.Opacity = 0;
+                ExpandedBorder.IsHitTestVisible = false;
+                ExpandedBorder.Visibility = Visibility.Collapsed;
+                UpdateWindowRegion();
+                ExpandedStateChanged?.Invoke(false);
             }
 
             _isHiding = true;
@@ -354,6 +366,7 @@ namespace Caiqelle.Views.Capsule
 
             if (_isExpanded)
             {
+                ExpandedBorder.Visibility = Visibility.Visible;
                 ExpandedBorder.IsHitTestVisible = true;
                 CollapseStoryboard.Stop();
                 ExpandWidthAnim.To = isVertical ? VerticalExpandedWidthDip : HorizontalExpandedWidthDip;

@@ -209,10 +209,8 @@ namespace Caiqelle.Views.Capsule
                     PositionComboBox.SelectedIndex = posIdx;
                 }
 
-                // バックグラウンド文字起こし・指定フォルダー自動保存の同期
+                // バックグラウンド文字起こし・保存内容の同期
                 BackgroundTranscriptToggle.IsOn = _settings.IsBackgroundTranscriptionEnabled;
-                AutoExportToggle.IsOn = _settings.IsAutoExportTranscriptEnabled;
-                AutoExportModeComboBox.IsEnabled = _settings.IsAutoExportTranscriptEnabled;
                 int exportModeIdx = Math.Clamp((int)_settings.RecorderAutoExportMode, 0, 2);
                 if (AutoExportModeComboBox.SelectedIndex != exportModeIdx)
                 {
@@ -314,18 +312,6 @@ namespace Caiqelle.Views.Capsule
             }
         }
 
-        private void AutoExportToggle_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (_isSyncingUi) return;
-            AutoExportModeComboBox.IsEnabled = AutoExportToggle.IsOn;
-            if (_settings.IsAutoExportTranscriptEnabled != AutoExportToggle.IsOn)
-            {
-                _settings.IsAutoExportTranscriptEnabled = AutoExportToggle.IsOn;
-                _settings.SaveSettings();
-                _settings.NotifyAudioSettingsChanged();
-            }
-        }
-
         private void AutoExportModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_isSyncingUi || AutoExportModeComboBox.SelectedIndex < 0) return;
@@ -348,6 +334,12 @@ namespace Caiqelle.Views.Capsule
         {
             if (_viewModel.ToggleEditorModeCommand.CanExecute(null))
                 _viewModel.ToggleEditorModeCommand.Execute(null);
+            SyncFromViewModel();
+        }
+
+        private void ResetRecordingButton_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel.ResetRecordedAudio();
             SyncFromViewModel();
         }
 

@@ -786,6 +786,12 @@ namespace Caiqelle
             }
         }
 
+        private void FolderSubTabBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+        {
+            if (sender.SelectedItem == null) return;
+            ViewModel.SelectedFolderSubTabIndex = sender.SelectedItem == FolderSubTabAudio ? 1 : 0;
+        }
+
         private async void RemoveFolderMappingBtn_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -794,7 +800,7 @@ namespace Caiqelle
                 {
                     bool confirmed = await ShowConfirmDialogAsync(
                         "フォルダの登録を解除しますか？",
-                        "この操作では Caiqelle からのリンク（登録）のみが解除され、PC 上のフォルダや画像ファイル自体は削除されません。");
+                        "この操作では Caiqelle からのリンク（登録）のみが解除され、PC 上のフォルダやファイル自体は削除されません。");
                     if (confirmed)
                     {
                         ViewModel.RemoveMappingCommand.Execute(mapping);
@@ -815,29 +821,6 @@ namespace Caiqelle
             if (confirmed)
             {
                 ViewModel.DeleteTranscriptionModel();
-            }
-        }
-
-        private async void BrowseAutoExportTranscriptFolderBtn_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var picker = new Windows.Storage.Pickers.FolderPicker
-                {
-                    SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary
-                };
-                picker.FileTypeFilter.Add("*");
-                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-                var folder = await picker.PickSingleFolderAsync();
-                if (folder != null && !string.IsNullOrWhiteSpace(folder.Path))
-                {
-                    ViewModel.SetAutoExportTranscriptFolder(folder.Path);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] BrowseAutoExportTranscriptFolder error: {ex.Message}");
             }
         }
 
