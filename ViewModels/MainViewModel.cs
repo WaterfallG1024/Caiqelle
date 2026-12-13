@@ -286,6 +286,22 @@ namespace Caiqelle.ViewModels
 
         // --- フォルダ管理タブ ---
 
+        [ObservableProperty]
+        public partial int SelectedFolderSubTabIndex { get; set; }
+
+        public string FolderTabHeaderTitle => SelectedFolderSubTabIndex == 1 ? "録音保存先フォルダ" : "画像保存先フォルダ";
+        public string FolderTabDefaultRootText => SelectedFolderSubTabIndex == 1
+            ? @"標準フォルダ: Documents\Caiqelle\Recordings"
+            : @"標準フォルダ: Pictures\Caiqelle";
+
+        partial void OnSelectedFolderSubTabIndexChanged(int value)
+        {
+            IsValidationErrorOpen = false;
+            ReloadCurrentFolderMappings();
+            OnPropertyChanged(nameof(FolderTabHeaderTitle));
+            OnPropertyChanged(nameof(FolderTabDefaultRootText));
+        }
+
         public ObservableCollection<FolderMapping> Mappings { get; } = new();
 
         public string FolderMappingCountText => $"{Mappings.Count}/{SettingsManager.MaxFolderMappingCount}";
@@ -573,6 +589,7 @@ namespace Caiqelle.ViewModels
                 _audioRewindService.StateChanged += AudioRewindService_StateChanged;
             }
             _settings.MappingsChanged += Settings_MappingsChanged;
+            _settings.AudioMappingsChanged += Settings_AudioMappingsChanged;
             _settings.AutoCopyChanged += Settings_AutoCopyChanged;
             _settings.AudioRewindSourceChanged += Settings_AudioRewindSourceChanged;
             Mappings.CollectionChanged += (_, _) =>
@@ -641,13 +658,35 @@ namespace Caiqelle.ViewModels
         {
             _dispatcherQueue?.TryEnqueue(() =>
             {
-                Mappings.Clear();
-                foreach (var mapping in _settings.ImageFolderMappings)
+                if (SelectedFolderSubTabIndex == 0)
                 {
-                    Mappings.Add(mapping);
+                    ReloadCurrentFolderMappings();
                 }
                 RefreshAutoSaveFolderOptions();
             });
+        }
+
+        private void Settings_AudioMappingsChanged()
+        {
+            _dispatcherQueue?.TryEnqueue(() =>
+            {
+                if (SelectedFolderSubTabIndex == 1)
+                {
+                    ReloadCurrentFolderMappings();
+                }
+            });
+        }
+
+        private void ReloadCurrentFolderMappings()
+        {
+            Mappings.Clear();
+            var source = SelectedFolderSubTabIndex == 1
+                ? _settings.AudioFolderMappings
+                : _settings.ImageFolderMappings;
+            foreach (var mapping in source)
+            {
+                Mappings.Add(mapping);
+            }
         }
 
         private void RefreshAutoSaveFolderOptions()
@@ -695,11 +734,7 @@ namespace Caiqelle.ViewModels
             _isInitializing = true;
             try
             {
-                Mappings.Clear();
-                foreach (var mapping in _settings.ImageFolderMappings)
-                {
-                    Mappings.Add(mapping);
-                }
+                ReloadCurrentFolderMappings();
 
                 IsHijackPrintScreen = _settings.IsHijackPrintScreen;
                 IsHijackWinShiftS = _settings.IsHijackWinShiftS;
@@ -1714,7 +1749,9 @@ namespace Caiqelle.ViewModels
 
         public bool TryUpdateFolderMappingDirect(FolderMapping target, string folderInput, string keyInput, out string errorMessage)
         {
-            return _settings.TryUpdateFolderMapping(target, folderInput, keyInput, out errorMessage);
+            return SelectedFolderSubTabIndex == 1
+                ? _settings.TryUpdateAudioFolderMapping(target, folderInput, keyInput, out errorMessage)
+                : _settings.TryUpdateFolderMapping(target, folderInput, keyInput, out errorMessage);
         }
 
         [RelayCommand]
@@ -1784,7 +1821,10 @@ namespace Caiqelle.ViewModels
         {
             IsValidationErrorOpen = false;
 
-            if (!_settings.TryAddFolderMapping(FolderNameInput, KeyInput, createDirectory: false, out string errorMessage))
+            bool ok = SelectedFolderSubTabIndex == 1
+                ? _settings.TryAddAudioFolderMapping(FolderNameInput, KeyInput, createDirectory: false, out string errorMessage)
+                : _settings.TryAddFolderMapping(FolderNameInput, KeyInput, createDirectory: false, out errorMessage);
+            if (!ok)
             {
                 ShowValidationError(errorMessage);
                 return;
@@ -1804,7 +1844,14 @@ namespace Caiqelle.ViewModels
         private void RemoveMapping(FolderMapping? mapping)
         {
             if (mapping == null) return;
-            _settings.RemoveFolderMapping(mapping);
+            if (SelectedFolderSubTabIndex == 1)
+            {
+                _settings.RemoveAudioFolderMapping(mapping);
+            }
+            else
+            {
+                _settings.RemoveFolderMapping(mapping);
+            }
         }
 
         // --- アップデート確認・What's New ---

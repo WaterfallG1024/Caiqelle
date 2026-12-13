@@ -45,12 +45,18 @@ namespace Caiqelle.Services.Audio
 
         public event EventHandler? StateChanged;
 
+        /// <summary>
+        /// 通常録音モードで音質別 1 パート上限に達し、チャンク列が切り離された際に発火するイベント。
+        /// </summary>
+        public event Action<AudioChunkedSnapshot>? RecordingPartLimitReached;
+
         public bool IsRunning => _isRunning;
         public bool IsPaused => _isPaused;
         public AudioCaptureSource CurrentSource => _currentSource;
         public AudioQualitySpec CurrentQualitySpec => _ringBuffer.QualitySpec;
         public string? LastWarningMessage => _lastWarningMessage;
         public int CapacitySeconds => _ringBuffer.CapacitySeconds;
+        public bool IsUnlimitedCapacity => _ringBuffer.IsUnlimitedCapacity;
         public TimeSpan BufferedDuration => _ringBuffer.BufferedDuration;
         public long TotalBytesWritten => _ringBuffer.TotalBytesWritten;
         public long OldestAvailableBytePosition => _ringBuffer.OldestAvailableBytePosition;
@@ -61,10 +67,11 @@ namespace Caiqelle.Services.Audio
             _currentSource = settingsManager.AudioRewindSource;
             _currentSpec = AudioQualitySpec.FromPreset(settingsManager.AudioRewindQuality);
             _ringBuffer = new AudioRingBuffer(settingsManager.AudioRewindDurationSeconds, settingsManager.AudioRewindQuality);
+            _ringBuffer.PartLimitReached += snapshot => RecordingPartLimitReached?.Invoke(snapshot);
             AllocateMixBuffersUnsafe(_currentSpec);
         }
 
-        public void Start(bool clearBuffer = false, bool forceStart = false)
+        public void Start(bool clearBuffer = false, bool forceStart = false, bool unlimitedCapacity = false)
         {
             CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
@@ -74,7 +81,7 @@ namespace Caiqelle.Services.Audio
 
                 _currentSource = _settingsManager.AudioRewindSource;
                 _currentSpec = AudioQualitySpec.FromPreset(_settingsManager.AudioRewindQuality);
-                _ringBuffer.Reconfigure(_settingsManager.AudioRewindDurationSeconds, _currentSpec.Preset);
+                _ringBuffer.Reconfigure(_settingsManager.AudioRewindDurationSeconds, _currentSpec.Preset, unlimitedCapacity);
                 AllocateMixBuffersUnsafe(_currentSpec);
                 if (clearBuffer)
                 {
@@ -186,7 +193,7 @@ namespace Caiqelle.Services.Audio
             {
                 if (_currentSpec.Preset == preset) return;
                 _currentSpec = AudioQualitySpec.FromPreset(preset);
-                _ringBuffer.Reconfigure(_ringBuffer.CapacitySeconds, preset);
+                _ringBuffer.Reconfigure(_ringBuffer.CapacitySeconds, preset, _ringBuffer.IsUnlimitedCapacity);
                 AllocateMixBuffersUnsafe(_currentSpec);
 
                 if (_isRunning)
@@ -223,6 +230,9 @@ namespace Caiqelle.Services.Audio
 
         public AudioClipSnapshot ExtractTail(TimeSpan duration)
             => _ringBuffer.ExtractTail(duration, _currentSource);
+
+        public AudioChunkedSnapshot DetachCurrentChunks()
+            => _ringBuffer.DetachCurrentChunks();
 
         public int ReadFromAbsolutePosition(long absBytePos, byte[] dest, int offset, int count)
             => _ringBuffer.ReadFromAbsolutePosition(absBytePos, dest, offset, count);

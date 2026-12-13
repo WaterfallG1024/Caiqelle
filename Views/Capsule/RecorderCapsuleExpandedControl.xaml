@@ -69,7 +69,7 @@
                                    TextWrapping="Wrap"/>
                     </Border>
 
-                    <!-- 波形 & 再生 / エディターカード -->
+                    <!-- 波形 & プレビュー（再生・カット・保存）カード -->
                     <Border Background="#14FFFFFF"
                             BorderBrush="#22FFFFFF"
                             BorderThickness="1"
@@ -77,56 +77,135 @@
                             Padding="10,8">
                         <Grid RowSpacing="6">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="86"/>
+                                <RowDefinition x:Name="WaveformRowDef" Height="86"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <views:AudioWaveformCanvas x:Name="CapsuleWaveformCanvas" Grid.Row="0"/>
-                            <Grid Grid.Row="1" ColumnSpacing="6">
+
+                            <!-- 通常時アクション（プレビュー開始 / リセット） -->
+                            <Grid x:Name="NormalWaveformActionsGrid" Grid.Row="1" ColumnSpacing="6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0"
-                                        Click="PlayPauseButton_Click"
-                                        Padding="8,4"
+                                <Button x:Name="PreviewModeButton"
+                                        Grid.Column="0"
+                                        Click="PreviewModeButton_Click"
+                                        Padding="9,4"
                                         CornerRadius="6"
-                                        Background="#24FFFFFF"
-                                        BorderBrush="#28FFFFFF"
-                                        ToolTipService.ToolTip="再生 / 一時停止">
-                                    <FontIcon x:Name="PlayPauseIcon" Glyph="&#xE768;" FontSize="11.5" Foreground="White"/>
+                                        Background="#2EFFFFFF"
+                                        BorderBrush="#38FFFFFF"
+                                        ToolTipService.ToolTip="録音を一時停止してプレビュー（再生・カット・保存）を開く">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon Glyph="&#xE768;" FontSize="11" Foreground="White"/>
+                                        <TextBlock Text="プレビュー" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                                    </StackPanel>
                                 </Button>
-                                <Button x:Name="EditorToggleButton"
+                                <Button x:Name="ResetRecordingButton"
                                         Grid.Column="1"
-                                        Click="EditorToggleButton_Click"
+                                        Click="ResetRecordingButton_Click"
                                         Padding="8,4"
                                         CornerRadius="6"
                                         Background="#24FFFFFF"
                                         BorderBrush="#28FFFFFF"
-                                        ToolTipService.ToolTip="トリミング編集モード切替">
-                                    <TextBlock x:Name="EditorToggleLabel" Text="エディター" FontSize="11" Foreground="White"/>
-                                </Button>
-                                <ComboBox x:Name="ExportFormatComboBox"
-                                          Grid.Column="3"
-                                          Width="78"
-                                          SelectionChanged="ExportFormatComboBox_SelectionChanged">
-                                    <ComboBoxItem Content="M4A"/>
-                                    <ComboBoxItem Content="MP3"/>
-                                    <ComboBoxItem Content="WAV"/>
-                                </ComboBox>
-                                <Button x:Name="SaveAudioButton"
-                                        Grid.Column="4"
-                                        Click="SaveAudioButton_Click"
-                                        Padding="10,5"
-                                        CornerRadius="6"
-                                        Background="#B8E11D48"
-                                        BorderBrush="#40FFFFFF"
-                                        ToolTipService.ToolTip="音声を保存">
-                                    <TextBlock x:Name="SaveAudioLabel" Text="保存" FontSize="11.5" FontWeight="SemiBold" Foreground="White"/>
+                                        ToolTipService.ToolTip="録音データをリセット">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="11" Foreground="White"/>
+                                        <TextBlock Text="リセット" FontSize="11" Foreground="White"/>
+                                    </StackPanel>
                                 </Button>
                             </Grid>
+
+                            <!-- プレビューモード時アクション（一時停止中：再生・カット・保存・終了） -->
+                            <StackPanel x:Name="PreviewWaveformActionsPanel" Grid.Row="1" Spacing="6" Visibility="Collapsed">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Border Background="#38E11D48" CornerRadius="4" Padding="5,1">
+                                            <TextBlock Text="プレビュー中（録音一時停止）" FontSize="10" FontWeight="SemiBold" Foreground="#FFFF8CA3"/>
+                                        </Border>
+                                        <TextBlock x:Name="PreviewRangeTextBlock"
+                                                   Text="00:00.0 - 00:00.0"
+                                                   FontSize="10.5"
+                                                   Foreground="#CCFFFFFF"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            Click="PreviewModeButton_Click"
+                                            Padding="7,3"
+                                            CornerRadius="6"
+                                            Background="#24FFFFFF"
+                                            BorderBrush="#30FFFFFF"
+                                            ToolTipService.ToolTip="プレビューを終了して元の状態に戻る">
+                                        <TextBlock Text="終了" FontSize="10.5" Foreground="White"/>
+                                    </Button>
+                                </Grid>
+
+                                <Grid ColumnSpacing="5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0"
+                                            Click="PlayPauseButton_Click"
+                                            Padding="8,4"
+                                            CornerRadius="6"
+                                            Background="#2EFFFFFF"
+                                            BorderBrush="#38FFFFFF"
+                                            ToolTipService.ToolTip="選択範囲を再生 / 一時停止">
+                                        <FontIcon x:Name="PlayPauseIcon" Glyph="&#xE768;" FontSize="11.5" Foreground="White"/>
+                                    </Button>
+                                    <Button Grid.Column="1"
+                                            Click="CutStartButton_Click"
+                                            Padding="7,4"
+                                            CornerRadius="6"
+                                            Background="#24FFFFFF"
+                                            BorderBrush="#28FFFFFF"
+                                            ToolTipService.ToolTip="現在の再生位置より前をカット">
+                                        <TextBlock Text="開始位置" FontSize="10.5" Foreground="White"/>
+                                    </Button>
+                                    <Button Grid.Column="2"
+                                            Click="CutEndButton_Click"
+                                            Padding="7,4"
+                                            CornerRadius="6"
+                                            Background="#24FFFFFF"
+                                            BorderBrush="#28FFFFFF"
+                                            ToolTipService.ToolTip="現在の再生位置より後をカット">
+                                        <TextBlock Text="終了位置" FontSize="10.5" Foreground="White"/>
+                                    </Button>
+                                    <Button Grid.Column="3"
+                                            Click="SelectFullRangeButton_Click"
+                                            Padding="7,4"
+                                            CornerRadius="6"
+                                            Background="#24FFFFFF"
+                                            BorderBrush="#28FFFFFF"
+                                            ToolTipService.ToolTip="カットを解除して全範囲を選択">
+                                        <TextBlock Text="全範囲" FontSize="10.5" Foreground="White"/>
+                                    </Button>
+                                    <Button x:Name="PreviewSaveButton"
+                                            Grid.Column="5"
+                                            Click="PreviewSaveButton_Click"
+                                            Padding="10,4"
+                                            CornerRadius="6"
+                                            Background="#B8E11D48"
+                                            BorderBrush="#40FFFFFF"
+                                            ToolTipService.ToolTip="選択範囲を保存">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <FontIcon Glyph="&#xE74E;" FontSize="11" Foreground="White"/>
+                                            <TextBlock Text="保存" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
                         </Grid>
                     </Border>
 
@@ -202,7 +281,8 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0"
+                            <Button x:Name="AutoRecordPauseButton"
+                                    Grid.Column="0"
                                     HorizontalAlignment="Stretch"
                                     Click="AutoRecordPauseResumeButton_Click"
                                     Padding="6,6"
@@ -229,14 +309,9 @@
                         </Grid>
                     </StackPanel>
 
-                    <!-- 録音中: 一時停止・ライブ文字起こし操作 -->
-                    <Grid x:Name="RecordingActionGrid" ColumnSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
+                    <!-- 録音中: 一時停止操作 -->
+                    <Grid x:Name="RecordingActionGrid">
                         <Button x:Name="PauseResumeButton"
-                                Grid.Column="0"
                                 HorizontalAlignment="Stretch"
                                 Click="PauseResumeButton_Click"
                                 Padding="8,6"
@@ -246,20 +321,6 @@
                             <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
                                 <FontIcon x:Name="PauseResumeIcon" Glyph="&#xE769;" FontSize="12" Foreground="White"/>
                                 <TextBlock x:Name="PauseResumeLabel" Text="一時停止" FontSize="11.5" Foreground="White"/>
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="LiveTranscriptButton"
-                                Grid.Column="1"
-                                HorizontalAlignment="Stretch"
-                                Click="LiveTranscriptButton_Click"
-                                Padding="8,6"
-                                CornerRadius="8"
-                                Background="#24FFFFFF"
-                                BorderBrush="#28FFFFFF"
-                                ToolTipService.ToolTip="ライブ文字起こしをON/OFF">
-                            <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                <FontIcon x:Name="LiveTranscriptIcon" Glyph="&#xE8D2;" FontSize="12" Foreground="White"/>
-                                <TextBlock x:Name="LiveTranscriptLabel" Text="文字起こし" FontSize="11.5" Foreground="White"/>
                             </StackPanel>
                         </Button>
                     </Grid>
@@ -281,24 +342,6 @@
                         </ComboBox>
                     </Grid>
 
-                    <!-- カプセル表示位置 -->
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="表示位置" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        <ComboBox x:Name="PositionComboBox"
-                                  Grid.Column="1"
-                                  Width="140"
-                                  SelectionChanged="PositionComboBox_SelectionChanged">
-                            <ComboBoxItem Content="上部中央"/>
-                            <ComboBoxItem Content="下部中央"/>
-                            <ComboBoxItem Content="左中央"/>
-                            <ComboBoxItem Content="右中央"/>
-                        </ComboBox>
-                    </Grid>
-
                     <!-- バックグラウンド文字起こし（設定廃止により常時ON） -->
                     <Grid ColumnSpacing="8" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
@@ -315,38 +358,57 @@
                                       Toggled="BackgroundTranscriptToggle_Toggled"/>
                     </Grid>
 
-                    <!-- 指定フォルダーへ自動保存 -->
-                    <StackPanel Spacing="6">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="指定フォルダー自動保存" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            <ToggleSwitch x:Name="AutoExportToggle"
-                                          Grid.Column="1"
-                                          OnContent=""
-                                          OffContent=""
-                                          MinWidth="0"
-                                          Padding="0"
-                                          Toggled="AutoExportToggle_Toggled"/>
-                        </Grid>
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="保存内容" FontSize="11.5" Foreground="#B3FFFFFF" VerticalAlignment="Center"/>
-                            <ComboBox x:Name="AutoExportModeComboBox"
-                                      Grid.Column="1"
-                                      Width="140"
-                                      SelectionChanged="AutoExportModeComboBox_SelectionChanged">
-                                <ComboBoxItem Content="テキストのみ"/>
-                                <ComboBoxItem Content="音声のみ"/>
-                                <ComboBoxItem Content="テキストと音声"/>
-                            </ComboBox>
-                        </Grid>
-                    </StackPanel>
+                    <!-- 保存形式 -->
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="保存形式" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <ComboBox x:Name="ExportFormatComboBox"
+                                  Grid.Column="1"
+                                  Width="140"
+                                  SelectionChanged="ExportFormatComboBox_SelectionChanged">
+                            <ComboBoxItem Content="M4A"/>
+                            <ComboBoxItem Content="MP3"/>
+                            <ComboBoxItem Content="WAV"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <!-- 保存するデータ（常時有効・フォルダー選択UIで保存） -->
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="保存するデータ" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <ComboBox x:Name="AutoExportModeComboBox"
+                                  Grid.Column="1"
+                                  Width="140"
+                                  SelectionChanged="AutoExportModeComboBox_SelectionChanged">
+                            <ComboBoxItem Content="テキストのみ"/>
+                            <ComboBoxItem Content="音声のみ"/>
+                            <ComboBoxItem Content="テキストと音声"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <!-- カプセル表示位置（一番下に配置） -->
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="表示位置" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <ComboBox x:Name="PositionComboBox"
+                                  Grid.Column="1"
+                                  Width="140"
+                                  SelectionChanged="PositionComboBox_SelectionChanged">
+                            <ComboBoxItem Content="上部中央"/>
+                            <ComboBoxItem Content="下部中央"/>
+                            <ComboBoxItem Content="左中央"/>
+                            <ComboBoxItem Content="右中央"/>
+                        </ComboBox>
+                    </Grid>
                 </StackPanel>
             </ScrollViewer>
 
@@ -394,19 +456,27 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- 上部アクションバー（検索 / コピー / 保存 / 削除） -->
+            <!-- 上部アクションバー（文字起こし開始/停止 / 検索 / コピー / 保存 / 削除） -->
             <Grid Grid.Row="0" ColumnSpacing="6">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0"
-                           Text="文字起こし"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           Foreground="#CCFFFFFF"
-                           VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                <Button x:Name="LiveTranscriptButton"
+                        Grid.Column="0"
+                        Click="LiveTranscriptButton_Click"
+                        Padding="10,4"
+                        CornerRadius="6"
+                        Background="#B8E11D48"
+                        BorderBrush="#40FFFFFF"
+                        ToolTipService.ToolTip="ライブ文字起こしを開始 / 停止">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon x:Name="LiveTranscriptIcon" Glyph="&#xE8D2;" FontSize="11.5" Foreground="White"/>
+                        <TextBlock x:Name="LiveTranscriptLabel" Text="文字起こし開始" FontSize="11.5" FontWeight="SemiBold" Foreground="White"/>
+                    </StackPanel>
+                </Button>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
                     <Button Click="SearchToggleButton_Click"
                             Padding="7,4"
                             CornerRadius="6"
@@ -485,51 +555,78 @@
                 </Grid>
             </StackPanel>
 
-            <ScrollViewer x:Name="TranscriptScrollViewer"
-                          Grid.Row="2"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="6" Padding="2,0,6,2">
-                    <ItemsControl x:Name="TranscriptItemsControl">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="audio:AudioTranscriptSegment">
-                                <StackPanel Spacing="1" Margin="0,0,0,5">
-                                    <Button Visibility="{x:Bind HasSpeaker}"
-                                            Tag="{x:Bind SpeakerBadge}"
-                                            Click="SpeakerBadgeButton_Click"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Padding="0"
-                                            MinWidth="0"
-                                            MinHeight="0"
-                                            ToolTipService.ToolTip="クリックして話者名を一括変更">
-                                        <TextBlock x:Name="CapsuleSegmentSpeakerText"
-                                                   Text="{x:Bind SpeakerBadge}"
-                                                   FontSize="11"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="#FF70D6FF"/>
-                                    </Button>
-                                    <TextBlock x:Name="CapsuleSegmentBodyText"
-                                               Text="{x:Bind Text}"
-                                               FontSize="13"
-                                               LineHeight="20"
-                                               Foreground="White"
-                                               TextWrapping="Wrap"
-                                               IsTextSelectionEnabled="True"/>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+            <Grid Grid.Row="2">
+                <ScrollViewer x:Name="TranscriptScrollViewer"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="6" Padding="2,0,6,2">
+                        <ItemsControl x:Name="TranscriptItemsControl">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="audio:AudioTranscriptSegment">
+                                    <StackPanel Spacing="1" Margin="0,0,0,5">
+                                        <Button Visibility="{x:Bind HasSpeaker}"
+                                                Tag="{x:Bind SpeakerBadge}"
+                                                Click="SpeakerBadgeButton_Click"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Padding="0"
+                                                MinWidth="0"
+                                                MinHeight="0"
+                                                ToolTipService.ToolTip="クリックして話者名を一括変更">
+                                            <TextBlock x:Name="CapsuleSegmentSpeakerText"
+                                                       Text="{x:Bind SpeakerBadge}"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#FF70D6FF"/>
+                                        </Button>
+                                        <TextBlock x:Name="CapsuleSegmentBodyText"
+                                                   Text="{x:Bind Text}"
+                                                   FontSize="13"
+                                                   LineHeight="20"
+                                                   Foreground="White"
+                                                   TextWrapping="Wrap"
+                                                   IsTextSelectionEnabled="True"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
-                    <!-- 認識中の仮テキスト -->
-                    <TextBlock x:Name="DraftTextBlock"
+                        <!-- 認識中の仮テキスト -->
+                        <TextBlock x:Name="DraftTextBlock"
+                                   FontSize="12"
+                                   Foreground="#AAFFFFFF"
+                                   FontStyle="Italic"
+                                   TextWrapping="Wrap"
+                                   Visibility="Collapsed"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel x:Name="TranscriptEmptyStatePanel"
+                            Spacing="10"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Padding="16"
+                            Visibility="Collapsed">
+                    <FontIcon Glyph="&#xE8D2;" FontSize="26" Foreground="#88FFFFFF" HorizontalAlignment="Center"/>
+                    <TextBlock Text="文字起こしを開始すると、ここにリアルタイムでテキストが表示されます"
                                FontSize="12"
-                               Foreground="#AAFFFFFF"
-                               FontStyle="Italic"
+                               Foreground="#B3FFFFFF"
+                               TextAlignment="Center"
                                TextWrapping="Wrap"
-                               Visibility="Collapsed"/>
+                               MaxWidth="280"/>
+                    <Button Click="LiveTranscriptButton_Click"
+                            HorizontalAlignment="Center"
+                            Padding="14,7"
+                            CornerRadius="8"
+                            Background="#B8E11D48"
+                            BorderBrush="#40FFFFFF">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE768;" FontSize="11.5" Foreground="White"/>
+                            <TextBlock Text="文字起こしを開始" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
-            </ScrollViewer>
+            </Grid>
 
             <TextBlock x:Name="TranscriptStatusFooter"
                        Grid.Row="3"

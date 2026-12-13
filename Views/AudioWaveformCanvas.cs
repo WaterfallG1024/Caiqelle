@@ -234,7 +234,7 @@ namespace Caiqelle.Views
                     _targetHeadFromEndSec = clampedHead;
                     _needsRender = true;
                 }
-                if (!_isPlaying && Math.Abs(_targetHeadFromEndSec - _displayHeadFromEndSec) > 0.001)
+                if ((!_isPlaying || !_isAnimating) && Math.Abs(_targetHeadFromEndSec - _displayHeadFromEndSec) > 0.001)
                 {
                     _displayHeadFromEndSec = _targetHeadFromEndSec;
                     _needsRender = true;

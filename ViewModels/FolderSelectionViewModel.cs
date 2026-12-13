@@ -21,6 +21,10 @@ namespace Caiqelle.ViewModels
         private int _currentPage = 1;
         private int _totalPages = 1;
         private byte[]? _imageBytes;
+        private bool _isAudioMode;
+
+        public string SelectedAudioFolderPath { get; private set; } = string.Empty;
+        public string SelectedAudioBaseName { get; private set; } = string.Empty;
 
         /// <summary>
         /// 保存完了またはキャンセル時にウィンドウを閉じるためのコールバック
@@ -95,7 +99,27 @@ namespace Caiqelle.ViewModels
         /// </summary>
         public void PrepareForShow(byte[] imageBytes)
         {
+            _isAudioMode = false;
             _imageBytes = imageBytes;
+            FileNameInput = string.Empty;
+            NewFolderName = string.Empty;
+            NewFolderKey = string.Empty;
+            IsCreateErrorOpen = false;
+            CreateErrorMessage = string.Empty;
+            IsErrorState = false;
+            IsSaving = false;
+            ReloadMappings();
+        }
+
+        /// <summary>
+        /// 録音データ保存用のフォルダ選択表示前初期化
+        /// </summary>
+        public void PrepareForAudioShow()
+        {
+            _isAudioMode = true;
+            _imageBytes = null;
+            SelectedAudioFolderPath = string.Empty;
+            SelectedAudioBaseName = string.Empty;
             FileNameInput = string.Empty;
             NewFolderName = string.Empty;
             NewFolderKey = string.Empty;
@@ -111,7 +135,11 @@ namespace Caiqelle.ViewModels
         {
             IsCreateErrorOpen = false;
 
-            if (!_settings.TryAddFolderMapping(NewFolderName, NewFolderKey, createDirectory: true, out string errorMessage))
+            bool added = _isAudioMode
+                ? _settings.TryAddAudioFolderMapping(NewFolderName, NewFolderKey, createDirectory: true, out string errorMessage)
+                : _settings.TryAddFolderMapping(NewFolderName, NewFolderKey, createDirectory: true, out errorMessage);
+
+            if (!added)
             {
                 CreateErrorMessage = errorMessage;
                 IsCreateErrorOpen = true;
@@ -123,7 +151,7 @@ namespace Caiqelle.ViewModels
 
             // 新規作成したフォルダが見える最終ページを表示
             _allMappings.Clear();
-            _allMappings.AddRange(_settings.ImageFolderMappings);
+            _allMappings.AddRange(_isAudioMode ? _settings.AudioFolderMappings : _settings.ImageFolderMappings);
             _totalPages = Math.Max(1, (int)Math.Ceiling(_allMappings.Count / 10.0));
             LoadPage(_totalPages);
 
@@ -133,7 +161,7 @@ namespace Caiqelle.ViewModels
         public void ReloadMappings()
         {
             _allMappings.Clear();
-            _allMappings.AddRange(_settings.ImageFolderMappings);
+            _allMappings.AddRange(_isAudioMode ? _settings.AudioFolderMappings : _settings.ImageFolderMappings);
             _totalPages = Math.Max(1, (int)Math.Ceiling(_allMappings.Count / 10.0));
             LoadPage(1);
         }
@@ -202,6 +230,46 @@ namespace Caiqelle.ViewModels
         private async Task SelectFolderAsync(FolderMapping? mapping)
         {
             if (mapping == null || IsSaving) return;
+
+            if (_isAudioMode)
+            {
+                string targetDir = _settings.ResolveAudioFolderPath(mapping.FolderName);
+                try
+                {
+                    if (!Directory.Exists(targetDir)) Directory.CreateDirectory(targetDir);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[FolderSelectionViewModel] Create audio dir failed: {ex.Message}");
+                    IsErrorState = true;
+                    PageIndicatorText = "保存先フォルダの作成に失敗しました";
+                    return;
+                }
+
+                string rawName = FileNameInput.Trim();
+                string baseName = string.Empty;
+                if (!string.IsNullOrEmpty(rawName))
+                {
+                    foreach (char c in Path.GetInvalidFileNameChars())
+                    {
+                        rawName = rawName.Replace(c, '_');
+                    }
+                    rawName = Path.GetFileNameWithoutExtension(rawName.Trim().TrimEnd('.'));
+                    if (SettingsManager.IsSafeEntryName(rawName))
+                    {
+                        baseName = rawName;
+                    }
+                }
+                if (string.IsNullOrEmpty(baseName))
+                {
+                    baseName = $"Caiqelle_Audio_{DateTime.Now:yyyyMMdd_HHmmss}";
+                }
+
+                SelectedAudioFolderPath = targetDir;
+                SelectedAudioBaseName = baseName;
+                RequestCloseWithResult?.Invoke(true);
+                return;
+            }
 
             if (_imageBytes == null || _imageBytes.Length == 0)
             {

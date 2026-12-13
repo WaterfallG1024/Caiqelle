@@ -20,6 +20,7 @@ namespace Caiqelle.Views.Capsule
         private readonly Action _openDetailedSettingsAction;
         private readonly Action _saveTranscriptAction;
         private readonly Action? _closePanelAction;
+        private readonly Action? _activateForTextInputAction;
         private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _timerRefreshTimer;
         private bool _isSyncingUi;
 
@@ -30,7 +31,8 @@ namespace Caiqelle.Views.Capsule
             Action transcribeFileAction,
             Action openDetailedSettingsAction,
             Action saveTranscriptAction,
-            Action? closePanelAction = null)
+            Action? closePanelAction = null,
+            Action? activateForTextInputAction = null)
         {
             _viewModel = viewModel;
             _settings = settings;
@@ -39,6 +41,7 @@ namespace Caiqelle.Views.Capsule
             _openDetailedSettingsAction = openDetailedSettingsAction;
             _saveTranscriptAction = saveTranscriptAction;
             _closePanelAction = closePanelAction;
+            _activateForTextInputAction = activateForTextInputAction;
 
             this.InitializeComponent();
 
@@ -66,7 +69,10 @@ namespace Caiqelle.Views.Capsule
             _viewModel.WaveformStateUpdated -= CapsuleWaveformCanvas.UpdateState;
             _viewModel.WaveformStateUpdated += CapsuleWaveformCanvas.UpdateState;
             _viewModel.TranscriptSegments.CollectionChanged -= OnTranscriptSegmentsChanged;
+            _viewModel.FilteredTranscriptSegments.CollectionChanged -= OnFilteredTranscriptSegmentsChanged;
             _viewModel.TranscriptSegments.CollectionChanged += OnTranscriptSegmentsChanged;
+            _viewModel.FilteredTranscriptSegments.CollectionChanged -= OnFilteredTranscriptSegmentsChanged;
+            _viewModel.FilteredTranscriptSegments.CollectionChanged += OnFilteredTranscriptSegmentsChanged;
             _settings.CaiqelleBarSettingsChanged -= OnExternalSettingsChanged;
             _settings.CaiqelleBarSettingsChanged += OnExternalSettingsChanged;
             _settings.AudioSettingsChanged -= OnExternalSettingsChanged;
@@ -75,6 +81,7 @@ namespace Caiqelle.Views.Capsule
             _settings.BackgroundTranscriptionSettingChanged += OnExternalSettingsChanged;
             _viewModel.SetCapsuleTranscriptActive(true, DispatcherQueue);
             _viewModel.StartUiPolling(DispatcherQueue);
+            CapsuleWaveformCanvas.StartAnimation();
             _timerRefreshTimer.Start();
             SyncFromViewModel();
         }
@@ -82,6 +89,7 @@ namespace Caiqelle.Views.Capsule
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
             _timerRefreshTimer.Stop();
+            CapsuleWaveformCanvas.StopAnimation();
             _viewModel.SetCapsuleTranscriptActive(false);
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.WaveformStateUpdated -= CapsuleWaveformCanvas.UpdateState;
@@ -99,6 +107,18 @@ namespace Caiqelle.Views.Capsule
         private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             DispatcherQueue.TryEnqueue(SyncFromViewModel);
+        }
+
+        private void OnFilteredTranscriptSegmentsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (TranscriptTabPanel.Visibility == Visibility.Visible)
+                {
+                    TranscriptItemsControl.UpdateLayout();
+                    RefreshSearchHighlights();
+                }
+            });
         }
 
         private void OnTranscriptSegmentsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -149,17 +169,32 @@ namespace Caiqelle.Views.Capsule
 
                 RewindGuideBanner.Visibility = Visibility.Collapsed;
                 PlayPauseIcon.Glyph = _viewModel.PlayPauseGlyph;
-                EditorToggleButton.Visibility = Visibility.Collapsed;
+                bool isPreview = _viewModel.IsEditorMode;
+                NormalWaveformActionsGrid.Visibility = isPreview ? Visibility.Collapsed : Visibility.Visible;
+                PreviewWaveformActionsPanel.Visibility = isPreview ? Visibility.Visible : Visibility.Collapsed;
+                WaveformRowDef.Height = new GridLength(isPreview ? 112 : 86);
+                PreviewRangeTextBlock.Text = _viewModel.PreviewRangeText;
                 ExportFormatComboBox.SelectedIndex = Math.Clamp(_viewModel.SelectedExportFormatIndex, 0, 2);
-                SaveAudioButton.IsEnabled = _viewModel.HasBufferedAudio;
-                SaveAudioLabel.Text = "保存";
 
                 PauseResumeLabel.Text = _viewModel.RecorderPauseButtonText;
                 PauseResumeIcon.Glyph = _viewModel.RecorderPauseButtonGlyph;
+                PauseResumeButton.IsEnabled = !isPreview;
+                AutoRecordPauseButton.IsEnabled = !isPreview;
 
                 bool isLive = _viewModel.IsLiveTranscriptionRunning;
                 LiveTranscriptLabel.Text = isLive ? "文字起こし停止" : "文字起こし開始";
                 LiveTranscriptIcon.Glyph = isLive ? "\uE71A" : "\uE8D2";
+                LiveTranscriptButton.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                    isLive
+                        ? Windows.UI.Color.FromArgb(0xCC, 0xFF, 0x3B, 0x30)
+                        : Windows.UI.Color.FromArgb(0xB8, 0xE1, 0x1D, 0x48));
+
+                bool showEmptyState = !isLive
+                    && !_viewModel.IsFileTranscriptionBusy
+                    && !_viewModel.IsModelLoading
+                    && _viewModel.TranscriptSegments.Count == 0
+                    && string.IsNullOrWhiteSpace(_viewModel.LiveDraftText);
+                TranscriptEmptyStatePanel.Visibility = showEmptyState ? Visibility.Visible : Visibility.Collapsed;
 
                 // 文字起こしタブは常時表示（待機中・ライブ中・ファイル文字起こし時も即アクセス可能）
                 TranscriptTabItem.Visibility = Visibility.Visible;
@@ -180,10 +215,8 @@ namespace Caiqelle.Views.Capsule
                     PositionComboBox.SelectedIndex = posIdx;
                 }
 
-                // バックグラウンド文字起こし・指定フォルダー自動保存の同期
+                // バックグラウンド文字起こし・保存内容の同期
                 BackgroundTranscriptToggle.IsOn = _settings.IsBackgroundTranscriptionEnabled;
-                AutoExportToggle.IsOn = _settings.IsAutoExportTranscriptEnabled;
-                AutoExportModeComboBox.IsEnabled = _settings.IsAutoExportTranscriptEnabled;
                 int exportModeIdx = Math.Clamp((int)_settings.RecorderAutoExportMode, 0, 2);
                 if (AutoExportModeComboBox.SelectedIndex != exportModeIdx)
                 {
@@ -285,18 +318,6 @@ namespace Caiqelle.Views.Capsule
             }
         }
 
-        private void AutoExportToggle_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (_isSyncingUi) return;
-            AutoExportModeComboBox.IsEnabled = AutoExportToggle.IsOn;
-            if (_settings.IsAutoExportTranscriptEnabled != AutoExportToggle.IsOn)
-            {
-                _settings.IsAutoExportTranscriptEnabled = AutoExportToggle.IsOn;
-                _settings.SaveSettings();
-                _settings.NotifyAudioSettingsChanged();
-            }
-        }
-
         private void AutoExportModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_isSyncingUi || AutoExportModeComboBox.SelectedIndex < 0) return;
@@ -315,22 +336,67 @@ namespace Caiqelle.Views.Capsule
                 _viewModel.TogglePlayPauseCommand.Execute(null);
         }
 
-        private void EditorToggleButton_Click(object sender, RoutedEventArgs e)
+        private void PreviewModeButton_Click(object sender, RoutedEventArgs e)
         {
             if (_viewModel.ToggleEditorModeCommand.CanExecute(null))
                 _viewModel.ToggleEditorModeCommand.Execute(null);
             SyncFromViewModel();
         }
 
+        private void CutStartButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.SetEditorStartToHeadCommand.CanExecute(null))
+                _viewModel.SetEditorStartToHeadCommand.Execute(null);
+            SyncFromViewModel();
+        }
+
+        private void CutEndButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.SetEditorEndToHeadCommand.CanExecute(null))
+                _viewModel.SetEditorEndToHeadCommand.Execute(null);
+            SyncFromViewModel();
+        }
+
+        private void SelectFullRangeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.SelectEditorFullRangeCommand.CanExecute(null))
+                _viewModel.SelectEditorFullRangeCommand.Execute(null);
+            SyncFromViewModel();
+        }
+
+        private void PreviewSaveButton_Click(object sender, RoutedEventArgs e)
+        {
+            _saveAudioAction();
+        }
+
+        private ConfirmModalWindow? _resetConfirmModal;
+
+        private void ResetRecordingButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_resetConfirmModal != null) return;
+
+            var modal = new ConfirmModalWindow(
+                title: "本当にリセットしますか",
+                message: "現在の録音データと文字起こし結果をすべて消去し、録音時間を 00:00 にリセットします。",
+                confirmButtonText: "はい（リセット）",
+                cancelButtonText: "いいえ（キャンセル）",
+                onCompleted: confirmed =>
+                {
+                    _resetConfirmModal = null;
+                    if (confirmed)
+                    {
+                        _viewModel.ResetRecordedAudio();
+                        SyncFromViewModel();
+                    }
+                });
+            _resetConfirmModal = modal;
+            modal.ShowCentered();
+        }
+
         private void ExportFormatComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_isSyncingUi || ExportFormatComboBox.SelectedIndex < 0) return;
             _viewModel.SelectedExportFormatIndex = Math.Clamp(ExportFormatComboBox.SelectedIndex, 0, 2);
-        }
-
-        private void SaveAudioButton_Click(object sender, RoutedEventArgs e)
-        {
-            _saveAudioAction();
         }
 
         private void TranscribeFileButton_Click(object sender, RoutedEventArgs e)
@@ -360,6 +426,7 @@ namespace Caiqelle.Views.Capsule
             panel.Children.Add(input);
             panel.Children.Add(applyBtn);
             flyout.Content = panel;
+            _activateForTextInputAction?.Invoke();
             flyout.ShowAt(btn);
             input.SelectAll();
             input.Focus(FocusState.Programmatic);
@@ -367,6 +434,14 @@ namespace Caiqelle.Views.Capsule
 
         private void UserControl_PreviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
         {
+            // Esc キーで CaiqelleBar を閉じる（クイックアクセスウィンドウと同じ仕様）
+            if (e.Key == Windows.System.VirtualKey.Escape)
+            {
+                _closePanelAction?.Invoke();
+                e.Handled = true;
+                return;
+            }
+
             var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
             bool isCtrlDown = (ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
             if (!isCtrlDown) return;
@@ -391,6 +466,7 @@ namespace Caiqelle.Views.Capsule
             }
             else if (e.Key == Windows.System.VirtualKey.F && TranscriptTabPanel.Visibility == Visibility.Visible)
             {
+                _activateForTextInputAction?.Invoke();
                 CapsuleSearchBar.Visibility = Visibility.Visible;
                 CapsuleSearchBox.Text = _viewModel.TranscriptSearchQuery;
                 CapsuleSearchBox.Focus(FocusState.Programmatic);
@@ -527,6 +603,7 @@ namespace Caiqelle.Views.Capsule
             CapsuleSearchBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (show)
             {
+                _activateForTextInputAction?.Invoke();
                 CapsuleSearchBox.Text = _viewModel.TranscriptSearchQuery;
                 CapsuleSearchBox.Focus(FocusState.Programmatic);
             }
@@ -547,7 +624,11 @@ namespace Caiqelle.Views.Capsule
         private void CapsuleSearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             _viewModel.TranscriptSearchQuery = CapsuleSearchBox.Text ?? string.Empty;
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, RefreshSearchHighlights);
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                TranscriptItemsControl.UpdateLayout();
+                RefreshSearchHighlights();
+            });
         }
 
         private void CopyTranscriptButton_Click(object sender, RoutedEventArgs e)

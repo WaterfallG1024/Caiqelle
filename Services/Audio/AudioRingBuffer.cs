@@ -50,7 +50,7 @@ namespace Caiqelle.Services.Audio
     }
 
     /// <summary>
-    /// 音質プリセットごとの音響仕様（サンプルレート・ビット深度・チャンネル数・書き出しビットレート）
+    /// 音質プリセットごとの音響仕様（サンプルレート・ビット深度・チャンネル数・書き出しビットレート・1パート上限時間）
     /// </summary>
     public sealed record AudioQualitySpec(
         AudioQualityPreset Preset,
@@ -58,22 +58,86 @@ namespace Caiqelle.Services.Audio
         int SampleRate,
         int Channels,
         int BitsPerSample,
-        int ExportBitrateBps)
+        int ExportBitrateBps,
+        int MaxPartDurationSeconds)
     {
         public int BytesPerSample => BitsPerSample / 8;
         public int BytesPerFrame => Channels * BytesPerSample;
         public int BytesPerSecond => SampleRate * BytesPerFrame;
+        public long MaxPartBytes => (long)MaxPartDurationSeconds * BytesPerSecond;
 
         public string SummaryLabel =>
             $"{DisplayName} ({SampleRate / 1000.0:0.#}kHz {BitsPerSample}bit {(Channels == 1 ? "Mono" : "Stereo")})";
 
         public static AudioQualitySpec FromPreset(AudioQualityPreset preset) => preset switch
         {
-            AudioQualityPreset.Low => new(AudioQualityPreset.Low, "低音質", 24000, 1, 16, 96000),
-            AudioQualityPreset.High => new(AudioQualityPreset.High, "高音質", 48000, 2, 16, 256000),
-            AudioQualityPreset.Ultra => new(AudioQualityPreset.Ultra, "最高音質", 48000, 2, 24, 320000),
-            _ => new(AudioQualityPreset.Medium, "中音質", 44100, 2, 16, 192000)
+            // 低音質: 24kHz / 16bit / Mono | 上限 3 時間 (約 0.48 GB)
+            AudioQualityPreset.Low => new(AudioQualityPreset.Low, "低音質", 24000, 1, 16, 96000, 3 * 3600),
+            // 高音質: 48kHz / 16bit / Stereo | 上限 2.5 時間 (約 1.61 GB)
+            AudioQualityPreset.High => new(AudioQualityPreset.High, "高音質", 48000, 2, 16, 256000, 150 * 60),
+            // 最高音質: 48kHz / 24bit / Stereo | 上限 2 時間 (約 1.93 GB)
+            AudioQualityPreset.Ultra => new(AudioQualityPreset.Ultra, "最高音質", 48000, 2, 24, 320000, 2 * 3600),
+            // 中音質: 44.1kHz / 16bit / Stereo | 上限 3 時間 (約 1.77 GB)
+            _ => new(AudioQualityPreset.Medium, "中音質", 44100, 2, 16, 192000, 3 * 3600)
         };
+    }
+
+    /// <summary>
+    /// ノーラグ自動分割・長時間保存用に、単一 byte[] へ結合せずチャンク列のまま切り離した音声スナップショット。
+    /// ストリーム書き出しにより保存時のメモリ倍増を防ぎ、書き出し完了後に ReleaseChunks() で即座に RAM を解放する。
+    /// </summary>
+    public sealed class AudioChunkedSnapshot
+    {
+        private List<byte[]>? _chunks;
+
+        public IReadOnlyList<byte[]> Chunks => (IReadOnlyList<byte[]>?)_chunks ?? Array.Empty<byte[]>();
+        public int ChunkSizeBytes { get; }
+        public long ValidBytes { get; }
+        public int SampleRate { get; }
+        public int Channels { get; }
+        public int BitsPerSample { get; }
+        public DateTimeOffset CapturedEndUtc { get; }
+        public AudioQualityPreset QualityPreset { get; }
+
+        public int BytesPerSample => BitsPerSample / 8;
+        public int BytesPerFrame => Channels * BytesPerSample;
+        public int BytesPerSecond => SampleRate * BytesPerFrame;
+        public TimeSpan Duration => BytesPerSecond > 0
+            ? TimeSpan.FromSeconds((double)ValidBytes / BytesPerSecond)
+            : TimeSpan.Zero;
+
+        public AudioChunkedSnapshot(
+            List<byte[]> chunks,
+            int chunkSizeBytes,
+            long validBytes,
+            int sampleRate,
+            int channels,
+            int bitsPerSample,
+            DateTimeOffset capturedEndUtc,
+            AudioQualityPreset qualityPreset)
+        {
+            _chunks = chunks ?? new List<byte[]>();
+            ChunkSizeBytes = Math.Max(1, chunkSizeBytes);
+            ValidBytes = Math.Max(0, validBytes);
+            SampleRate = sampleRate;
+            Channels = channels;
+            BitsPerSample = bitsPerSample;
+            CapturedEndUtc = capturedEndUtc;
+            QualityPreset = qualityPreset;
+        }
+
+        /// <summary>
+        /// 保持しているチャンク配列の参照を破棄し、GC による即時回収を可能にする
+        /// </summary>
+        public void ReleaseChunks()
+        {
+            if (_chunks != null)
+            {
+                _chunks.Clear();
+                _chunks.TrimExcess();
+                _chunks = null;
+            }
+        }
     }
 
     /// <summary>
@@ -272,15 +336,24 @@ namespace Caiqelle.Services.Audio
         private AudioQualitySpec _spec;
         private int _bytesPerPeakBucket;
         private int _chunkSizeBytes;
+        private long _customPartLimitBytes;
+
         private int _capacitySeconds;
         private long _capacityBytes;
         private int _maxPeakBuckets;
+        private bool _isUnlimitedCapacity;
 
         // 時系列順に並ぶオンデマンド PCM チャンク列と、先頭チャンクの絶対開始バイト位置
-        private readonly List<byte[]> _chunks = new();
+        private List<byte[]> _chunks = new();
         private long _firstChunkAbsPos;
         private long _totalBytesWritten;
         private long _validBytes;
+
+        /// <summary>
+        /// 通常録音モード（無制限RAMモード）で音質別 1 パート上限に達した際、
+        /// ロック内でチャンク列を参照スワップして切り離した直後に発火するイベント。
+        /// </summary>
+        public event Action<AudioChunkedSnapshot>? PartLimitReached;
 
         // 波形ピークキューおよび 100ms 単位のマイク比率キュー（最大 18,000 要素 ≒ 各 72KB、オンデマンド増加・即解放）
         private readonly Queue<float> _peakQueue = new();
@@ -313,6 +386,11 @@ namespace Caiqelle.Services.Audio
             get { lock (_lock) { return _capacitySeconds; } }
         }
 
+        public bool IsUnlimitedCapacity
+        {
+            get { lock (_lock) { return _isUnlimitedCapacity; } }
+        }
+
         public TimeSpan BufferedDuration
         {
             get
@@ -343,21 +421,21 @@ namespace Caiqelle.Services.Audio
         /// 保持秒数や音質プリセットを変更する。
         /// 音質が同じ場合は既存の録音データをリセットせずそのまま保持（短縮時は古い部分のみ切り捨て）する。
         /// </summary>
-        public void Reconfigure(int capacitySeconds, AudioQualityPreset preset)
+        public void Reconfigure(int capacitySeconds, AudioQualityPreset preset, bool unlimitedCapacity = false)
         {
             int clamped = Math.Clamp(capacitySeconds, 10, 1800);
             bool releasedMemory = false;
 
             lock (_lock)
             {
-                if (_capacitySeconds == clamped && _spec.Preset == preset) return;
+                if (_capacitySeconds == clamped && _spec.Preset == preset && _isUnlimitedCapacity == unlimitedCapacity) return;
 
                 if (_spec.Preset == preset)
                 {
-                    // 同一音質なら録音データを維持したまま保持秒数だけを更新
+                    // 同一音質なら録音データを維持したまま保持秒数・無制限モードだけを更新
                     _capacitySeconds = clamped;
-                    _capacityBytes = (long)_capacitySeconds * _spec.BytesPerSecond;
-                    _maxPeakBuckets = _capacitySeconds * PeakBucketsPerSecond;
+                    _isUnlimitedCapacity = unlimitedCapacity;
+                    ApplyCapacityLimitsUnsafe();
 
                     if (_validBytes > _capacityBytes)
                     {
@@ -378,6 +456,7 @@ namespace Caiqelle.Services.Audio
                 {
                     // 音質プリセットが変わる場合のみフォーマット変更のため全クリア
                     _capacitySeconds = clamped;
+                    _isUnlimitedCapacity = unlimitedCapacity;
                     _spec = AudioQualitySpec.FromPreset(preset);
                     ApplySpecMetricsUnsafe();
                     releasedMemory = _chunks.Count > 0;
@@ -397,8 +476,13 @@ namespace Caiqelle.Services.Audio
         public void Resize(int capacitySeconds)
         {
             AudioQualityPreset currentPreset;
-            lock (_lock) { currentPreset = _spec.Preset; }
-            Reconfigure(capacitySeconds, currentPreset);
+            bool currentUnlimited;
+            lock (_lock)
+            {
+                currentPreset = _spec.Preset;
+                currentUnlimited = _isUnlimitedCapacity;
+            }
+            Reconfigure(capacitySeconds, currentPreset, currentUnlimited);
         }
 
         /// <summary>
@@ -419,6 +503,8 @@ namespace Caiqelle.Services.Audio
         /// </summary>
         public void WritePcm16(ReadOnlySpan<byte> pcmBytes)
         {
+            List<AudioChunkedSnapshot>? completedParts = null;
+
             lock (_lock)
             {
                 int frameBytes = _spec.BytesPerFrame;
@@ -437,7 +523,7 @@ namespace Caiqelle.Services.Audio
                         // すでに有効範囲外となった先頭チャンクがあれば再利用（定常時ゼロアロケーション）
                         byte[] nextChunk;
                         long oldestNow = _totalBytesWritten - _validBytes;
-                        if (_chunks.Count > 1 && _firstChunkAbsPos + _chunkSizeBytes <= oldestNow)
+                        if (!_isUnlimitedCapacity && _chunks.Count > 1 && _firstChunkAbsPos + _chunkSizeBytes <= oldestNow)
                         {
                             nextChunk = _chunks[0];
                             _chunks.RemoveAt(0);
@@ -453,17 +539,107 @@ namespace Caiqelle.Services.Audio
 
                     int spaceInChunk = _chunkSizeBytes - inChunkOffset;
                     int toCopy = Math.Min(alignedLength - offset, spaceInChunk);
+                    if (_isUnlimitedCapacity && _capacityBytes > 0)
+                    {
+                        long remainingInPart = _capacityBytes - _validBytes;
+                        if (remainingInPart > 0 && toCopy > remainingInPart)
+                        {
+                            toCopy = (int)AlignToFrame(remainingInPart, frameBytes);
+                            if (toCopy <= 0) toCopy = Math.Min(alignedLength - offset, spaceInChunk);
+                        }
+                    }
+
                     pcmBytes.Slice(offset, toCopy).CopyTo(_chunks[chunkIdx].AsSpan(inChunkOffset, toCopy));
 
                     UpdatePeaksUnsafe(pcmBytes.Slice(offset, toCopy), _spec.BitsPerSample);
 
                     _totalBytesWritten += toCopy;
-                    _validBytes = Math.Min(_capacityBytes, _validBytes + toCopy);
+                    _validBytes = _isUnlimitedCapacity
+                        ? _validBytes + toCopy
+                        : Math.Min(_capacityBytes, _validBytes + toCopy);
                     offset += toCopy;
+
+                    // 通常録音モードで 1 パート上限に達したら、ロック内で参照スワップしてノーラグで次パートへ継続
+                    if (_isUnlimitedCapacity && _capacityBytes > 0 && _validBytes >= _capacityBytes)
+                    {
+                        var partSnapshot = DetachCurrentChunksUnsafe();
+                        if (partSnapshot.ValidBytes > 0)
+                        {
+                            completedParts ??= new List<AudioChunkedSnapshot>(1);
+                            completedParts.Add(partSnapshot);
+                        }
+                    }
                 }
 
-                TrimOldChunksUnsafe();
+                if (!_isUnlimitedCapacity)
+                {
+                    TrimOldChunksUnsafe();
+                }
             }
+
+            if (completedParts != null)
+            {
+                var handler = PartLimitReached;
+                if (handler != null)
+                {
+                    foreach (var part in completedParts)
+                    {
+                        handler.Invoke(part);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 現在保持しているチャンク列を単一配列へコピーせず参照スワップで切り離す（停止時の最終パート保存用）。
+        /// </summary>
+        public AudioChunkedSnapshot DetachCurrentChunks()
+        {
+            lock (_lock)
+            {
+                return DetachCurrentChunksUnsafe();
+            }
+        }
+
+        /// <summary>
+        /// 単体テスト用: 通常録音モードの 1 パート上限バイト数を任意値へ上書きする（0 以下で既定の音質別上限へ戻す）。
+        /// </summary>
+        public void SetCustomPartLimitBytesForTesting(long bytes)
+        {
+            lock (_lock)
+            {
+                _customPartLimitBytes = bytes > 0 ? bytes : 0;
+                ApplyCapacityLimitsUnsafe();
+            }
+        }
+
+        private AudioChunkedSnapshot DetachCurrentChunksUnsafe()
+        {
+            var detached = _chunks;
+            long validBytes = AlignToFrame(_validBytes, _spec.BytesPerFrame);
+            int chunkSize = _chunkSizeBytes;
+            var spec = _spec;
+
+            // 新しい空リストへ参照スワップ（配列コピーゼロ・ノーラグ）
+            _chunks = new List<byte[]>();
+            _firstChunkAbsPos = _totalBytesWritten;
+            _validBytes = 0;
+            _peakQueue.Clear();
+            _micRatioQueue.Clear();
+            _currentBucketBytes = 0;
+            _currentBucketSumSq = 0.0;
+            _currentBucketSamples = 0;
+            _currentBucketPeak = 0.0f;
+
+            return new AudioChunkedSnapshot(
+                detached,
+                chunkSize,
+                validBytes,
+                spec.SampleRate,
+                spec.Channels,
+                spec.BitsPerSample,
+                DateTimeOffset.UtcNow,
+                spec.Preset);
         }
 
         /// <summary>
@@ -551,10 +727,12 @@ namespace Caiqelle.Services.Audio
             lock (_lock)
             {
                 float[] result = _peakQueue.Count > 0 ? _peakQueue.ToArray() : Array.Empty<float>();
+                double bufferedSec = (double)_validBytes / _spec.BytesPerSecond;
+                double capacitySec = _isUnlimitedCapacity ? Math.Max(_capacitySeconds, bufferedSec) : _capacitySeconds;
                 return new AudioWaveformSnapshot(
                     result,
-                    TimeSpan.FromSeconds((double)_validBytes / _spec.BytesPerSecond),
-                    TimeSpan.FromSeconds(_capacitySeconds),
+                    TimeSpan.FromSeconds(bufferedSec),
+                    TimeSpan.FromSeconds(capacitySec),
                     DateTimeOffset.UtcNow);
             }
         }
@@ -568,8 +746,10 @@ namespace Caiqelle.Services.Audio
             {
                 var now = DateTimeOffset.UtcNow;
                 float[] peaks = _peakQueue.Count > 0 ? _peakQueue.ToArray() : Array.Empty<float>();
-                var duration = TimeSpan.FromSeconds((double)_validBytes / _spec.BytesPerSecond);
-                var waveform = new AudioWaveformSnapshot(peaks, duration, TimeSpan.FromSeconds(_capacitySeconds), now);
+                double bufferedSec = (double)_validBytes / _spec.BytesPerSecond;
+                double capacitySec = _isUnlimitedCapacity ? Math.Max(_capacitySeconds, bufferedSec) : _capacitySeconds;
+                var duration = TimeSpan.FromSeconds(bufferedSec);
+                var waveform = new AudioWaveformSnapshot(peaks, duration, TimeSpan.FromSeconds(capacitySec), now);
 
                 int frameBytes = _spec.BytesPerFrame;
                 int copyLen = (int)AlignToFrame(_validBytes, frameBytes);
@@ -709,8 +889,23 @@ namespace Caiqelle.Services.Audio
             _bytesPerPeakBucket = Math.Max(_spec.BytesPerFrame, _spec.BytesPerSecond / PeakBucketsPerSecond);
             int rawChunk = Math.Max(_spec.BytesPerFrame, _spec.BytesPerSecond / ChunksPerSecond);
             _chunkSizeBytes = rawChunk - (rawChunk % _spec.BytesPerFrame);
-            _capacityBytes = (long)_capacitySeconds * _spec.BytesPerSecond;
-            _maxPeakBuckets = _capacitySeconds * PeakBucketsPerSecond;
+            ApplyCapacityLimitsUnsafe();
+        }
+
+        private void ApplyCapacityLimitsUnsafe()
+        {
+            if (_isUnlimitedCapacity)
+            {
+                long partLimit = _customPartLimitBytes > 0 ? _customPartLimitBytes : _spec.MaxPartBytes;
+                _capacityBytes = AlignToFrame(partLimit, _spec.BytesPerFrame);
+                long maxBuckets = Math.Max(1L, _capacityBytes / Math.Max(1, _bytesPerPeakBucket));
+                _maxPeakBuckets = (int)Math.Min(int.MaxValue, maxBuckets + PeakBucketsPerSecond);
+            }
+            else
+            {
+                _capacityBytes = (long)_capacitySeconds * _spec.BytesPerSecond;
+                _maxPeakBuckets = _capacitySeconds * PeakBucketsPerSecond;
+            }
         }
 
         private bool TrimOldChunksUnsafe()
