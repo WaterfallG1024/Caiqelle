@@ -138,7 +138,8 @@ namespace Caiqelle
             hookService.IsAudioRewindEnabled = settings.IsAudioRewindEnabled;
             hookService.RewindToggleShortcut = settings.RewindToggleShortcut;
             hookService.AudioRewindToggleShortcut = settings.AudioRewindToggleShortcut;
-            hookService.CaiqelleBarToggleShortcut = settings.CaiqelleBarToggleShortcut;
+            // CaiqelleBar は Alt + PrintScreen に一本化するためカスタムショートカットは無効化
+            hookService.CaiqelleBarToggleShortcut = null;
             hookService.AutoCopyToggleShortcut = settings.AutoCopyToggleShortcut;
             hookService.OnKeyPressed += HookService_OnKeyPressed;
             hookService.Start();
@@ -203,9 +204,9 @@ namespace Caiqelle
                         return;
                     }
 
-                    if (key == CapturedKey.ToggleCaiqelleBar)
+                    if (key == CapturedKey.DismissCaiqelleBar)
                     {
-                        ToggleCaiqelleBarFromShortcut();
+                        DismissCaiqelleBarFromEsc();
                         return;
                     }
 
@@ -217,14 +218,14 @@ namespace Caiqelle
 
                         if (!settings.IsAudioRewindEnabled)
                         {
-                            notificationService.ShowNotification("音声リワインド機能が無効です", "\uE7BA");
+                            notificationService.ShowNotification("自動録音機能が無効です", "\uE7BA");
                             return;
                         }
 
                         if (audioRewindService.IsRunning && !audioRewindService.IsPaused)
                         {
                             audioRewindService.Pause();
-                            notificationService.ShowNotification("音声リワインドを一時停止しました", "\uE71A");
+                            notificationService.ShowNotification("自動録音を一時停止しました", "\uE71A");
                         }
                         else
                         {
@@ -238,7 +239,7 @@ namespace Caiqelle
                             }
                             if (audioRewindService.IsRunning && !audioRewindService.IsPaused)
                             {
-                                notificationService.ShowNotification("音声リワインドを再開しました", "\uE7C8");
+                                notificationService.ShowNotification("自動録音を再開しました", "\uE7C8");
                             }
                         }
                         return;
@@ -263,16 +264,7 @@ namespace Caiqelle
                     }
                     else if (key == CapturedKey.AltPrintScreen)
                     {
-                        var settings = Services.GetRequiredService<SettingsManager>();
-                        var notificationService = Services.GetRequiredService<NotificationService>();
-
-                        if (!settings.IsAudioRewindEnabled)
-                        {
-                            notificationService.ShowNotification("音声リワインド機能が無効です", "\uE7BA");
-                            return;
-                        }
-
-                        OpenAudioRewindWindow();
+                        ToggleCaiqelleBarFromShortcut();
                     }
                     else if (key == CapturedKey.PrintScreen || key == CapturedKey.WinShiftS)
                     {
@@ -937,28 +929,48 @@ namespace Caiqelle
         private void ToggleCaiqelleBarFromShortcut()
         {
             var barManager = Services.GetRequiredService<CaiqelleBarManager>();
-            var audioVm = Services.GetRequiredService<ViewModels.AudioRewindViewModel>();
+            var hookService = Services.GetRequiredService<HookService>();
             if (barManager.IsVisible)
             {
-                if (audioVm.IsRecorderRecording)
-                {
-                    // 録音中はカプセル本体を常に表示し、展開パネルのみトグルする
-                    barManager.ToggleExpand();
-                }
-                else
-                {
-                    _isCaiqelleBarManuallyShown = false;
-                    _recorderCapsuleBarControl?.StopAnimation();
-                    barManager.Hide("recorder");
-                }
+                // 表示中は Alt + PrtSc で展開／縮小をトグルする（全部閉じるのは Esc キー）
+                barManager.ToggleExpand();
+                hookService.IsCaiqelleBarActive = true;
             }
             else
             {
                 _isCaiqelleBarManuallyShown = true;
                 _syncCaiqelleBarVisibilityAction?.Invoke();
+                hookService.IsCaiqelleBarActive = true;
                 var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
                 dispatcher?.TryEnqueue(() => barManager.SetExpanded(true));
             }
+        }
+
+        private void DismissCaiqelleBarFromEsc()
+        {
+            var barManager = Services.GetRequiredService<CaiqelleBarManager>();
+            var audioVm = Services.GetRequiredService<ViewModels.AudioRewindViewModel>();
+            var hookService = Services.GetRequiredService<HookService>();
+            if (!barManager.IsVisible)
+            {
+                hookService.IsCaiqelleBarActive = false;
+                return;
+            }
+
+            barManager.SetExpanded(false);
+            if (!audioVm.IsRecorderRecording || !audioVm.HasSavableRecordingData)
+            {
+                if (audioVm.IsRecorderRecording && !audioVm.HasSavableRecordingData)
+                {
+                    audioVm.IsRecorderRecording = false;
+                    audioVm.IsRecorderPaused = false;
+                    Services.GetRequiredService<Services.Audio.AudioRewindService>().Stop(clearBuffer: true);
+                }
+                _isCaiqelleBarManuallyShown = false;
+                _recorderCapsuleBarControl?.StopAnimation();
+                barManager.Hide("recorder");
+            }
+            hookService.IsCaiqelleBarActive = false;
         }
 
         /// <summary>
@@ -1018,6 +1030,7 @@ namespace Caiqelle
                                         _recorderCapsuleBarControl?.StopAnimation();
                                         barManager.Hide("recorder");
                                     }
+                                    Services.GetRequiredService<HookService>().IsCaiqelleBarActive = false;
                                 },
                                 () => barManager.ActivateForTextInput());
                         }

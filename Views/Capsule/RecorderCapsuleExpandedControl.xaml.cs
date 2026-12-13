@@ -434,6 +434,14 @@ namespace Caiqelle.Views.Capsule
 
         private void UserControl_PreviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
         {
+            // Esc キーで CaiqelleBar を閉じる（クイックアクセスウィンドウと同じ仕様）
+            if (e.Key == Windows.System.VirtualKey.Escape)
+            {
+                _closePanelAction?.Invoke();
+                e.Handled = true;
+                return;
+            }
+
             var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
             bool isCtrlDown = (ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
             if (!isCtrlDown) return;

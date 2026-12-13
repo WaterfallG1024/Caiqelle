@@ -936,7 +936,7 @@
                                          </Grid.ColumnDefinitions>
                                          <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                              <TextBlock Text="自動録音でも文字起こしを実行" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14"/>
-                                             <TextBlock Text="自動録音中もライブ文字起こしを利用できるようにします（デフォルトOFF）"
+                                             <TextBlock Text="自動録音中もライブ文字起こしを利用できるようにします"
                                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                          </StackPanel>
                                          <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsAutoRecordTranscriptionEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -1550,24 +1550,6 @@
                                             <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditRewindShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
                                             <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetRewindToggleShortcutCommand}" IsEnabled="{x:Bind ViewModel.IsRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
                                         </Grid>
-                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0" Visibility="Collapsed"/>
-                                        <Grid Padding="16,12" ColumnSpacing="8" Visibility="Collapsed">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                <TextBlock Text="音声リワインド開始 / 一時停止" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
-                                                <TextBlock Text="音声リワインド有効時に1〜3キーで操作できます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
-                                                <TextBlock Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                            </Border>
-                                            <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAudioRewindShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
-                                            <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetAudioRewindToggleShortcutCommand}" IsEnabled="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
-                                        </Grid>
                                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
                                         <Grid Padding="16,12" ColumnSpacing="8">
                                             <Grid.ColumnDefinitions>
@@ -1577,14 +1559,14 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                <TextBlock Text="CaiqelleBar を開く / 閉じる" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
-                                                <TextBlock Text="1〜3キーで CaiqelleBar の表示と非表示を切替できます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
+                                                <TextBlock Text="自動録音開始 / 一時停止" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                <TextBlock Text="自動録音有効時に1〜3キーで操作できます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
                                             </StackPanel>
                                             <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
-                                                <TextBlock Text="{x:Bind ViewModel.CaiqelleBarToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                <TextBlock Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                                             </Border>
-                                            <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditCaiqelleBarShortcutBtn_Click" VerticalAlignment="Center"/>
-                                            <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetCaiqelleBarToggleShortcutCommand}" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAudioRewindShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetAudioRewindToggleShortcutCommand}" IsEnabled="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
                                         </Grid>
                                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
                                         <Grid Padding="16,12" ColumnSpacing="8">

@@ -27,7 +27,8 @@ namespace Caiqelle.Services
         ToggleCaiqelleBar,
         ToggleAutoCopy,
         ActionApply,
-        ActionDismiss
+        ActionDismiss,
+        DismissCaiqelleBar
     }
 
     public class HookService : IDisposable
@@ -111,6 +112,7 @@ namespace Caiqelle.Services
         public bool IsFloatingUiActive { get; set; } = false;
         public bool IsCaptureOverlayActive { get; set; } = false;
         public bool IsActionPillActive { get; set; } = false;
+        public bool IsCaiqelleBarActive { get; set; } = false;
         public bool IsHijackPrintScreen { get; set; } = true;
         public bool IsHijackWinShiftS { get; set; } = true;
         public bool IsRewindEnabled { get; set; } = false;
@@ -341,6 +343,16 @@ namespace Caiqelle.Services
                         {
                             lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                             DispatchKeyPressed(CapturedKey.ActionDismiss);
+                            return (IntPtr)1;
+                        }
+                    }
+                    else if (IsCaiqelleBarActive && !isCtrl && !isShift && !isAlt && !isWin)
+                    {
+                        const int VK_ESCAPE = 0x1B;
+                        if (vkCode == VK_ESCAPE || scanCode == SC_ESC)
+                        {
+                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
+                            DispatchKeyPressed(CapturedKey.DismissCaiqelleBar);
                             return (IntPtr)1;
                         }
                     }

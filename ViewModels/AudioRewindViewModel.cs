@@ -380,6 +380,23 @@ namespace Caiqelle.ViewModels
         public bool IsIdleWithAudioRewindOn => !IsRecorderRecording && _settingsManager.IsAudioRewindEnabled;
         public bool IsIdleWithAudioRewindOff => !IsRecorderRecording && !_settingsManager.IsAudioRewindEnabled;
 
+        /// <summary>
+        /// 現在保存可能な録音データ（音声バッファ・自動分割済みパート・テキストのみモード時の文字起こし）が存在するか
+        /// </summary>
+        public bool HasSavableRecordingData
+        {
+            get
+            {
+                if (_audioRewindService.BufferedDuration.TotalSeconds > 0.05) return true;
+                lock (_splitPartsLock)
+                {
+                    if (_tempPartFiles.Count > 0) return true;
+                }
+                return _settingsManager.RecorderAutoExportMode == RecorderAutoExportMode.TextOnly
+                    && !string.IsNullOrWhiteSpace(GetFormattedTranscriptText());
+            }
+        }
+
         private AudioClipSnapshot? _preservedRewindPrefixClip;
         private bool _hasAutoWarmedUpOnShow;
         private bool _pausedRecorderByPreview;
@@ -1825,7 +1842,10 @@ namespace Caiqelle.ViewModels
             bool canAutoRecordTranscribe = _settingsManager.IsAudioRewindEnabled && _settingsManager.IsAutoRecordTranscriptionEnabled;
             if (!IsRecorderRecording && !canAutoRecordTranscribe)
             {
-                _notificationService.ShowNotification("録音を開始してから文字起こしを開始してください", "\uE946");
+                string msg = _settingsManager.IsAudioRewindEnabled
+                    ? "自動録音でも文字起こしを実行を有効にしてください"
+                    : "録音を開始してから文字起こしを開始してください";
+                _notificationService.ShowNotification(msg, "\uE946");
                 return;
             }
 

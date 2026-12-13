@@ -112,7 +112,8 @@ namespace Caiqelle.Views.Capsule
         private void OnWaveTimerTick(DispatcherQueueTimer sender, object args)
         {
             bool isRecording = _viewModel.IsRecorderRecording;
-            Visibility stopVis = isRecording ? Visibility.Visible : Visibility.Collapsed;
+            bool showStop = isRecording && _viewModel.HasSavableRecordingData;
+            Visibility stopVis = showStop ? Visibility.Visible : Visibility.Collapsed;
             if (StopButtonH.Visibility != stopVis) StopButtonH.Visibility = stopVis;
             if (StopButtonV.Visibility != stopVis) StopButtonV.Visibility = stopVis;
 
