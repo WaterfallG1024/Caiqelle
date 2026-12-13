@@ -1055,11 +1055,13 @@ namespace Caiqelle
                                     _ = audioVm.TranscribeAudioFilePathAsync(audioFile);
                                 }
                             });
+                        Services.GetRequiredService<HookService>().IsCaiqelleBarActive = true;
                     }
                     else
                     {
                         _recorderCapsuleBarControl?.StopAnimation();
                         barManager.Hide("recorder");
+                        Services.GetRequiredService<HookService>().IsCaiqelleBarActive = false;
                     }
                 });
             }
