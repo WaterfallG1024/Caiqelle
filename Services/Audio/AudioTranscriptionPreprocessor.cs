@@ -646,5 +646,50 @@ namespace Caiqelle.Services.Audio
 
             return voiced;
         }
+
+        /// <summary>
+        /// 発話チャンク単位のローカル RMS 音量正規化。
+        /// 音声全体では大きな声の話者がいて正規化ゲインが抑えられた場合でも、
+        /// 小声・遠い話者のチャンクを個別に持ち上げ、認識率と声紋抽出の安定性を向上させる。
+        /// </summary>
+        public static float[] NormalizeChunkLocally(float[] chunkSamples)
+        {
+            if (chunkSamples == null || chunkSamples.Length == 0) return chunkSamples ?? Array.Empty<float>();
+
+            double sumSq = 0.0;
+            float peak = 0.0f;
+            for (int i = 0; i < chunkSamples.Length; i++)
+            {
+                float s = chunkSamples[i];
+                sumSq += (double)s * s;
+                float a = MathF.Abs(s);
+                if (a > peak) peak = a;
+            }
+
+            float rms = (float)Math.Sqrt(sumSq / chunkSamples.Length);
+            // 完全無音や既に十分な音量があるチャンクは変更せずそのまま返す
+            if (rms < SilenceFloorRms || rms >= TargetRms * 0.65f)
+            {
+                return chunkSamples;
+            }
+
+            const float maxLocalGain = 3.5f;
+            float gain = Math.Min(TargetRms / rms, maxLocalGain);
+            if (peak > 1e-6f && peak * gain > 0.95f)
+            {
+                gain = Math.Min(gain, 0.95f / peak);
+            }
+            if (gain <= 1.05f)
+            {
+                return chunkSamples;
+            }
+
+            var boosted = new float[chunkSamples.Length];
+            for (int i = 0; i < chunkSamples.Length; i++)
+            {
+                boosted[i] = Math.Clamp(chunkSamples[i] * gain, -0.98f, 0.98f);
+            }
+            return boosted;
+        }
     }
 }

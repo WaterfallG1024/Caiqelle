@@ -25,7 +25,7 @@ namespace Caiqelle.Services.Audio
         public AudioTranscriptSegment AppendContinuation(AudioTranscriptSegment next)
         {
             string left = Text.TrimEnd();
-            string right = next.Text.TrimStart();
+            string right = JapaneseTextNormalizer.InsertSentenceLineBreaks(next.Text.TrimStart());
             if (string.IsNullOrEmpty(left))
             {
                 return this with { End = next.End > End ? next.End : End, Text = right };
@@ -35,14 +35,27 @@ namespace Caiqelle.Services.Audio
                 return this with { End = next.End > End ? next.End : End };
             }
 
+            // 発話間の無音が 1.5 秒以上空いている場合は意味の区切りとして改行する
+            bool hasMeaningfulPause = (next.Start - End) >= TimeSpan.FromSeconds(1.5);
+            char lastChar = left[^1];
+            bool endsWithSentenceMark = lastChar is '。' or '！' or '？' or '!' or '?';
+
             string mergedText;
-            if (JapaneseTextNormalizer.HasTerminalPunctuation(left) || left[^1] == ' ')
+            if (endsWithSentenceMark)
             {
-                mergedText = $"{left}{right}";
+                mergedText = $"{left}\n{right}";
             }
             else if (JapaneseTextNormalizer.ShouldEndWithPeriod(left))
             {
-                mergedText = $"{left}。{right}";
+                mergedText = $"{left}。\n{right}";
+            }
+            else if (hasMeaningfulPause)
+            {
+                mergedText = lastChar is '、' or ',' ? $"{left}\n{right}" : $"{left}。\n{right}";
+            }
+            else if (JapaneseTextNormalizer.HasTerminalPunctuation(left) || lastChar == ' ')
+            {
+                mergedText = $"{left}{right}";
             }
             else
             {

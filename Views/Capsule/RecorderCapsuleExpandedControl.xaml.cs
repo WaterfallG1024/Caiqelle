@@ -217,7 +217,12 @@ namespace Caiqelle.Views.Capsule
 
                 // バックグラウンド文字起こし・保存内容の同期
                 BackgroundTranscriptToggle.IsOn = _settings.IsBackgroundTranscriptionEnabled;
-                int exportModeIdx = Math.Clamp((int)_settings.RecorderAutoExportMode, 0, 2);
+                bool allowTextExport = _settings.IsAutoTranscribeAfterSaveEnabled;
+                TextOnlyExportItem.IsEnabled = allowTextExport;
+                TextAndAudioExportItem.IsEnabled = allowTextExport;
+                int exportModeIdx = allowTextExport
+                    ? Math.Clamp((int)_settings.RecorderAutoExportMode, 0, 2)
+                    : (int)RecorderAutoExportMode.AudioOnly;
                 if (AutoExportModeComboBox.SelectedIndex != exportModeIdx)
                 {
                     AutoExportModeComboBox.SelectedIndex = exportModeIdx;
@@ -322,6 +327,19 @@ namespace Caiqelle.Views.Capsule
         {
             if (_isSyncingUi || AutoExportModeComboBox.SelectedIndex < 0) return;
             var mode = (RecorderAutoExportMode)Math.Clamp(AutoExportModeComboBox.SelectedIndex, 0, 2);
+            if (!_settings.IsAutoTranscribeAfterSaveEnabled && mode != RecorderAutoExportMode.AudioOnly)
+            {
+                _isSyncingUi = true;
+                try
+                {
+                    AutoExportModeComboBox.SelectedIndex = (int)RecorderAutoExportMode.AudioOnly;
+                }
+                finally
+                {
+                    _isSyncingUi = false;
+                }
+                mode = RecorderAutoExportMode.AudioOnly;
+            }
             if (_settings.RecorderAutoExportMode != mode)
             {
                 _settings.RecorderAutoExportMode = mode;

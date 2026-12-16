@@ -62,7 +62,16 @@ namespace Caiqelle.Services
             try
             {
                 var mgr = new UpdateManager(new GithubSource(RepoUrl, null, false));
-                if (!mgr.IsInstalled) return;
+                if (!mgr.IsInstalled)
+                {
+#if DEBUG
+                    if (_settings.IsUpdateNotificationEnabled)
+                    {
+                        _notificationService.ShowNotification("新しいバージョン (v0.4.6-debug) が利用可能です", "\uE896", 6000, OpenSettingsTab);
+                    }
+#endif
+                    return;
+                }
 
                 var updateInfo = await mgr.CheckForUpdatesAsync();
                 if (updateInfo != null)
@@ -76,6 +85,11 @@ namespace Caiqelle.Services
                     string version = updateInfo.TargetFullRelease.Version.ToString();
                     PendingUpdate = updateInfo;
                     UpdateDownloaded?.Invoke(version);
+
+                    if (_settings.IsUpdateNotificationEnabled)
+                    {
+                        _notificationService.ShowNotification($"新しいバージョン (v{version}) が利用可能です", "\uE896", 6000, OpenSettingsTab);
+                    }
                 }
             }
             catch (Exception ex)
@@ -105,6 +119,12 @@ namespace Caiqelle.Services
                 var mgr = new UpdateManager(new GithubSource(RepoUrl, null, false));
                 if (!mgr.IsInstalled)
                 {
+#if DEBUG
+                    if (_settings.IsUpdateNotificationEnabled)
+                    {
+                        _notificationService.ShowNotification("新しいバージョン (v0.4.6-debug) が利用可能です", "\uE896", 6000, OpenSettingsTab);
+                    }
+#endif
                     return (false, "最新バージョンです (開発環境)");
                 }
 
@@ -187,6 +207,14 @@ namespace Caiqelle.Services
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[UpdateService] RestartApplication failed: {ex.Message}");
+            }
+        }
+
+        private static void OpenSettingsTab()
+        {
+            if (Microsoft.UI.Xaml.Application.Current is App app)
+            {
+                app.ShowMainWindowAtTab(ViewModels.MainTab.Settings);
             }
         }
 

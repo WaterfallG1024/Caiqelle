@@ -34,7 +34,7 @@ namespace Caiqelle.Services
                 ?? DispatcherQueue.GetForCurrentThread();
         }
 
-        public void ShowNotification(string message, string glyph = "\uE73E", int durationMs = 4000)
+        public void ShowNotification(string message, string glyph = "\uE73E", int durationMs = 4000, Action? onClick = null)
         {
             var dispatcher = ResolveDispatcher();
             if (dispatcher == null) return;
@@ -44,13 +44,13 @@ namespace Caiqelle.Services
                 dispatcher.TryEnqueue(() =>
                 {
                     _notificationWindow ??= new Views.NotificationWindow();
-                    _notificationWindow.ShowMessage(message, glyph, durationMs);
+                    _notificationWindow.ShowMessage(message, glyph, durationMs, onClick);
                 });
             }
             else
             {
                 _notificationWindow ??= new Views.NotificationWindow();
-                _notificationWindow.ShowMessage(message, glyph, durationMs);
+                _notificationWindow.ShowMessage(message, glyph, durationMs, onClick);
             }
         }
 

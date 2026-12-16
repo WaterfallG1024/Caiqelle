@@ -576,6 +576,17 @@ namespace Caiqelle.ViewModels
         {
             if (IsRecorderRecording) return;
 
+            // 前回の文字起こしデータが残ったまま新規録音を開始する場合は上書き確認モーダルを表示
+            if (HasTranscriptResult || !string.IsNullOrWhiteSpace(GetFormattedTranscriptText()))
+            {
+                bool overwriteConfirmed = await ConfirmOverwriteTranscriptBeforeRecordingAsync();
+                if (!overwriteConfirmed)
+                {
+                    return;
+                }
+                ClearTranscript();
+            }
+
             _preservedRewindPrefixClip = null;
 
             if (mode == RecorderStartMode.KeepRewindAndMerge && _settingsManager.IsAudioRewindEnabled)
@@ -1064,13 +1075,55 @@ namespace Caiqelle.ViewModels
             return trimmed;
         }
 
+        private Task<bool> ConfirmOverwriteTranscriptBeforeRecordingAsync()
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            void ShowModal()
+            {
+                try
+                {
+                    var modal = new Views.ConfirmModalWindow(
+                        "文字起こしデータを上書きしますか？",
+                        "前回の文字起こしデータが残っています。このまま新しい録音を開始すると、前回の文字起こしデータは消去されます。",
+                        "上書きして開始",
+                        "キャンセル",
+                        confirmed => tcs.TrySetResult(confirmed));
+                    modal.Activate();
+                }
+                catch
+                {
+                    tcs.TrySetResult(false);
+                }
+            }
+
+            if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+            {
+                if (!_dispatcherQueue.TryEnqueue(ShowModal))
+                {
+                    tcs.TrySetResult(false);
+                }
+            }
+            else
+            {
+                ShowModal();
+            }
+
+            return tcs.Task;
+        }
+
         private async Task SaveAudioViaFolderSelectorAsync()
         {
             if (IsExporting) return;
 
-            var mode = _settingsManager.RecorderAutoExportMode;
+            // 録音保存後の自動文字起こしがOFFのときは「音声のみ」に強制し、過去の文字起こしデータの誤保存・意図しない自動文字起こしを防ぐ
+            var mode = _settingsManager.IsAutoTranscribeAfterSaveEnabled
+                ? _settingsManager.RecorderAutoExportMode
+                : RecorderAutoExportMode.AudioOnly;
             var clip = ExtractClipForExport();
-            string existingText = GetFormattedTranscriptText();
+            string existingText = _settingsManager.IsAutoTranscribeAfterSaveEnabled
+                ? GetFormattedTranscriptText()
+                : string.Empty;
 
             bool hasAudio = clip.PcmBytes.Length > 0;
             bool hasText = !string.IsNullOrWhiteSpace(existingText);
@@ -1181,7 +1234,7 @@ namespace Caiqelle.ViewModels
                             savedText = true;
                         }
                     }
-                    else if (mode == RecorderAutoExportMode.TextOnly && hasAudio && _modelManager.IsModelDownloaded)
+                    else if (mode == RecorderAutoExportMode.TextOnly && hasAudio && _settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
                     {
                         string tempWav = Path.Combine(Path.GetTempPath(), $"{baseName}.wav");
                         try
@@ -2189,6 +2242,11 @@ namespace Caiqelle.ViewModels
 
         private void AppendOrMergeSegment(AudioTranscriptSegment seg)
         {
+            string formattedText = JapaneseTextNormalizer.InsertSentenceLineBreaks(seg.Text);
+            if (!string.Equals(formattedText, seg.Text, StringComparison.Ordinal))
+            {
+                seg = seg with { Text = formattedText };
+            }
             _rawTranscriptSegments.Add(seg);
             if (TranscriptSegments.Count > 0)
             {
@@ -2874,6 +2932,11 @@ namespace Caiqelle.ViewModels
             {
                 ExitPreviewModeInternal(resumePausedRecording: false);
             }
+            if (IsLiveTranscriptionRunning)
+            {
+                StopLiveTranscription();
+            }
+            _settingsManager.SetTranscriptionActiveState(IsAnyTranscriptionActive);
             StopPlayback();
             ClearEditorSnapshot();
             _pausedRecorderByPreview = false;

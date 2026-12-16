@@ -188,40 +188,120 @@ namespace Caiqelle.Services.Audio
                         return new AudioTranscriptionResult(string.Empty, Array.Empty<AudioTranscriptSegment>(), "ja");
                     }
 
-                    long totalSpeechSamples = 0;
-                    foreach (var chunk in speechChunks) totalSpeechSamples += chunk.Samples.Length;
-                    double totalSpeechSeconds = Math.Max(0.1, (double)totalSpeechSamples / AudioTranscriptionPreprocessor.WhisperSampleRate);
+                    // 録音・ファイル文字起こし開始前に最新フィラー設定を同期
+                    if (_settingsManager != null)
+                    {
+                        JapaneseTextNormalizer.IsRemoveFillersEnabled = _settingsManager.IsRemoveTranscriptionFillersEnabled;
+                    }
 
                     var recognizer = GetOrLoadAccurateRecognizer(mode);
                     var extractor = GetOrLoadSpeakerExtractor(mode);
-                    var batchSpeakerTracker = new SpeakerSessionTracker();
 
-                    var segments = new List<AudioTranscriptSegment>();
-                    var fullTextBuilder = new StringBuilder();
-                    double processedSpeechSec = 0.0;
-
+                    // 3.2 秒以上の長い発話区間は、内部の声紋変化点（話者交代点）で自動分割して話者混在を防ぐ
+                    var refinedChunks = new List<(TimeSpan Offset, float[] Samples)>(speechChunks.Count);
                     foreach (var chunk in speechChunks)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        double chunkSec = (double)chunk.Samples.Length / AudioTranscriptionPreprocessor.WhisperSampleRate;
-
-                        string text = DecodeSingleChunk(recognizer, chunk.Samples, appendTerminalPunctuation: true);
-                        if (!string.IsNullOrWhiteSpace(text))
+                        foreach (var sub in SplitChunkAtSpeakerChanges(chunk.Offset, chunk.Samples, extractor))
                         {
-                            var segStart = chunk.Offset;
-                            var segEnd = chunk.Offset + TimeSpan.FromSeconds(chunkSec);
-                            string speaker = DetermineSegmentSpeaker(clip, segStart, segEnd, chunk.Samples, extractor, batchSpeakerTracker);
+                            // 小声・遠い話者のチャンクを個別に音量正規化して認識率と声紋安定性を向上
+                            refinedChunks.Add((sub.Offset, AudioTranscriptionPreprocessor.NormalizeChunkLocally(sub.Samples)));
+                        }
+                    }
 
-                            var seg = new AudioTranscriptSegment(segStart, segEnd, text, speaker);
-                            segments.Add(seg);
-                            if (fullTextBuilder.Length > 0) fullTextBuilder.AppendLine();
-                            if (seg.HasSpeaker) fullTextBuilder.Append('[').Append(seg.Speaker).Append("] ");
-                            fullTextBuilder.Append(text);
-                            onSegment?.Invoke(seg);
+                    long totalSpeechSamples = 0;
+                    foreach (var chunk in refinedChunks) totalSpeechSamples += chunk.Samples.Length;
+                    double totalSpeechSeconds = Math.Max(0.1, (double)totalSpeechSamples / AudioTranscriptionPreprocessor.WhisperSampleRate);
+
+                    var rawItems = new List<(TimeSpan Start, TimeSpan End, string Text)>(refinedChunks.Count);
+                    var utteranceEmbeddings = new List<OfflineSpeakerClusterer.UtteranceEmbedding>(refinedChunks.Count);
+                    double processedSpeechSec = 0.0;
+
+                    // 4 チャンク単位のバッチデコードと声紋抽出を並列パイプライン実行して高速化
+                    const int batchSize = 4;
+                    for (int b = 0; b < refinedChunks.Count; b += batchSize)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        int count = Math.Min(batchSize, refinedChunks.Count - b);
+                        var batchSamples = new float[count][];
+                        var batchMeta = new (TimeSpan Start, TimeSpan End, double Sec, bool IsSelf)[count];
+                        for (int k = 0; k < count; k++)
+                        {
+                            var c = refinedChunks[b + k];
+                            double sec = (double)c.Samples.Length / AudioTranscriptionPreprocessor.WhisperSampleRate;
+                            var start = c.Offset;
+                            var end = c.Offset + TimeSpan.FromSeconds(sec);
+                            bool isSelf = clip.Source == AudioCaptureSource.Both && clip.GetAverageMicRatio(start, end) >= MicDominanceThreshold;
+                            batchSamples[k] = c.Samples;
+                            batchMeta[k] = (start, end, sec, isSelf);
                         }
 
-                        processedSpeechSec += chunkSec;
-                        progress?.Report(Math.Clamp(processedSpeechSec / totalSpeechSeconds, 0.0, 0.99));
+                        var decodeTask = Task.Run(() => DecodeBatchChunks(recognizer, batchSamples, appendTerminalPunctuation: true), cancellationToken);
+                        var embedTask = Task.Run(() =>
+                        {
+                            var embs = new float[]?[count];
+                            if (extractor != null)
+                            {
+                                for (int k = 0; k < count; k++)
+                                {
+                                    if (!batchMeta[k].IsSelf)
+                                    {
+                                        var (emb, _) = ExtractEmbeddingSafe(extractor, batchSamples[k]);
+                                        embs[k] = emb;
+                                    }
+                                }
+                            }
+                            return embs;
+                        }, cancellationToken);
+
+                        await Task.WhenAll(decodeTask, embedTask).ConfigureAwait(false);
+                        string[] texts = decodeTask.Result;
+                        float[]?[] embsResult = embedTask.Result;
+
+                        for (int k = 0; k < count; k++)
+                        {
+                            if (!string.IsNullOrWhiteSpace(texts[k]))
+                            {
+                                int idx = rawItems.Count;
+                                rawItems.Add((batchMeta[k].Start, batchMeta[k].End, texts[k]));
+                                if (batchMeta[k].IsSelf)
+                                {
+                                    utteranceEmbeddings.Add(new OfflineSpeakerClusterer.UtteranceEmbedding(
+                                        idx, batchMeta[k].Start, batchMeta[k].End, null, IsFixedLabel: true, FixedLabel: "自分"));
+                                }
+                                else
+                                {
+                                    utteranceEmbeddings.Add(new OfflineSpeakerClusterer.UtteranceEmbedding(
+                                        idx, batchMeta[k].Start, batchMeta[k].End, embsResult[k]));
+                                }
+                            }
+                            processedSpeechSec += batchMeta[k].Sec;
+                        }
+
+                        progress?.Report(Math.Clamp(processedSpeechSec / totalSpeechSeconds, 0.0, 0.96));
+                    }
+
+                    // 全発話の声紋を一括階層的クラスタリングして高精度に話者を分離
+                    string labelPrefix = clip.Source == AudioCaptureSource.Both ? "相手" : "話者";
+                    string[] speakers = extractor != null
+                        ? OfflineSpeakerClusterer.Cluster(utteranceEmbeddings, labelPrefix)
+                        : new string[rawItems.Count];
+
+                    var segments = new List<AudioTranscriptSegment>(rawItems.Count);
+                    var fullTextBuilder = new StringBuilder();
+                    for (int i = 0; i < rawItems.Count; i++)
+                    {
+                        string speaker = speakers[i] ?? string.Empty;
+                        if (string.IsNullOrEmpty(speaker) && clip.Source == AudioCaptureSource.Both)
+                        {
+                            speaker = utteranceEmbeddings[i].IsFixedLabel ? (utteranceEmbeddings[i].FixedLabel ?? "自分") : "相手";
+                        }
+                        var seg = new AudioTranscriptSegment(rawItems[i].Start, rawItems[i].End, rawItems[i].Text, speaker);
+                        segments.Add(seg);
+                        if (fullTextBuilder.Length > 0) fullTextBuilder.AppendLine();
+                        if (seg.HasSpeaker) fullTextBuilder.Append('[').Append(seg.Speaker).Append("] ");
+                        fullTextBuilder.Append(seg.Text);
+                        onSegment?.Invoke(seg);
                     }
 
                     progress?.Report(1.0);
@@ -270,45 +350,98 @@ namespace Caiqelle.Services.Audio
                         return new AudioTranscriptionResult(string.Empty, Array.Empty<AudioTranscriptSegment>(), "ja");
                     }
 
-                    long totalSpeechSamples = 0;
-                    foreach (var chunk in speechChunks) totalSpeechSamples += chunk.Samples.Length;
-                    double totalSpeechSeconds = Math.Max(0.1, (double)totalSpeechSamples / AudioTranscriptionPreprocessor.WhisperSampleRate);
+                    if (_settingsManager != null)
+                    {
+                        JapaneseTextNormalizer.IsRemoveFillersEnabled = _settingsManager.IsRemoveTranscriptionFillersEnabled;
+                    }
 
                     var recognizer = GetOrLoadAccurateRecognizer(mode);
                     var extractor = GetOrLoadSpeakerExtractor(mode);
-                    var speakerTracker = new SpeakerSessionTracker();
 
-                    var segments = new List<AudioTranscriptSegment>();
-                    var fullTextBuilder = new StringBuilder();
-                    double processedSpeechSec = 0.0;
-
+                    // 3.2 秒以上の長い発話区間は、内部の声紋変化点（話者交代点）で自動分割して話者混在を防ぐ
+                    var refinedChunks = new List<(TimeSpan Offset, float[] Samples)>(speechChunks.Count);
                     foreach (var chunk in speechChunks)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        double chunkSec = (double)chunk.Samples.Length / AudioTranscriptionPreprocessor.WhisperSampleRate;
-
-                        string text = DecodeSingleChunk(recognizer, chunk.Samples, appendTerminalPunctuation: true);
-                        if (!string.IsNullOrWhiteSpace(text))
+                        foreach (var sub in SplitChunkAtSpeakerChanges(chunk.Offset, chunk.Samples, extractor))
                         {
-                            var segStart = chunk.Offset;
-                            var segEnd = chunk.Offset + TimeSpan.FromSeconds(chunkSec);
-                            string speaker = string.Empty;
-                            if (extractor != null)
-                            {
-                                var (emb, voicedSamples) = ExtractEmbeddingSafe(extractor, chunk.Samples);
-                                speaker = speakerTracker.Identify(emb, "話者", allowNewSpeaker: voicedSamples >= MinNewSpeakerSamples);
-                            }
+                            refinedChunks.Add((sub.Offset, AudioTranscriptionPreprocessor.NormalizeChunkLocally(sub.Samples)));
+                        }
+                    }
 
-                            var seg = new AudioTranscriptSegment(segStart, segEnd, text, speaker);
-                            segments.Add(seg);
-                            if (fullTextBuilder.Length > 0) fullTextBuilder.AppendLine();
-                            if (seg.HasSpeaker) fullTextBuilder.Append('[').Append(seg.Speaker).Append("] ");
-                            fullTextBuilder.Append(text);
-                            onSegment?.Invoke(seg);
+                    long totalSpeechSamples = 0;
+                    foreach (var chunk in refinedChunks) totalSpeechSamples += chunk.Samples.Length;
+                    double totalSpeechSeconds = Math.Max(0.1, (double)totalSpeechSamples / AudioTranscriptionPreprocessor.WhisperSampleRate);
+
+                    var rawItems = new List<(TimeSpan Start, TimeSpan End, string Text)>(refinedChunks.Count);
+                    var utteranceEmbeddings = new List<OfflineSpeakerClusterer.UtteranceEmbedding>(refinedChunks.Count);
+                    double processedSpeechSec = 0.0;
+
+                    // 4 チャンク単位のバッチデコードと声紋抽出を並列パイプライン実行して高速化
+                    const int batchSize = 4;
+                    for (int b = 0; b < refinedChunks.Count; b += batchSize)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        int count = Math.Min(batchSize, refinedChunks.Count - b);
+                        var batchSamples = new float[count][];
+                        var batchMeta = new (TimeSpan Start, TimeSpan End, double Sec)[count];
+                        for (int k = 0; k < count; k++)
+                        {
+                            var c = refinedChunks[b + k];
+                            double sec = (double)c.Samples.Length / AudioTranscriptionPreprocessor.WhisperSampleRate;
+                            batchSamples[k] = c.Samples;
+                            batchMeta[k] = (c.Offset, c.Offset + TimeSpan.FromSeconds(sec), sec);
                         }
 
-                        processedSpeechSec += chunkSec;
-                        progress?.Report(Math.Clamp(0.05 + 0.94 * (processedSpeechSec / totalSpeechSeconds), 0.05, 0.99));
+                        var decodeTask = Task.Run(() => DecodeBatchChunks(recognizer, batchSamples, appendTerminalPunctuation: true), cancellationToken);
+                        var embedTask = Task.Run(() =>
+                        {
+                            var embs = new float[]?[count];
+                            if (extractor != null)
+                            {
+                                for (int k = 0; k < count; k++)
+                                {
+                                    var (emb, _) = ExtractEmbeddingSafe(extractor, batchSamples[k]);
+                                    embs[k] = emb;
+                                }
+                            }
+                            return embs;
+                        }, cancellationToken);
+
+                        await Task.WhenAll(decodeTask, embedTask).ConfigureAwait(false);
+                        string[] texts = decodeTask.Result;
+                        float[]?[] embsResult = embedTask.Result;
+
+                        for (int k = 0; k < count; k++)
+                        {
+                            if (!string.IsNullOrWhiteSpace(texts[k]))
+                            {
+                                int idx = rawItems.Count;
+                                rawItems.Add((batchMeta[k].Start, batchMeta[k].End, texts[k]));
+                                utteranceEmbeddings.Add(new OfflineSpeakerClusterer.UtteranceEmbedding(
+                                    idx, batchMeta[k].Start, batchMeta[k].End, embsResult[k]));
+                            }
+                            processedSpeechSec += batchMeta[k].Sec;
+                        }
+
+                        progress?.Report(Math.Clamp(0.05 + 0.91 * (processedSpeechSec / totalSpeechSeconds), 0.05, 0.96));
+                    }
+
+                    // 全発話の声紋を一括階層的クラスタリングして高精度に話者を分離
+                    string[] speakers = extractor != null
+                        ? OfflineSpeakerClusterer.Cluster(utteranceEmbeddings, "話者")
+                        : new string[rawItems.Count];
+
+                    var segments = new List<AudioTranscriptSegment>(rawItems.Count);
+                    var fullTextBuilder = new StringBuilder();
+                    for (int i = 0; i < rawItems.Count; i++)
+                    {
+                        var seg = new AudioTranscriptSegment(rawItems[i].Start, rawItems[i].End, rawItems[i].Text, speakers[i] ?? string.Empty);
+                        segments.Add(seg);
+                        if (fullTextBuilder.Length > 0) fullTextBuilder.AppendLine();
+                        if (seg.HasSpeaker) fullTextBuilder.Append('[').Append(seg.Speaker).Append("] ");
+                        fullTextBuilder.Append(seg.Text);
+                        onSegment?.Invoke(seg);
                     }
 
                     progress?.Report(1.0);
@@ -358,6 +491,100 @@ namespace Caiqelle.Services.Audio
             if (extractor == null) return string.Empty;
             var (embedding, voicedLen) = ExtractEmbeddingSafe(extractor, chunkSamples);
             return tracker.Identify(embedding, "話者", allowNewSpeaker: voicedLen >= MinNewSpeakerSamples);
+        }
+
+        /// <summary>
+        /// 3.2 秒以上の長い発話区間を 1.5 秒窓・0.75 秒スライドで走査し、
+        /// 隣り合う窓の声紋類似度が急落した箇所（話者交代点）でサブ区間へ分割する。
+        /// </summary>
+        private static List<(TimeSpan Offset, float[] Samples)> SplitChunkAtSpeakerChanges(
+            TimeSpan offset,
+            float[] samples,
+            SpeakerEmbeddingExtractor? extractor)
+        {
+            const int sr = AudioTranscriptionPreprocessor.WhisperSampleRate;
+            const int minSplitChunkSamples = (int)(sr * 3.2);
+            const int windowSamples = (int)(sr * 1.5);
+            const int stepSamples = (int)(sr * 0.75);
+            const int minSubSegmentSamples = (int)(sr * 1.2);
+            const float changeThreshold = 0.42f;
+
+            var result = new List<(TimeSpan Offset, float[] Samples)>();
+            if (extractor == null || samples == null || samples.Length < minSplitChunkSamples)
+            {
+                if (samples != null && samples.Length > 0) result.Add((offset, samples));
+                return result;
+            }
+
+            // スライディングウィンドウで声紋を抽出
+            var windows = new List<(int CenterSample, float[] Embedding)>();
+            for (int start = 0; start + windowSamples <= samples.Length; start += stepSamples)
+            {
+                var slice = new float[windowSamples];
+                Array.Copy(samples, start, slice, 0, windowSamples);
+                var (emb, _) = ExtractEmbeddingSafe(extractor, slice);
+                if (emb != null)
+                {
+                    windows.Add((start + windowSamples / 2, emb));
+                }
+            }
+
+            if (windows.Count < 3)
+            {
+                result.Add((offset, samples));
+                return result;
+            }
+
+            // 隣接窓間の類似度を計算し、閾値未満かつ局所最小となる点を話者交代点として抽出
+            var adjSims = new float[windows.Count - 1];
+            for (int i = 0; i < adjSims.Length; i++)
+            {
+                adjSims[i] = SpeakerSessionTracker.ComputeCosineSimilarity(windows[i].Embedding, windows[i + 1].Embedding);
+            }
+
+            var splitPoints = new List<int>();
+            int lastSplit = 0;
+            for (int i = 0; i < adjSims.Length; i++)
+            {
+                float sim = adjSims[i];
+                if (sim >= changeThreshold) continue;
+
+                bool isLocalMin = (i == 0 || sim <= adjSims[i - 1]) &&
+                                  (i == adjSims.Length - 1 || sim <= adjSims[i + 1]);
+                if (!isLocalMin) continue;
+
+                int boundary = (windows[i].CenterSample + windows[i + 1].CenterSample) / 2;
+                if (boundary - lastSplit >= minSubSegmentSamples && samples.Length - boundary >= minSubSegmentSamples)
+                {
+                    splitPoints.Add(boundary);
+                    lastSplit = boundary;
+                }
+            }
+
+            if (splitPoints.Count == 0)
+            {
+                result.Add((offset, samples));
+                return result;
+            }
+
+            int segStart = 0;
+            foreach (int sp in splitPoints)
+            {
+                int len = sp - segStart;
+                var sub = new float[len];
+                Array.Copy(samples, segStart, sub, 0, len);
+                result.Add((offset + TimeSpan.FromSeconds((double)segStart / sr), sub));
+                segStart = sp;
+            }
+            int tailLen = samples.Length - segStart;
+            if (tailLen > 0)
+            {
+                var tail = new float[tailLen];
+                Array.Copy(samples, segStart, tail, 0, tailLen);
+                result.Add((offset + TimeSpan.FromSeconds((double)segStart / sr), tail));
+            }
+
+            return result;
         }
 
         private static (float[]? Embedding, int VoicedSamples) ExtractEmbeddingSafe(SpeakerEmbeddingExtractor? extractor, float[] mono16k)
@@ -466,19 +693,95 @@ namespace Caiqelle.Services.Audio
             return JapaneseTextNormalizer.NormalizeTranscript(raw, appendTerminalPunctuation);
         }
 
-        private static int ResolveRecognizerThreads(TranscriptionAccuracyMode mode) => mode switch
+        private static string[] DecodeBatchChunks(OfflineRecognizer recognizer, float[][] chunks, bool appendTerminalPunctuation)
         {
-            TranscriptionAccuracyMode.PowerSaving => 1,
-            TranscriptionAccuracyMode.UltraPerformance => Math.Clamp(Environment.ProcessorCount / 2, 4, 8),
-            _ => Math.Clamp(Environment.ProcessorCount / 4, 2, 4)
-        };
+            int n = chunks.Length;
+            var results = new string[n];
+            if (n == 0) return results;
+            if (n == 1)
+            {
+                results[0] = DecodeSingleChunk(recognizer, chunks[0], appendTerminalPunctuation);
+                return results;
+            }
 
-        private static int ResolveSpeakerThreads(TranscriptionAccuracyMode mode) => mode switch
+            var streams = new OfflineStream[n];
+            try
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    float[] padded = AudioTranscriptionPreprocessor.PadSilence(chunks[i], padSeconds: 0.20);
+                    var s = recognizer.CreateStream();
+                    s.AcceptWaveform(AudioTranscriptionPreprocessor.WhisperSampleRate, padded);
+                    streams[i] = s;
+                }
+
+                recognizer.Decode(streams);
+
+                for (int i = 0; i < n; i++)
+                {
+                    string raw = streams[i].Result.Text?.Trim() ?? string.Empty;
+                    results[i] = JapaneseTextNormalizer.NormalizeTranscript(raw, appendTerminalPunctuation);
+                }
+            }
+            finally
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    streams[i]?.Dispose();
+                }
+            }
+            return results;
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct SYSTEM_POWER_STATUS
         {
-            TranscriptionAccuracyMode.PowerSaving => 1,
-            TranscriptionAccuracyMode.UltraPerformance => Math.Clamp(Environment.ProcessorCount / 4, 2, 4),
-            _ => 2
-        };
+            public byte ACLineStatus;
+            public byte BatteryFlag;
+            public byte BatteryLifePercent;
+            public byte SystemStatusFlag;
+            public int BatteryLifeTime;
+            public int BatteryFullLifeTime;
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
+
+        private static bool IsOnBatteryPower()
+        {
+            try
+            {
+                return GetSystemPowerStatus(out var status) && status.ACLineStatus == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static int ResolveRecognizerThreads(TranscriptionAccuracyMode mode)
+        {
+            int baseThreads = mode switch
+            {
+                TranscriptionAccuracyMode.PowerSaving => 1,
+                TranscriptionAccuracyMode.UltraPerformance => Math.Clamp(Environment.ProcessorCount / 2, 4, 8),
+                _ => Math.Clamp(Environment.ProcessorCount / 4, 2, 4)
+            };
+            // バッテリー駆動時はスレッド数を自動抑制して省電力と発熱を軽減
+            return IsOnBatteryPower() ? Math.Max(1, baseThreads / 2) : baseThreads;
+        }
+
+        private static int ResolveSpeakerThreads(TranscriptionAccuracyMode mode)
+        {
+            int baseThreads = mode switch
+            {
+                TranscriptionAccuracyMode.PowerSaving => 1,
+                TranscriptionAccuracyMode.UltraPerformance => Math.Clamp(Environment.ProcessorCount / 4, 2, 4),
+                _ => 2
+            };
+            return IsOnBatteryPower() ? Math.Max(1, baseThreads / 2) : baseThreads;
+        }
 
         private OfflineRecognizer GetOrLoadDraftRecognizer(TranscriptionAccuracyMode mode)
         {

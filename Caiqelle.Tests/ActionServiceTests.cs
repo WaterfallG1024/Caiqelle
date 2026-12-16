@@ -48,6 +48,56 @@ namespace Caiqelle.Tests
             Assert.Empty(result);
         }
 
+        [Theory]
+        [InlineData("名前を付けて保存")]
+        [InlineData("名前をつけて保存")]
+        [InlineData("Save As")]
+        [InlineData("開く")]
+        public void DetectFormFields_IgnoresSystemFileDialogs(string dialogTitle)
+        {
+            var lines = new List<OcrLineBox>
+            {
+                new("名前を付けて保存", new Rectangle(20, 10, 160, 22)),
+                new("ファイル名(N):", new Rectangle(40, 220, 100, 22)),
+                new("送信", new Rectangle(240, 260, 60, 24))
+            };
+            var mappings = new List<ActionFieldMapping>
+            {
+                new() { Keywords = "名前", PlainValue = "山田 太郎" }
+            };
+
+            var result = ActionService.DetectFormFields(
+                lines,
+                dialogTitle,
+                Point.Empty,
+                mappings);
+
+            Assert.Empty(result);
+        }
+
+        [Fact]
+        public void DetectFormFields_IgnoresNameWithLinkLabel()
+        {
+            var lines = new List<OcrLineBox>
+            {
+                new("名前リンク付き", new Rectangle(100, 120, 120, 22)),
+                new("回答を入力", new Rectangle(100, 160, 90, 20)),
+                new("送信", new Rectangle(100, 300, 50, 26))
+            };
+            var mappings = new List<ActionFieldMapping>
+            {
+                new() { Keywords = "名前", PlainValue = "山田 太郎" }
+            };
+
+            var result = ActionService.DetectFormFields(
+                lines,
+                "テスト - Google フォーム - Google Chrome",
+                Point.Empty,
+                mappings);
+
+            Assert.Empty(result);
+        }
+
         [Fact]
         public void DetectFormFields_DetectsUnfilledGoogleFormField()
         {

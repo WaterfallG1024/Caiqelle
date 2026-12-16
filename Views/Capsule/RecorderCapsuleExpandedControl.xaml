@@ -386,9 +386,9 @@
                                   Grid.Column="1"
                                   Width="140"
                                   SelectionChanged="AutoExportModeComboBox_SelectionChanged">
-                            <ComboBoxItem Content="テキストのみ"/>
+                            <ComboBoxItem x:Name="TextOnlyExportItem" Content="テキストのみ"/>
                             <ComboBoxItem Content="音声のみ"/>
-                            <ComboBoxItem Content="テキストと音声"/>
+                            <ComboBoxItem x:Name="TextAndAudioExportItem" Content="テキストと音声"/>
                         </ComboBox>
                     </Grid>
 

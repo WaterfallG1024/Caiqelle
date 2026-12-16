@@ -198,6 +198,12 @@ namespace Caiqelle.Services.Audio
             // よくある単語の誤変換・表記ゆれ・重複句読点を補正
             normalized = ApplyWordCorrections(normalized);
 
+            // フィラー除去オプションが ON の場合、独立したフィラー（「えーと」「あのー」等）を除去
+            if (IsRemoveFillersEnabled)
+            {
+                normalized = RemoveFillers(normalized);
+            }
+
             if (appendTerminalPunctuation)
             {
                 normalized = EnsureTerminalPunctuation(normalized);
@@ -220,6 +226,33 @@ namespace Caiqelle.Services.Audio
                 }
                 return match.Value;
             });
+        }
+
+        private static volatile bool _isRemoveFillersEnabled = false;
+
+        /// <summary>
+        /// フィラー（「えーと」「あのー」等）の自動除去が有効かどうか（スレッドセーフ）
+        /// </summary>
+        public static bool IsRemoveFillersEnabled
+        {
+            get => _isRemoveFillersEnabled;
+            set => _isRemoveFillersEnabled = value;
+        }
+
+        // 文頭・読点・改行直後の独立したフィラーのみにマッチ（通常の単語「あの人」「その件」等は保護）
+        private static readonly Regex IndependentFillerRegex = new(
+            @"(?:(?<=^)|(?<=[、。！？\n\r\s]))(?:えーっと|えーと|えっと|えー|あのー|あのう|うーん|うーんと|まあ|まぁ|そのー)(?:[、,\s]+|(?=$))",
+            RegexOptions.Compiled);
+
+        /// <summary>
+        /// 会話中の独立したフィラー（「えーと」「あのー」等）を安全に除去する
+        /// </summary>
+        public static string RemoveFillers(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return text;
+            string cleaned = IndependentFillerRegex.Replace(text, string.Empty);
+            cleaned = MultiCommaRegex.Replace(cleaned, "、");
+            return cleaned.TrimStart('、', ' ').Trim();
         }
 
         private static volatile (string From, string To)[] _customReplacements = Array.Empty<(string, string)>();
@@ -526,5 +559,33 @@ namespace Caiqelle.Services.Audio
             '九' => 9,
             _ => -1
         };
+
+        /// <summary>
+        /// 文末記号（。！？!?）の直後に後続文が続く場合、読みやすく改行を挿入する
+        /// </summary>
+        public static string InsertSentenceLineBreaks(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+
+            var sb = new StringBuilder(text.Length + 8);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                sb.Append(c);
+
+                if ((c == '。' || c == '！' || c == '？' || c == '!' || c == '?') && i + 1 < text.Length)
+                {
+                    char next = text[i + 1];
+                    // 連続する記号・閉じ括弧・すでに改行されている場合はスキップ
+                    if (next != '\n' && next != '\r' &&
+                        next != '。' && next != '！' && next != '？' && next != '!' && next != '?' &&
+                        next != '」' && next != '』' && next != '）' && next != ')' && next != '"' && next != '”')
+                    {
+                        sb.Append('\n');
+                    }
+                }
+            }
+            return sb.ToString();
+        }
     }
 }

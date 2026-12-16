@@ -689,7 +689,11 @@ namespace Caiqelle
 
         public void ShowMainWindowAtTab(ViewModels.MainTab tab)
         {
-            PositionAndShowWindow();
+            // すでにウィンドウが開いている場合は再配置・開き直しを行わず、タブ切り替えのみ実行する
+            if (_window == null || !_window.Visible)
+            {
+                PositionAndShowWindow();
+            }
             if (_window is MainWindow mainWindow)
             {
                 switch (tab)

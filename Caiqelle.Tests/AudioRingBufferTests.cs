@@ -513,7 +513,7 @@ namespace Caiqelle.Tests
             Assert.Equal(TimeSpan.FromSeconds(1), merged.Start);
             Assert.Equal(TimeSpan.FromSeconds(9), merged.End);
             Assert.Equal("話者 1", merged.Speaker);
-            Assert.Equal("今日はいい天気ですね。午後から会議があります。", merged.Text);
+            Assert.Equal("今日はいい天気ですね。\n午後から会議があります。", merged.Text);
 
             // 途中切れ（接続助詞）の場合は読点「、」でつながること
             var segMid1 = new AudioTranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "資料を確認して", "話者 1");
@@ -523,7 +523,7 @@ namespace Caiqelle.Tests
             // 末尾に既に句点がある場合は重複させずそのまま連結すること
             var seg3 = new AudioTranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "了解しました。", "話者 1");
             var seg4 = new AudioTranscriptSegment(TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(6), "進めます。", "話者 1");
-            Assert.Equal("了解しました。進めます。", seg3.AppendContinuation(seg4).Text);
+            Assert.Equal("了解しました。\n進めます。", seg3.AppendContinuation(seg4).Text);
         }
 
         [Fact]
@@ -699,6 +699,59 @@ namespace Caiqelle.Tests
                 snapshot.ReleaseChunks();
                 try { Directory.Delete(tempDir, recursive: true); } catch { }
             }
+        }
+
+        [Fact]
+        public void OfflineSpeakerClusterer_SeparatesAlternatingSpeakersAndAssignsShortUtterance()
+        {
+            var spkA1 = new float[] { 1.0f, 0.0f, 0.0f, 0.1f };
+            var spkB1 = new float[] { 0.0f, 1.0f, 0.0f, 0.1f };
+            var spkA2 = new float[] { 0.95f, 0.05f, 0.0f, 0.1f };
+            var spkC1 = new float[] { 0.0f, 0.0f, 1.0f, 0.1f };
+            var spkB2 = new float[] { 0.05f, 0.96f, 0.0f, 0.1f };
+
+            var utterances = new List<OfflineSpeakerClusterer.UtteranceEmbedding>
+            {
+                new(0, TimeSpan.FromSeconds(0), TimeSpan.FromSeconds(2), spkA1),
+                new(1, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(5), spkB1),
+                new(2, TimeSpan.FromSeconds(5.2), TimeSpan.FromSeconds(5.6), null), // 短い相槌（直前の話者2に近接）
+                new(3, TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(10), spkA2),
+                new(4, TimeSpan.FromSeconds(11), TimeSpan.FromSeconds(13), spkC1),
+                new(5, TimeSpan.FromSeconds(14), TimeSpan.FromSeconds(16), spkB2)
+            };
+
+            string[] labels = OfflineSpeakerClusterer.Cluster(utterances, "話者");
+
+            Assert.Equal("話者 1", labels[0]);
+            Assert.Equal("話者 2", labels[1]);
+            Assert.Equal("話者 2", labels[2]);
+            Assert.Equal("話者 1", labels[3]);
+            Assert.Equal("話者 3", labels[4]);
+            Assert.Equal("話者 2", labels[5]);
+        }
+
+        [Fact]
+        public void Preprocessor_NormalizeChunkLocally_BoostsQuietChunkAndIgnoresSilence()
+        {
+            // 小声チャンク（RMS 約 0.03）は増幅される
+            var quiet = new float[1600];
+            for (int i = 0; i < quiet.Length; i++) quiet[i] = (i % 2 == 0) ? 0.03f : -0.03f;
+            float[] boosted = AudioTranscriptionPreprocessor.NormalizeChunkLocally(quiet);
+            Assert.True(MathF.Abs(boosted[0]) > 0.09f);
+
+            // 完全無音チャンクは増幅されない
+            var silence = new float[1600];
+            for (int i = 0; i < silence.Length; i++) silence[i] = 0.0005f;
+            float[] unchanged = AudioTranscriptionPreprocessor.NormalizeChunkLocally(silence);
+            Assert.Equal(0.0005f, unchanged[0]);
+        }
+
+        [Fact]
+        public void JapaneseTextNormalizer_RemoveFillers_RemovesOnlyIndependentFillers()
+        {
+            Assert.Equal("明日の会議について話します。", JapaneseTextNormalizer.RemoveFillers("えーと、明日の会議について話します。"));
+            Assert.Equal("あの人の資料を確認します。", JapaneseTextNormalizer.RemoveFillers("あのー、あの人の資料を確認します。"));
+            Assert.Equal("その件は了解しました。", JapaneseTextNormalizer.RemoveFillers("その件は了解しました。"));
         }
 
         private static byte[] CreateConstantPcm16(int byteLength, short value)

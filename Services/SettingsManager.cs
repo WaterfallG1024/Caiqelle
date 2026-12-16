@@ -136,6 +136,7 @@ namespace Caiqelle.Services
         public bool IsShiftCapsLockRewindEnabled { get; set; } = false;
         public bool IsRewindTileCompressionEnabled { get; set; } = false;
         public bool IsAutoUpdateEnabled { get; set; } = true;
+        public bool IsUpdateNotificationEnabled { get; set; } = true;
         public string LastDismissedReleaseTag { get; set; } = string.Empty;
         public AccentTheme AccentTheme { get; set; } = AccentTheme.Red;
         public AppThemeMode AppThemeMode { get; set; } = AppThemeMode.System;
@@ -164,6 +165,7 @@ namespace Caiqelle.Services
         public string AutoExportTranscriptFolderPath { get; set; } = string.Empty;
         public string CustomTranscriptionDictionary { get; set; } = string.Empty;
         public bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
+        public bool IsRemoveTranscriptionFillersEnabled { get; set; } = false;
         public RecorderAutoExportMode RecorderAutoExportMode { get; set; } = RecorderAutoExportMode.TextAndAudio;
         public bool IsRecorderCaiqelleBarEnabled { get; set; } = true;
         public bool IsCaiqelleBarAlwaysVisible { get; set; } = false;
@@ -427,6 +429,12 @@ namespace Caiqelle.Services
             set => _data.IsAutoUpdateEnabled = value;
         }
 
+        public bool IsUpdateNotificationEnabled
+        {
+            get => _data.IsUpdateNotificationEnabled;
+            set => _data.IsUpdateNotificationEnabled = value;
+        }
+
         public string LastDismissedReleaseTag
         {
             get => _data.LastDismissedReleaseTag;
@@ -593,6 +601,12 @@ namespace Caiqelle.Services
         {
             get => _data.IsAutoTranscribeAfterSaveEnabled;
             set => _data.IsAutoTranscribeAfterSaveEnabled = value;
+        }
+
+        public bool IsRemoveTranscriptionFillersEnabled
+        {
+            get => _data.IsRemoveTranscriptionFillersEnabled;
+            set => _data.IsRemoveTranscriptionFillersEnabled = value;
         }
 
         public RecorderAutoExportMode RecorderAutoExportMode

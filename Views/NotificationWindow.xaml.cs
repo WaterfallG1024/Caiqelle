@@ -13,6 +13,8 @@ namespace Caiqelle.Views
         private string? _pendingMessage = null;
         private string? _pendingGlyph = null;
         private int _pendingDurationMs = 4000;
+        private Action? _pendingOnClick = null;
+        private Action? _onClick = null;
         private readonly DispatcherTimer _timer;
 
         private readonly IntPtr _hwnd;
@@ -73,19 +75,8 @@ namespace Caiqelle.Views
             exStyle |= 0x00000080L | 0x08000000L; // WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
             NotificationNativeMethods.SetWindowLongPtr(_hwnd, NotificationNativeMethods.GWL_EXSTYLE, (IntPtr)exStyle);
 
-            // 通知ウィンドウのサイズと位置を設定（画面中央・長文も見切れないよう余裕あるサイズ・DPIスケーリング対応）
-            double dpiScale = NativeMethods.GetDpiForWindow(_hwnd) / 96.0;
-            int wPx = (int)Math.Round(500 * dpiScale);
-            int hPx = (int)Math.Round(92 * dpiScale);
-            _appWindow.Resize(new Windows.Graphics.SizeInt32(wPx, hPx));
-            var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
-            if (displayArea != null)
-            {
-                var workArea = displayArea.WorkArea;
-                _appWindow.Move(new Windows.Graphics.PointInt32(
-                    workArea.X + (workArea.Width - wPx) / 2,
-                    workArea.Y + (workArea.Height - hPx) / 2));
-            }
+            // 通知ウィンドウのサイズと位置を設定（画面右下・長文も見切れないよう余裕あるサイズ・DPIスケーリング対応）
+            PositionBottomRight();
 
             // Composition アニメーションを事前構築してキャッシュ
             _compositor = ElementCompositionPreview.GetElementVisual(RootGrid).Compositor;
@@ -111,6 +102,12 @@ namespace Caiqelle.Views
 
             _timer = new DispatcherTimer();
             _timer.Tick += Timer_Tick;
+
+            // 子要素がイベントを処理した場合でもクリック完了（Tapped）を確実に捕捉する
+            RootGrid.AddHandler(
+                UIElement.TappedEvent,
+                new Microsoft.UI.Xaml.Input.TappedEventHandler(ContentBorder_Tapped),
+                handledEventsToo: true);
         }
 
         private void RootGrid_Loaded(object sender, RoutedEventArgs e)
@@ -121,30 +118,90 @@ namespace Caiqelle.Views
                 var msg = _pendingMessage;
                 var glyph = _pendingGlyph;
                 var dur = _pendingDurationMs;
+                var onClick = _pendingOnClick;
                 _pendingMessage = null;
-                ShowMessageInternal(msg, glyph, dur);
+                _pendingOnClick = null;
+                ShowMessageInternal(msg, glyph, dur, onClick);
             }
         }
 
-        public void ShowMessage(string message, string? glyph, int durationMs = 4000)
+        public void ShowMessage(string message, string? glyph, int durationMs = 4000, Action? onClick = null)
         {
             if (!_isLoaded)
             {
                 _pendingMessage = message;
                 _pendingGlyph = glyph;
                 _pendingDurationMs = durationMs;
+                _pendingOnClick = onClick;
 
                 _appWindow.Show(false);
                 NotificationNativeMethods.SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
             }
             else
             {
-                ShowMessageInternal(message, glyph, durationMs);
+                ShowMessageInternal(message, glyph, durationMs, onClick);
             }
         }
 
-        private void ShowMessageInternal(string message, string? glyph, int durationMs)
+        private void ContentBorder_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
         {
+            // PointerPressed 時点で別ウィンドウを開くと、直後の PointerReleased 等でフォーカスが奪われ
+            // クイックアクセスウィンドウが即座に自動非表示になるため、Tapped で実行する
+        }
+
+        private void ContentBorder_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
+        {
+            InvokeClickActionIfPresent();
+        }
+
+        private void InvokeClickActionIfPresent()
+        {
+            var action = _onClick;
+            if (action == null) return;
+            _onClick = null;
+            _timer.Stop();
+            _animGeneration++;
+            // 先に通知ウィンドウを完全に隠してからメインウィンドウを開くことでフォーカス喪失による即閉じを防ぐ
+            _appWindow.Hide();
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                try
+                {
+                    action();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[NotificationWindow] onClick failed: {ex.Message}");
+                }
+            });
+        }
+
+        private void PositionBottomRight()
+        {
+            double dpiScale = NativeMethods.GetDpiForWindow(_hwnd) / 96.0;
+            if (dpiScale <= 0) dpiScale = 1.0;
+
+            int wPx = (int)Math.Round(500 * dpiScale);
+            int hPx = (int)Math.Round(92 * dpiScale);
+            int marginPx = (int)Math.Round(16 * dpiScale);
+
+            _appWindow.Resize(new Windows.Graphics.SizeInt32(wPx, hPx));
+            var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(_hwnd);
+            var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
+            if (displayArea != null)
+            {
+                var workArea = displayArea.WorkArea;
+                _appWindow.Move(new Windows.Graphics.PointInt32(
+                    workArea.X + workArea.Width - wPx - marginPx,
+                    workArea.Y + workArea.Height - hPx - marginPx));
+            }
+        }
+
+        private void ShowMessageInternal(string message, string? glyph, int durationMs, Action? onClick)
+        {
+            _onClick = onClick;
+            PositionBottomRight();
+
             // サフィックス（「に保存しました」等）を分離し、右端に固定表示
             string target = message;
             string suffix = "";
