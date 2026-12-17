@@ -569,12 +569,38 @@ namespace Caiqelle.ViewModels
             }
         }
 
+        private readonly SemaphoreSlim _recorderTransitionLock = new(1, 1);
+
         /// <summary>
         /// 指定した録音モード（自動リセットOFF統合 / 自動リセットON新規 / 分割録音）で録音を開始する
         /// </summary>
         public async Task StartRecorderWithModeAsync(RecorderStartMode mode, IntPtr ownerHwnd)
         {
+            if (!await _recorderTransitionLock.WaitAsync(0)) return;
+            try
+            {
+                await StartRecorderWithModeCoreAsync(mode, ownerHwnd);
+            }
+            finally
+            {
+                _recorderTransitionLock.Release();
+            }
+        }
+
+        private async Task StartRecorderWithModeCoreAsync(RecorderStartMode mode, IntPtr ownerHwnd)
+        {
             if (IsRecorderRecording) return;
+
+            // 前回の文字起こしデータが残ったまま新規録音を開始する場合は上書き確認モーダルを表示
+            if (HasTranscriptResult || !string.IsNullOrWhiteSpace(GetFormattedTranscriptText()))
+            {
+                bool overwriteConfirmed = await ConfirmOverwriteTranscriptBeforeRecordingAsync();
+                if (!overwriteConfirmed)
+                {
+                    return;
+                }
+                ClearTranscript();
+            }
 
             _preservedRewindPrefixClip = null;
 
@@ -658,14 +684,17 @@ namespace Caiqelle.ViewModels
         public async Task ToggleRecorderRecordingAsync(IntPtr ownerHwnd)
         {
             if (!IsRecorderMode) return;
+            if (!await _recorderTransitionLock.WaitAsync(0)) return;
 
-            if (!IsRecorderRecording)
+            try
             {
-                await StartRecorderWithModeAsync(RecorderStartMode.ResetRewind, ownerHwnd);
-                return;
-            }
-            else
-            {
+                if (!IsRecorderRecording)
+                {
+                    await StartRecorderWithModeCoreAsync(RecorderStartMode.ResetRewind, ownerHwnd);
+                    return;
+                }
+                else
+                {
                 IsRecorderRecording = false;
                 IsRecorderPaused = false;
                 if (_audioRewindService.IsRunning)
@@ -715,6 +744,11 @@ namespace Caiqelle.ViewModels
                 StatusDetail = _settingsManager.IsAudioRewindEnabled
                     ? "自動リセットOFF/ON・分割録音、または直前の音声を保存できます"
                     : "「録音開始」を押すと新しい録音を開始します";
+                }
+            }
+            finally
+            {
+                _recorderTransitionLock.Release();
             }
         }
 
@@ -744,32 +778,29 @@ namespace Caiqelle.ViewModels
 
             if (isFirstSplit)
             {
-                // 1回目の上限到達で「音声のみの保存モード」へ自動切替し、録音後自動文字起こしを無効化
-                if (_settingsManager.RecorderAutoExportMode != RecorderAutoExportMode.AudioOnly)
+                // 20ms ミキシングスレッドをブロックしないよう、設定保存・通知・ライブ停止を非同期実行する
+                _ = Task.Run(() =>
                 {
-                    _settingsManager.RecorderAutoExportMode = RecorderAutoExportMode.AudioOnly;
-                    _settingsManager.SaveSettings();
-                    _settingsManager.NotifyAudioSettingsChanged();
-                }
-
-                if (IsLiveTranscriptionRunning)
-                {
-                    // OnRecordingPartLimitReached は録音タイマーのバックグラウンドスレッドから呼ばれるため
-                    // UI バインド済みプロパティを更新する StopLiveTranscription は必ず UI スレッドへディスパッチする
-                    if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+                    if (_settingsManager.RecorderAutoExportMode != RecorderAutoExportMode.AudioOnly)
                     {
-                        _dispatcherQueue.TryEnqueue(StopLiveTranscription);
+                        _settingsManager.RecorderAutoExportMode = RecorderAutoExportMode.AudioOnly;
+                        _settingsManager.SaveSettings();
+                        _settingsManager.NotifyAudioSettingsChanged();
                     }
-                    else
-                    {
-                        StopLiveTranscription();
-                    }
-                }
 
-                _notificationService.ShowNotification(
-                    "上限時間に達したためパートを一時保存し、音声のみの分割保存モードで録音を継続します",
-                    "\uE74E",
-                    durationMs: 6000);
+                    if (IsLiveTranscriptionRunning)
+                    {
+                        if (_dispatcherQueue != null)
+                        {
+                            _dispatcherQueue.TryEnqueue(StopLiveTranscription);
+                        }
+                    }
+
+                    _notificationService.ShowNotification(
+                        "上限時間に達したためパートを一時保存し、音声のみの分割保存モードで録音を継続します",
+                        "\uE74E",
+                        durationMs: 6000);
+                });
             }
 
             var format = (AudioExportFormat)Math.Clamp(SelectedExportFormatIndex, 0, 2);
@@ -1064,13 +1095,55 @@ namespace Caiqelle.ViewModels
             return trimmed;
         }
 
+        private Task<bool> ConfirmOverwriteTranscriptBeforeRecordingAsync()
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            void ShowModal()
+            {
+                try
+                {
+                    var modal = new Views.ConfirmModalWindow(
+                        "文字起こしデータを上書きしますか？",
+                        "前回の文字起こしデータが残っています。このまま新しい録音を開始すると、前回の文字起こしデータは消去されます。",
+                        "上書きして開始",
+                        "キャンセル",
+                        confirmed => tcs.TrySetResult(confirmed));
+                    modal.Activate();
+                }
+                catch
+                {
+                    tcs.TrySetResult(false);
+                }
+            }
+
+            if (_dispatcherQueue != null && !_dispatcherQueue.HasThreadAccess)
+            {
+                if (!_dispatcherQueue.TryEnqueue(ShowModal))
+                {
+                    tcs.TrySetResult(false);
+                }
+            }
+            else
+            {
+                ShowModal();
+            }
+
+            return tcs.Task;
+        }
+
         private async Task SaveAudioViaFolderSelectorAsync()
         {
             if (IsExporting) return;
 
-            var mode = _settingsManager.RecorderAutoExportMode;
+            // 録音保存後の自動文字起こしがOFFのときは「音声のみ」に強制し、過去の文字起こしデータの誤保存・意図しない自動文字起こしを防ぐ
+            var mode = _settingsManager.IsAutoTranscribeAfterSaveEnabled
+                ? _settingsManager.RecorderAutoExportMode
+                : RecorderAutoExportMode.AudioOnly;
             var clip = ExtractClipForExport();
-            string existingText = GetFormattedTranscriptText();
+            string existingText = _settingsManager.IsAutoTranscribeAfterSaveEnabled
+                ? GetFormattedTranscriptText()
+                : string.Empty;
 
             bool hasAudio = clip.PcmBytes.Length > 0;
             bool hasText = !string.IsNullOrWhiteSpace(existingText);
@@ -1181,7 +1254,7 @@ namespace Caiqelle.ViewModels
                             savedText = true;
                         }
                     }
-                    else if (mode == RecorderAutoExportMode.TextOnly && hasAudio && _modelManager.IsModelDownloaded)
+                    else if (mode == RecorderAutoExportMode.TextOnly && hasAudio && _settingsManager.IsAutoTranscribeAfterSaveEnabled && _modelManager.IsModelDownloaded)
                     {
                         string tempWav = Path.Combine(Path.GetTempPath(), $"{baseName}.wav");
                         try
@@ -2189,6 +2262,11 @@ namespace Caiqelle.ViewModels
 
         private void AppendOrMergeSegment(AudioTranscriptSegment seg)
         {
+            string formattedText = JapaneseTextNormalizer.InsertSentenceLineBreaks(seg.Text);
+            if (!string.Equals(formattedText, seg.Text, StringComparison.Ordinal))
+            {
+                seg = seg with { Text = formattedText };
+            }
             _rawTranscriptSegments.Add(seg);
             if (TranscriptSegments.Count > 0)
             {
@@ -2874,11 +2952,17 @@ namespace Caiqelle.ViewModels
             {
                 ExitPreviewModeInternal(resumePausedRecording: false);
             }
+            if (IsLiveTranscriptionRunning)
+            {
+                StopLiveTranscription();
+            }
+            _settingsManager.SetTranscriptionActiveState(IsAnyTranscriptionActive);
             StopPlayback();
             ClearEditorSnapshot();
             _pausedRecorderByPreview = false;
             _pausedAutoRecordByPreview = false;
             _preservedRewindPrefixClip = null;
+            ResetSplitRecordingSessionState(deleteTempFiles: true);
             _audioRewindService.ClearBuffer();
             IsEditorMode = false;
             _headFromEndSec = 0.0;
@@ -3255,6 +3339,7 @@ namespace Caiqelle.ViewModels
             if (_disposed) return;
             _disposed = true;
             _audioRewindService.StateChanged -= OnServiceStateChanged;
+            _audioRewindService.RecordingPartLimitReached -= OnRecordingPartLimitReached;
             _settingsManager.BackgroundTranscriptionSettingChanged -= OnBackgroundTranscriptionSettingChanged;
             _settingsManager.CustomTranscriptionDictionaryChanged -= OnCustomTranscriptionDictionaryChanged;
             _settingsManager.AudioRewindSourceChanged -= OnAudioRewindSourceChanged;

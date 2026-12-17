@@ -212,6 +212,14 @@ namespace Caiqelle.ViewModels
         public partial bool IsAutoTranscribeAfterSaveEnabled { get; set; } = true;
 
         [ObservableProperty]
+        public partial bool IsRemoveTranscriptionFillersEnabled { get; set; } = false;
+
+        /// <summary>
+        /// 録音保存後の自動文字起こしがONのときのみ「テキストのみ」「テキストと音声」を選択可能にする
+        /// </summary>
+        public bool IsTextExportOptionEnabled => IsAutoTranscribeAfterSaveEnabled;
+
+        [ObservableProperty]
         public partial int SelectedRecorderAutoExportModeIndex { get; set; } = 2; // 既定 テキストと音声
 
         [ObservableProperty]
@@ -462,6 +470,9 @@ namespace Caiqelle.ViewModels
 
         [ObservableProperty]
         public partial bool IsAutoUpdateEnabled { get; set; }
+
+        [ObservableProperty]
+        public partial bool IsUpdateNotificationEnabled { get; set; } = true;
 
         [ObservableProperty]
         public partial string VersionText { get; set; } = "v0.1.0";
@@ -747,6 +758,7 @@ namespace Caiqelle.ViewModels
                 IsStickyTextSaveEnabled = _settings.IsStickyTextSaveEnabled;
                 IsStickyTextRestoreOnOpen = _settings.IsStickyTextRestoreOnOpen;
                 IsAutoUpdateEnabled = _settings.IsAutoUpdateEnabled;
+                IsUpdateNotificationEnabled = _settings.IsUpdateNotificationEnabled;
 
                 IsActionAutoDetectEnabled = _settings.IsActionAutoDetectEnabled;
                 IsActionOnlyOnBrowsers = _settings.IsActionOnlyOnBrowsers;
@@ -783,7 +795,8 @@ namespace Caiqelle.ViewModels
                 _hookService.IsAudioRewindEnabled = _settings.IsAudioRewindEnabled;
                 _hookService.RewindToggleShortcut = _settings.RewindToggleShortcut;
                 _hookService.AudioRewindToggleShortcut = _settings.AudioRewindToggleShortcut;
-                _hookService.CaiqelleBarToggleShortcut = _settings.CaiqelleBarToggleShortcut;
+                // CaiqelleBar は Alt+PrtSc 一本化のため、旧ショートカットフックは null のまま維持する
+                _hookService.CaiqelleBarToggleShortcut = null;
                 _hookService.AutoCopyToggleShortcut = _settings.AutoCopyToggleShortcut;
 
                 OnPropertyChanged(nameof(RewindToggleShortcutText));
@@ -874,7 +887,15 @@ namespace Caiqelle.ViewModels
                 : _settings.AutoExportTranscriptFolderPath;
             CustomTranscriptionDictionary = _settings.CustomTranscriptionDictionary;
             IsAutoTranscribeAfterSaveEnabled = _settings.IsAutoTranscribeAfterSaveEnabled;
+            IsRemoveTranscriptionFillersEnabled = _settings.IsRemoveTranscriptionFillersEnabled;
+            Services.Audio.JapaneseTextNormalizer.IsRemoveFillersEnabled = IsRemoveTranscriptionFillersEnabled;
+            if (!IsAutoTranscribeAfterSaveEnabled && _settings.RecorderAutoExportMode != RecorderAutoExportMode.AudioOnly)
+            {
+                _settings.RecorderAutoExportMode = RecorderAutoExportMode.AudioOnly;
+                _settings.SaveSettings();
+            }
             SelectedRecorderAutoExportModeIndex = (int)_settings.RecorderAutoExportMode;
+            OnPropertyChanged(nameof(IsTextExportOptionEnabled));
             IsRecorderCaiqelleBarEnabled = _settings.IsRecorderCaiqelleBarEnabled;
             IsCaiqelleBarAlwaysVisible = _settings.IsCaiqelleBarAlwaysVisible;
             SelectedCaiqelleBarPositionIndex = (int)_settings.CaiqelleBarPosition;
@@ -929,14 +950,37 @@ namespace Caiqelle.ViewModels
 
         partial void OnIsAutoTranscribeAfterSaveEnabledChanged(bool value)
         {
+            OnPropertyChanged(nameof(IsTextExportOptionEnabled));
             if (_isInitializing) return;
             _settings.IsAutoTranscribeAfterSaveEnabled = value;
+            if (!value)
+            {
+                _settings.RecorderAutoExportMode = RecorderAutoExportMode.AudioOnly;
+                if (SelectedRecorderAutoExportModeIndex != (int)RecorderAutoExportMode.AudioOnly)
+                {
+                    SelectedRecorderAutoExportModeIndex = (int)RecorderAutoExportMode.AudioOnly;
+                }
+            }
+            _settings.SaveSettings();
+            _settings.NotifyAudioSettingsChanged();
+        }
+
+        partial void OnIsRemoveTranscriptionFillersEnabledChanged(bool value)
+        {
+            Services.Audio.JapaneseTextNormalizer.IsRemoveFillersEnabled = value;
+            if (_isInitializing) return;
+            _settings.IsRemoveTranscriptionFillersEnabled = value;
             _settings.SaveSettings();
         }
 
         partial void OnSelectedRecorderAutoExportModeIndexChanged(int value)
         {
             if (_isInitializing) return;
+            if (!IsAutoTranscribeAfterSaveEnabled && value != (int)RecorderAutoExportMode.AudioOnly)
+            {
+                SelectedRecorderAutoExportModeIndex = (int)RecorderAutoExportMode.AudioOnly;
+                return;
+            }
             _settings.RecorderAutoExportMode = (RecorderAutoExportMode)Math.Clamp(value, 0, 2);
             _settings.SaveSettings();
             _settings.NotifyAudioSettingsChanged();
@@ -1535,7 +1579,8 @@ namespace Caiqelle.ViewModels
         public void SetCaiqelleBarToggleShortcut(ShortcutBinding binding)
         {
             _settings.CaiqelleBarToggleShortcut = binding.Clone();
-            _hookService.CaiqelleBarToggleShortcut = _settings.CaiqelleBarToggleShortcut;
+            // Alt+PrtSc 一本化のため旧ショートカットフックは無効のまま維持
+            _hookService.CaiqelleBarToggleShortcut = null;
             _settings.SaveSettings();
             OnPropertyChanged(nameof(CaiqelleBarToggleShortcutText));
         }
@@ -2126,6 +2171,13 @@ namespace Caiqelle.ViewModels
             _settings.SaveSettings();
         }
 
+        partial void OnIsUpdateNotificationEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsUpdateNotificationEnabled = value;
+            _settings.SaveSettings();
+        }
+
         partial void OnSelectedAccentThemeChanged(AccentTheme value)
         {
             OnPropertyChanged(nameof(SelectedAccentThemeIndex));
@@ -2324,7 +2376,14 @@ namespace Caiqelle.ViewModels
                 _audioRewindService.StateChanged -= AudioRewindService_StateChanged;
             }
             _settings.MappingsChanged -= Settings_MappingsChanged;
+            _settings.AudioMappingsChanged -= Settings_AudioMappingsChanged;
             _settings.AutoCopyChanged -= Settings_AutoCopyChanged;
+            _settings.AudioRewindSourceChanged -= Settings_AudioRewindSourceChanged;
+            _settings.TranscriptionActiveStateChanged -= OnTranscriptionActiveStateChanged;
+            _settings.AudioSettingsChanged -= OnExternalAudioSettingsChanged;
+            _settings.CaiqelleBarSettingsChanged -= OnExternalAudioSettingsChanged;
+            try { _modelDownloadCts?.Cancel(); _modelDownloadCts?.Dispose(); } catch { }
+            _modelDownloadCts = null;
             if (_updateService != null)
             {
                 _updateService.UpdateDownloaded -= UpdateService_UpdateDownloaded;

@@ -18,9 +18,11 @@
                 BorderThickness="1"
                 CornerRadius="8"
                 Translation="0,0,16"
-                HorizontalAlignment="Center" VerticalAlignment="Center"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                PointerPressed="ContentBorder_PointerPressed"
+                Tapped="ContentBorder_Tapped"
                 Opacity="0" Padding="18,12">
-            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440">
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440" IsHitTestVisible="False">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>

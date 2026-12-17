@@ -131,17 +131,23 @@ namespace Caiqelle.Services.Audio
 
             public int OnDefaultDeviceChanged(int flow, int role, string? pwstrDefaultDeviceId)
             {
-                // Console / Multimedia / Communications（Zoom・Bluetooth HFP 切替含む）をすべて検知
-                if (role == EConsole || role == EMultimedia || role == ECommunications)
+                try
                 {
-                    if (flow == ERender)
+                    // Console / Multimedia / Communications（Zoom・Bluetooth HFP 切替含む）をすべて検知
+                    if (role == EConsole || role == EMultimedia || role == ECommunications)
                     {
-                        _onDefaultChanged(true);
+                        if (flow == ERender)
+                        {
+                            _onDefaultChanged(true);
+                        }
+                        else if (flow == ECapture)
+                        {
+                            _onDefaultChanged(false);
+                        }
                     }
-                    else if (flow == ECapture)
-                    {
-                        _onDefaultChanged(false);
-                    }
+                }
+                catch
+                {
                 }
                 return 0;
             }

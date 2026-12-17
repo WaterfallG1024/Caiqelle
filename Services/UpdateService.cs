@@ -14,6 +14,7 @@ namespace Caiqelle.Services
         private Timer? _periodicTimer;
         private readonly object _timerLock = new();
         private int _isChecking = 0;
+        private DateTime _lastManualCheckUtc = DateTime.MinValue;
 
         public UpdateInfo? PendingUpdate { get; private set; }
         public bool HasPendingUpdate => PendingUpdate != null;
@@ -62,7 +63,16 @@ namespace Caiqelle.Services
             try
             {
                 var mgr = new UpdateManager(new GithubSource(RepoUrl, null, false));
-                if (!mgr.IsInstalled) return;
+                if (!mgr.IsInstalled)
+                {
+#if DEBUG
+                    if (_settings.IsUpdateNotificationEnabled)
+                    {
+                        _notificationService.ShowNotification("新しいバージョン (v0.4.6-debug) が利用可能です", "\uE896", 6000, OpenSettingsTab);
+                    }
+#endif
+                    return;
+                }
 
                 var updateInfo = await mgr.CheckForUpdatesAsync();
                 if (updateInfo != null)
@@ -76,6 +86,11 @@ namespace Caiqelle.Services
                     string version = updateInfo.TargetFullRelease.Version.ToString();
                     PendingUpdate = updateInfo;
                     UpdateDownloaded?.Invoke(version);
+
+                    if (_settings.IsUpdateNotificationEnabled)
+                    {
+                        _notificationService.ShowNotification($"新しいバージョン (v{version}) が利用可能です", "\uE896", 6000, OpenSettingsTab);
+                    }
                 }
             }
             catch (Exception ex)
@@ -100,11 +115,26 @@ namespace Caiqelle.Services
                 return (false, "現在更新を確認中です...");
             }
 
+            // GitHub API レート制限対策として手動チェックに 30 秒のクールダウンを設ける
+            var elapsed = DateTime.UtcNow - _lastManualCheckUtc;
+            if (elapsed < TimeSpan.FromSeconds(30))
+            {
+                Interlocked.Exchange(ref _isChecking, 0);
+                return (false, "しばらく待ってから再度お試しください。");
+            }
+            _lastManualCheckUtc = DateTime.UtcNow;
+
             try
             {
                 var mgr = new UpdateManager(new GithubSource(RepoUrl, null, false));
                 if (!mgr.IsInstalled)
                 {
+#if DEBUG
+                    if (_settings.IsUpdateNotificationEnabled)
+                    {
+                        _notificationService.ShowNotification("新しいバージョン (v0.4.6-debug) が利用可能です", "\uE896", 6000, OpenSettingsTab);
+                    }
+#endif
                     return (false, "最新バージョンです (開発環境)");
                 }
 
@@ -187,6 +217,14 @@ namespace Caiqelle.Services
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[UpdateService] RestartApplication failed: {ex.Message}");
+            }
+        }
+
+        private static void OpenSettingsTab()
+        {
+            if (Microsoft.UI.Xaml.Application.Current is App app)
+            {
+                app.ShowMainWindowAtTab(ViewModels.MainTab.Settings);
             }
         }
 

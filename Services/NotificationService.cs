@@ -34,7 +34,41 @@ namespace Caiqelle.Services
                 ?? DispatcherQueue.GetForCurrentThread();
         }
 
-        public void ShowNotification(string message, string glyph = "\uE73E", int durationMs = 4000)
+        private Views.NotificationWindow GetOrCreateNotificationWindow()
+        {
+            if (_notificationWindow == null)
+            {
+                var win = new Views.NotificationWindow();
+                win.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(_notificationWindow, win))
+                    {
+                        _notificationWindow = null;
+                    }
+                };
+                _notificationWindow = win;
+            }
+            return _notificationWindow;
+        }
+
+        private Views.SaveProgressToastWindow GetOrCreateSaveProgressWindow()
+        {
+            if (_saveProgressWindow == null)
+            {
+                var win = new Views.SaveProgressToastWindow();
+                win.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(_saveProgressWindow, win))
+                    {
+                        _saveProgressWindow = null;
+                    }
+                };
+                _saveProgressWindow = win;
+            }
+            return _saveProgressWindow;
+        }
+
+        public void ShowNotification(string message, string glyph = "\uE73E", int durationMs = 4000, Action? onClick = null)
         {
             var dispatcher = ResolveDispatcher();
             if (dispatcher == null) return;
@@ -43,14 +77,12 @@ namespace Caiqelle.Services
             {
                 dispatcher.TryEnqueue(() =>
                 {
-                    _notificationWindow ??= new Views.NotificationWindow();
-                    _notificationWindow.ShowMessage(message, glyph, durationMs);
+                    GetOrCreateNotificationWindow().ShowMessage(message, glyph, durationMs, onClick);
                 });
             }
             else
             {
-                _notificationWindow ??= new Views.NotificationWindow();
-                _notificationWindow.ShowMessage(message, glyph, durationMs);
+                GetOrCreateNotificationWindow().ShowMessage(message, glyph, durationMs, onClick);
             }
         }
 
@@ -64,8 +96,7 @@ namespace Caiqelle.Services
 
             void Execute()
             {
-                _saveProgressWindow ??= new Views.SaveProgressToastWindow();
-                _saveProgressWindow.ShowProgress(stageTitle, progressPercent, onCancelConfirmed);
+                GetOrCreateSaveProgressWindow().ShowProgress(stageTitle, progressPercent, onCancelConfirmed);
             }
 
             if (!dispatcher.HasThreadAccess)
@@ -88,8 +119,7 @@ namespace Caiqelle.Services
 
             void Execute()
             {
-                _saveProgressWindow ??= new Views.SaveProgressToastWindow();
-                _saveProgressWindow.ShowCompletion(message, isSuccess, durationMs);
+                GetOrCreateSaveProgressWindow().ShowCompletion(message, isSuccess, durationMs);
             }
 
             if (!dispatcher.HasThreadAccess)

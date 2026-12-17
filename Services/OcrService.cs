@@ -793,9 +793,11 @@ namespace Caiqelle.Services
                 using var ms = new System.IO.MemoryStream(imageBytes);
                 using var original = new System.Drawing.Bitmap(ms);
 
-                // 認識精度向上のため2倍にリサイズ
-                int newWidth = original.Width * 2;
-                int newHeight = original.Height * 2;
+                // 認識精度向上のため最大 2 倍にリサイズ（4K/マルチモニタ等の巨大画像による OOM を防止するため最大幅 3600px に制限）
+                double scale = Math.Min(2.0, 3600.0 / Math.Max(1, original.Width));
+                if (scale < 1.0) scale = 1.0;
+                int newWidth = Math.Max(1, (int)Math.Round(original.Width * scale));
+                int newHeight = Math.Max(1, (int)Math.Round(original.Height * scale));
                 using var resized = new System.Drawing.Bitmap(newWidth, newHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 using var g = System.Drawing.Graphics.FromImage(resized);
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;

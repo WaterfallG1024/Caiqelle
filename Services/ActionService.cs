@@ -74,6 +74,17 @@ namespace Caiqelle.Services
             "フォームをクリア", "clear form", "送信", "submit", "必須の質問", "アカウントを切り替える"
         };
 
+        private static readonly string[] ExcludedSystemDialogTitles =
+        {
+            "名前を付けて保存", "名前をつけて保存", "save as",
+            "ファイルを開く", "ファイルの選択", "フォルダーの選択", "select folder"
+        };
+
+        private static readonly string[] ExcludedSystemDialogExactTitles =
+        {
+            "開く", "open", "保存", "save"
+        };
+
         private static readonly char[] KeywordSeparators =
         {
             ',', '，'
@@ -215,6 +226,13 @@ namespace Caiqelle.Services
             GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == (uint)Environment.ProcessId) return null;
 
+            // Windows標準ダイアログ（名前を付けて保存 / 開く / 印刷 等: クラス名 #32770）は誤検知防止のため常に除外
+            if (string.Equals(GetWindowClassName(hwnd), "#32770", StringComparison.Ordinal))
+            {
+                NotifyContextChangedIfNeeded(string.Empty);
+                return null;
+            }
+
             if (_settingsManager.IsActionOnlyOnBrowsers && !IsBrowserProcess(pid))
             {
                 NotifyContextChangedIfNeeded(string.Empty);
@@ -238,6 +256,11 @@ namespace Caiqelle.Services
 
             string title = GetWindowTitle(hwnd);
             if (string.IsNullOrWhiteSpace(title)) return null;
+            if (IsExcludedSystemDialogTitle(title))
+            {
+                NotifyContextChangedIfNeeded(string.Empty);
+                return null;
+            }
 
             string contextKey = BuildContextKey(hwnd, title);
             bool contextChanged = NotifyContextChangedIfNeeded(contextKey);
@@ -352,7 +375,7 @@ namespace Caiqelle.Services
             }
 
 #if DEBUG
-            WriteScanDiagnosticLog(title, bounds, lines, _settingsManager.ActionMappings, detected);
+            WriteScanDiagnosticLog(title, bounds, lines, mappingSnapshot, detected);
 #endif
             if (detected.Count == 0)
             {
@@ -475,6 +498,10 @@ namespace Caiqelle.Services
             string? currentUrl = null)
         {
             if (lines == null || lines.Count == 0 || mappings == null || mappings.Count == 0)
+                return Array.Empty<DetectedActionField>();
+
+            // 「名前を付けて保存」等のシステムファイルダイアログは誤検知防止のため即座に除外
+            if (IsExcludedSystemDialogTitle(windowTitle))
                 return Array.Empty<DetectedActionField>();
 
             // 1. フォーム存在チェック（フォーム固有シグナルが一切ない通常ページ・記事は無視）
@@ -696,7 +723,9 @@ namespace Caiqelle.Services
                 "パスワード", "送信しない", "アカウント", "必須の質問",
                 "入力しないで", "記入しないで", "記載しないで", "含めないで",
                 "書かないで", "入力は不要", "入力不要", "入力禁止", "入力不可",
-                "do not enter", "don't enter"
+                "do not enter", "don't enter",
+                "リンク付き", "リンクをコピー", "名前リンク", "ファイル名",
+                "名前を付けて保存", "名前をつけて保存"
             };
             return nonQuestionHints.Any(h => cleanLabel.Contains(h, StringComparison.OrdinalIgnoreCase));
         }
@@ -886,7 +915,7 @@ namespace Caiqelle.Services
         {
             "address and search bar", "アドレスと検索バー", "アドレス バー", "アドレスバー",
             "search with google or enter address", "google で検索、または url を入力",
-            "検索または url を入力", "search or enter address", "url"
+            "検索または url を入力", "search or enter address"
         };
 
         private static bool IsLikelyBrowserAddressBar(IUIAutomationElement elem, RECT windowRect, bool hasWindowRect)
@@ -1716,6 +1745,24 @@ namespace Caiqelle.Services
             }
         }
 
+        public static bool IsExcludedSystemDialogTitle(string? title)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return false;
+            string trimmed = title.Trim();
+            if (ExcludedSystemDialogExactTitles.Any(t => string.Equals(trimmed, t, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+            return ExcludedSystemDialogTitles.Any(t => trimmed.Contains(t, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string GetWindowClassName(IntPtr hwnd)
+        {
+            var sb = new StringBuilder(64);
+            int len = GetClassName(hwnd, sb, sb.Capacity);
+            return len > 0 ? sb.ToString(0, len) : string.Empty;
+        }
+
         private static string GetWindowTitle(IntPtr hwnd)
         {
             int len = GetWindowTextLength(hwnd);
@@ -1957,6 +2004,9 @@ namespace Caiqelle.Services
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool CloseClipboard();

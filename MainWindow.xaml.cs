@@ -545,12 +545,13 @@ namespace Caiqelle
 
         private async void AudioRewindQualityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_isHandlingAudioQualityChange || sender is not ComboBox combo) return;
+            if (_isHandlingAudioQualityChange || _isModalDialogOpen || RootGrid.XamlRoot == null || sender is not ComboBox combo) return;
             int newIndex = combo.SelectedIndex;
             int currentIndex = ViewModel.SelectedAudioRewindQualityIndex;
             if (newIndex < 0 || newIndex == currentIndex) return;
 
             _isHandlingAudioQualityChange = true;
+            _isModalDialogOpen = true;
             try
             {
                 var dialog = new ContentDialog
@@ -580,6 +581,7 @@ namespace Caiqelle
             }
             finally
             {
+                _isModalDialogOpen = false;
                 _isHandlingAudioQualityChange = false;
             }
         }
@@ -815,12 +817,19 @@ namespace Caiqelle
 
         private async void DeleteTranscriptionModelBtn_Click(object sender, RoutedEventArgs e)
         {
-            bool confirmed = await ShowConfirmDialogAsync(
-                "文字起こしモデルを削除しますか？",
-                "ダウンロード済みの日本語音声認識・話者識別モデル（ReazonSpeech + 3D-Speaker / 約 198 MB）を PC から削除します。次回文字起こし実行時に再度ダウンロードが必要になります。");
-            if (confirmed)
+            try
             {
-                ViewModel.DeleteTranscriptionModel();
+                bool confirmed = await ShowConfirmDialogAsync(
+                    "文字起こしモデルを削除しますか？",
+                    "ダウンロード済みの日本語音声認識・話者識別モデル（ReazonSpeech + 3D-Speaker / 約 198 MB）を PC から削除します。次回文字起こし実行時に再度ダウンロードが必要になります。");
+                if (confirmed)
+                {
+                    ViewModel.DeleteTranscriptionModel();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] DeleteTranscriptionModelBtn_Click error: {ex.Message}");
             }
         }
 
