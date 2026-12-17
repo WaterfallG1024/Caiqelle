@@ -141,15 +141,26 @@ namespace Caiqelle.Views.Capsule
                 {
                     _isHiding = false;
                     _isBarVisible = false;
+                    CapsuleBorder.Opacity = 0;
+                    CapsuleTranslate.X = 0;
+                    CapsuleTranslate.Y = 0;
+                    CapsuleScale.ScaleX = 1.0;
+                    CapsuleScale.ScaleY = 1.0;
                     _appWindow.Hide();
                 }
             };
 
             ShowCapsuleStoryboard.Completed += (_, _) =>
             {
-                if (!_isClosed)
+                if (!_isClosed && !_isHiding)
                 {
+                    CapsuleTranslate.X = 0;
+                    CapsuleTranslate.Y = 0;
+                    CapsuleScale.ScaleX = 1.0;
+                    CapsuleScale.ScaleY = 1.0;
+                    CapsuleBorder.Opacity = 1.0;
                     UpdateWindowRegion();
+                    EnsureTopMost();
                 }
             };
 
@@ -185,6 +196,12 @@ namespace Caiqelle.Views.Capsule
             // アニメーション競合を防ぐため一時停止
             ExpandStoryboard.Stop();
             CollapseStoryboard.Stop();
+            ShowCapsuleStoryboard.Stop();
+            HideCapsuleStoryboard.Stop();
+            CapsuleTranslate.X = 0;
+            CapsuleTranslate.Y = 0;
+            CapsuleScale.ScaleX = 1.0;
+            CapsuleScale.ScaleY = 1.0;
 
             double scale = GetDpiScale();
             int winW = isVertical ? VerticalModeWindowWidthDip : HorizontalModeWindowWidthDip;
@@ -203,42 +220,74 @@ namespace Caiqelle.Views.Capsule
                     CapsuleBorder.HorizontalAlignment = HorizontalAlignment.Center;
                     CapsuleBorder.VerticalAlignment = VerticalAlignment.Top;
                     CapsuleBorder.Margin = new Thickness(0, EdgeGapDip, 0, 0);
+                    CapsuleBorder.RenderTransformOrigin = new Point(0.5, 0.0);
 
                     ExpandedBorder.HorizontalAlignment = HorizontalAlignment.Center;
                     ExpandedBorder.VerticalAlignment = VerticalAlignment.Top;
                     ExpandedBorder.Margin = new Thickness(0, EdgeGapDip + CapsuleShortDip + PanelGapDip, 0, 0);
+
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(ShowTranslateAnim, "Y");
+                    ShowTranslateAnim.From = -75;
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(HideTranslateAnim, "Y");
+                    HideTranslateAnim.To = -75;
                     break;
 
                 case CaiqelleBarPosition.Bottom:
                     CapsuleBorder.HorizontalAlignment = HorizontalAlignment.Center;
                     CapsuleBorder.VerticalAlignment = VerticalAlignment.Bottom;
                     CapsuleBorder.Margin = new Thickness(0, 0, 0, EdgeGapDip);
+                    CapsuleBorder.RenderTransformOrigin = new Point(0.5, 1.0);
 
                     ExpandedBorder.HorizontalAlignment = HorizontalAlignment.Center;
                     ExpandedBorder.VerticalAlignment = VerticalAlignment.Bottom;
                     ExpandedBorder.Margin = new Thickness(0, 0, 0, EdgeGapDip + CapsuleShortDip + PanelGapDip);
+
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(ShowTranslateAnim, "Y");
+                    ShowTranslateAnim.From = 75;
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(HideTranslateAnim, "Y");
+                    HideTranslateAnim.To = 75;
                     break;
 
                 case CaiqelleBarPosition.Left:
                     CapsuleBorder.HorizontalAlignment = HorizontalAlignment.Left;
                     CapsuleBorder.VerticalAlignment = VerticalAlignment.Center;
                     CapsuleBorder.Margin = new Thickness(EdgeGapDip, 0, 0, 0);
+                    CapsuleBorder.RenderTransformOrigin = new Point(0.0, 0.5);
 
                     ExpandedBorder.HorizontalAlignment = HorizontalAlignment.Left;
                     ExpandedBorder.VerticalAlignment = VerticalAlignment.Center;
                     ExpandedBorder.Margin = new Thickness(EdgeGapDip + CapsuleShortDip + PanelGapDip, 0, 0, 0);
+
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(ShowTranslateAnim, "X");
+                    ShowTranslateAnim.From = -75;
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(HideTranslateAnim, "X");
+                    HideTranslateAnim.To = -75;
                     break;
 
                 case CaiqelleBarPosition.Right:
                     CapsuleBorder.HorizontalAlignment = HorizontalAlignment.Right;
                     CapsuleBorder.VerticalAlignment = VerticalAlignment.Center;
                     CapsuleBorder.Margin = new Thickness(0, 0, EdgeGapDip, 0);
+                    CapsuleBorder.RenderTransformOrigin = new Point(1.0, 0.5);
 
                     ExpandedBorder.HorizontalAlignment = HorizontalAlignment.Right;
                     ExpandedBorder.VerticalAlignment = VerticalAlignment.Center;
                     ExpandedBorder.Margin = new Thickness(0, 0, EdgeGapDip + CapsuleShortDip + PanelGapDip, 0);
+
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(ShowTranslateAnim, "X");
+                    ShowTranslateAnim.From = 75;
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(HideTranslateAnim, "X");
+                    HideTranslateAnim.To = 75;
                     break;
             }
+
+            // 縦横配置に応じた異方性スケール比率を設定
+            double animScaleX = isVertical ? 0.05 : 0.3;
+            double animScaleY = isVertical ? 0.4 : 0.1;
+            ShowScaleXAnim.From = animScaleX;
+            ShowScaleYAnim.From = animScaleY;
+            HideScaleXAnim.To = animScaleX;
+            HideScaleYAnim.To = animScaleY;
 
             // 展開中・折りたたみ中の現在サイズを新しい向きへ即時反映
             if (_isExpanded)
@@ -309,6 +358,9 @@ namespace Caiqelle.Views.Capsule
             _isHiding = false;
             ApplyPosition(_position);
 
+            // スライド・バウンド中のクリップ欠けを防ぐため、アニメーション完了までリージョンを一時解除する
+            SetWindowRgn(_hwnd, IntPtr.Zero, false);
+
             if (!_isBarVisible)
             {
                 _isBarVisible = true;
@@ -325,8 +377,6 @@ namespace Caiqelle.Views.Capsule
                 ShowCapsuleStoryboard.Stop();
                 ShowCapsuleStoryboard.Begin();
             }
-
-            UpdateWindowRegion();
         }
 
         public void HideBar()
@@ -343,9 +393,11 @@ namespace Caiqelle.Views.Capsule
                 ExpandedHost.Opacity = 0;
                 ExpandedBorder.IsHitTestVisible = false;
                 ExpandedBorder.Visibility = Visibility.Collapsed;
-                UpdateWindowRegion();
                 ExpandedStateChanged?.Invoke(false);
             }
+
+            // 画面端への吸い込みアニメーションがクリップされないようリージョンを解除する
+            SetWindowRgn(_hwnd, IntPtr.Zero, false);
 
             _isHiding = true;
             ShowCapsuleStoryboard.Stop();

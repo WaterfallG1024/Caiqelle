@@ -75,49 +75,75 @@
             </Storyboard>
 
             <Storyboard x:Name="ShowCapsuleStoryboard">
-                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
-                                 Storyboard.TargetProperty="ScaleX"
-                                 From="0.72" To="1.0"
-                                 Duration="0:0:0.32">
+                <DoubleAnimation x:Name="ShowTranslateAnim"
+                                 Storyboard.TargetName="CapsuleTranslate"
+                                 Storyboard.TargetProperty="Y"
+                                 From="-75" To="0"
+                                 Duration="0:0:0.42">
                     <DoubleAnimation.EasingFunction>
-                        <BackEase EasingMode="EaseOut" Amplitude="0.35"/>
+                        <BackEase EasingMode="EaseOut" Amplitude="0.45"/>
                     </DoubleAnimation.EasingFunction>
                 </DoubleAnimation>
-                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
-                                 Storyboard.TargetProperty="ScaleY"
-                                 From="0.72" To="1.0"
-                                 Duration="0:0:0.32">
+                <DoubleAnimation x:Name="ShowScaleXAnim"
+                                 Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleX"
+                                 From="0.3" To="1.0"
+                                 Duration="0:0:0.42">
                     <DoubleAnimation.EasingFunction>
-                        <BackEase EasingMode="EaseOut" Amplitude="0.35"/>
+                        <BackEase EasingMode="EaseOut" Amplitude="0.45"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation x:Name="ShowScaleYAnim"
+                                 Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleY"
+                                 From="0.1" To="1.0"
+                                 Duration="0:0:0.42">
+                    <DoubleAnimation.EasingFunction>
+                        <BackEase EasingMode="EaseOut" Amplitude="0.45"/>
                     </DoubleAnimation.EasingFunction>
                 </DoubleAnimation>
                 <DoubleAnimation Storyboard.TargetName="CapsuleBorder"
                                  Storyboard.TargetProperty="Opacity"
-                                 From="0" To="1"
+                                 From="0" To="1.0"
                                  Duration="0:0:0.18"/>
             </Storyboard>
 
             <Storyboard x:Name="HideCapsuleStoryboard">
-                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
-                                 Storyboard.TargetProperty="ScaleX"
-                                 To="0.72"
-                                 Duration="0:0:0.2">
+                <DoubleAnimation x:Name="HideTranslateAnim"
+                                 Storyboard.TargetName="CapsuleTranslate"
+                                 Storyboard.TargetProperty="Y"
+                                 To="-75"
+                                 Duration="0:0:0.32">
                     <DoubleAnimation.EasingFunction>
-                        <ExponentialEase EasingMode="EaseIn" Exponent="4"/>
+                        <ExponentialEase EasingMode="EaseIn" Exponent="5"/>
                     </DoubleAnimation.EasingFunction>
                 </DoubleAnimation>
-                <DoubleAnimation Storyboard.TargetName="CapsuleScale"
-                                 Storyboard.TargetProperty="ScaleY"
-                                 To="0.72"
-                                 Duration="0:0:0.2">
+                <DoubleAnimation x:Name="HideScaleXAnim"
+                                 Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleX"
+                                 To="0.3"
+                                 Duration="0:0:0.32">
                     <DoubleAnimation.EasingFunction>
-                        <ExponentialEase EasingMode="EaseIn" Exponent="4"/>
+                        <ExponentialEase EasingMode="EaseIn" Exponent="5"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+                <DoubleAnimation x:Name="HideScaleYAnim"
+                                 Storyboard.TargetName="CapsuleScale"
+                                 Storyboard.TargetProperty="ScaleY"
+                                 To="0.1"
+                                 Duration="0:0:0.32">
+                    <DoubleAnimation.EasingFunction>
+                        <ExponentialEase EasingMode="EaseIn" Exponent="5"/>
                     </DoubleAnimation.EasingFunction>
                 </DoubleAnimation>
                 <DoubleAnimation Storyboard.TargetName="CapsuleBorder"
                                  Storyboard.TargetProperty="Opacity"
                                  To="0"
-                                 Duration="0:0:0.18"/>
+                                 Duration="0:0:0.25">
+                    <DoubleAnimation.EasingFunction>
+                        <ExponentialEase EasingMode="EaseIn" Exponent="2"/>
+                    </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
             </Storyboard>
 
             <Storyboard x:Name="HoverOnStoryboard">
@@ -195,7 +221,7 @@
                 Opacity="0"
                 CornerRadius="26"
                 BorderThickness="1.2"
-                RenderTransformOrigin="0.5,0.5"
+                RenderTransformOrigin="0.5,0.0"
                 PointerEntered="CapsuleBorder_PointerEntered"
                 PointerExited="CapsuleBorder_PointerExited"
                 AllowDrop="True"
@@ -216,7 +242,10 @@
                 </LinearGradientBrush>
             </Border.BorderBrush>
             <Border.RenderTransform>
-                <ScaleTransform x:Name="CapsuleScale" ScaleX="1.0" ScaleY="1.0"/>
+                <TransformGroup>
+                    <ScaleTransform x:Name="CapsuleScale" ScaleX="1.0" ScaleY="1.0"/>
+                    <TranslateTransform x:Name="CapsuleTranslate" X="0" Y="0"/>
+                </TransformGroup>
             </Border.RenderTransform>
             <ContentPresenter x:Name="CapsuleHost"/>
         </Border>

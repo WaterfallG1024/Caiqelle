@@ -8,7 +8,7 @@
     Title="FloatingWindow">
 
     <Grid x:Name="RootGrid" Background="Transparent" Loaded="RootGrid_Loaded" KeyDown="RootGrid_KeyDown">
-        <!-- Spring Animation setup in Code Behind -->
+        <!-- Composition アニメーション対象 -->
         <Border x:Name="ContentBorder"
                 Background="{StaticResource BentoWindowSurfaceBrush}"
                 BorderBrush="{StaticResource BentoCardBorderBrush}"

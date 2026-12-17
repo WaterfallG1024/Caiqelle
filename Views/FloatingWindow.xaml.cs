@@ -19,7 +19,10 @@ namespace Caiqelle.Views
         private readonly Microsoft.UI.Composition.Compositor _compositor;
         private readonly Microsoft.UI.Composition.Visual _contentVisual;
         private readonly Microsoft.UI.Composition.SpringVector3NaturalMotionAnimation _showScaleAnim;
+        private readonly Microsoft.UI.Composition.Vector3KeyFrameAnimation _showTranslationAnim;
         private readonly Microsoft.UI.Composition.ScalarKeyFrameAnimation _showOpacityAnim;
+        private readonly Microsoft.UI.Composition.Vector3KeyFrameAnimation _hideScaleAnim;
+        private readonly Microsoft.UI.Composition.Vector3KeyFrameAnimation _hideTranslationAnim;
         private readonly Microsoft.UI.Composition.ScalarKeyFrameAnimation _hideOpacityAnim;
 
         private int _lastTargetWidth = -1;
@@ -117,28 +120,48 @@ namespace Caiqelle.Views
             const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
             SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE);
 
-            // Composition アニメーションを事前構築してキャッシュ（高速・キレのある応答）
+            // Composition アニメーションを事前構築してキャッシュ（バウンド出現＋加速縮小非表示）
+            ElementCompositionPreview.SetIsTranslationEnabled(ContentBorder, true);
             _compositor = ElementCompositionPreview.GetElementVisual(this.RootGrid).Compositor;
             _contentVisual = ElementCompositionPreview.GetElementVisual(ContentBorder);
             _contentVisual.CenterPoint = new Vector3(290, 184, 0);
 
+            var appearEase = _compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1.0f), new Vector2(0.3f, 1.0f));
+            var hideEase = _compositor.CreateCubicBezierEasingFunction(new Vector2(0.55f, 0.0f), new Vector2(1.0f, 0.45f));
+
             _showScaleAnim = _compositor.CreateSpringVector3Animation();
             _showScaleAnim.Target = "Scale";
-            _showScaleAnim.InitialValue = new Vector3(0.95f, 0.95f, 1.0f);
+            _showScaleAnim.InitialValue = new Vector3(0.90f, 0.90f, 1.0f);
             _showScaleAnim.FinalValue = new Vector3(1.0f, 1.0f, 1.0f);
-            _showScaleAnim.DampingRatio = 0.80f;
-            _showScaleAnim.Period = TimeSpan.FromMilliseconds(18);
+            _showScaleAnim.DampingRatio = 0.82f;
+            _showScaleAnim.Period = TimeSpan.FromMilliseconds(30);
+
+            _showTranslationAnim = _compositor.CreateVector3KeyFrameAnimation();
+            _showTranslationAnim.Target = "Translation";
+            _showTranslationAnim.InsertKeyFrame(0.0f, new Vector3(0.0f, 12.0f, 0.0f));
+            _showTranslationAnim.InsertKeyFrame(1.0f, Vector3.Zero, appearEase);
+            _showTranslationAnim.Duration = TimeSpan.FromMilliseconds(240);
 
             _showOpacityAnim = _compositor.CreateScalarKeyFrameAnimation();
             _showOpacityAnim.Target = "Opacity";
             _showOpacityAnim.InsertKeyFrame(0.0f, 0.0f);
             _showOpacityAnim.InsertKeyFrame(1.0f, 1.0f);
-            _showOpacityAnim.Duration = TimeSpan.FromMilliseconds(45);
+            _showOpacityAnim.Duration = TimeSpan.FromMilliseconds(140);
+
+            _hideScaleAnim = _compositor.CreateVector3KeyFrameAnimation();
+            _hideScaleAnim.Target = "Scale";
+            _hideScaleAnim.InsertKeyFrame(1.0f, new Vector3(0.90f, 0.90f, 1.0f), hideEase);
+            _hideScaleAnim.Duration = TimeSpan.FromMilliseconds(180);
+
+            _hideTranslationAnim = _compositor.CreateVector3KeyFrameAnimation();
+            _hideTranslationAnim.Target = "Translation";
+            _hideTranslationAnim.InsertKeyFrame(1.0f, new Vector3(0.0f, 10.0f, 0.0f), hideEase);
+            _hideTranslationAnim.Duration = TimeSpan.FromMilliseconds(180);
 
             _hideOpacityAnim = _compositor.CreateScalarKeyFrameAnimation();
             _hideOpacityAnim.Target = "Opacity";
-            _hideOpacityAnim.InsertKeyFrame(1.0f, 0.0f);
-            _hideOpacityAnim.Duration = TimeSpan.FromMilliseconds(55);
+            _hideOpacityAnim.InsertKeyFrame(1.0f, 0.0f, hideEase);
+            _hideOpacityAnim.Duration = TimeSpan.FromMilliseconds(150);
 
             UpdatePositionAndSize();
         }
@@ -179,8 +202,11 @@ namespace Caiqelle.Views
 
         public void CloseWithAnimation()
         {
+            if (!_appWindow.IsVisible) return;
             int gen = ++_animGeneration;
             var batch = _compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+            _contentVisual.StartAnimation("Scale", _hideScaleAnim);
+            _contentVisual.StartAnimation("Translation", _hideTranslationAnim);
             _contentVisual.StartAnimation("Opacity", _hideOpacityAnim);
             batch.End();
 
@@ -261,6 +287,7 @@ namespace Caiqelle.Views
 
             if (!_isLoaded) _isLoaded = true;
             _contentVisual.StartAnimation("Scale", _showScaleAnim);
+            _contentVisual.StartAnimation("Translation", _showTranslationAnim);
             _contentVisual.StartAnimation("Opacity", _showOpacityAnim);
         }
 
