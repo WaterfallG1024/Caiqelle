@@ -299,6 +299,7 @@ namespace Caiqelle.Views
 
             batch.Completed += (s, e) =>
             {
+                batch.Dispose();
                 if (gen != _animGeneration) return;
                 _appWindow.Hide();
             };

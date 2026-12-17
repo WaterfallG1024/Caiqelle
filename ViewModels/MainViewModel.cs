@@ -795,7 +795,8 @@ namespace Caiqelle.ViewModels
                 _hookService.IsAudioRewindEnabled = _settings.IsAudioRewindEnabled;
                 _hookService.RewindToggleShortcut = _settings.RewindToggleShortcut;
                 _hookService.AudioRewindToggleShortcut = _settings.AudioRewindToggleShortcut;
-                _hookService.CaiqelleBarToggleShortcut = _settings.CaiqelleBarToggleShortcut;
+                // CaiqelleBar は Alt+PrtSc 一本化のため、旧ショートカットフックは null のまま維持する
+                _hookService.CaiqelleBarToggleShortcut = null;
                 _hookService.AutoCopyToggleShortcut = _settings.AutoCopyToggleShortcut;
 
                 OnPropertyChanged(nameof(RewindToggleShortcutText));
@@ -1578,7 +1579,8 @@ namespace Caiqelle.ViewModels
         public void SetCaiqelleBarToggleShortcut(ShortcutBinding binding)
         {
             _settings.CaiqelleBarToggleShortcut = binding.Clone();
-            _hookService.CaiqelleBarToggleShortcut = _settings.CaiqelleBarToggleShortcut;
+            // Alt+PrtSc 一本化のため旧ショートカットフックは無効のまま維持
+            _hookService.CaiqelleBarToggleShortcut = null;
             _settings.SaveSettings();
             OnPropertyChanged(nameof(CaiqelleBarToggleShortcutText));
         }
@@ -2374,7 +2376,14 @@ namespace Caiqelle.ViewModels
                 _audioRewindService.StateChanged -= AudioRewindService_StateChanged;
             }
             _settings.MappingsChanged -= Settings_MappingsChanged;
+            _settings.AudioMappingsChanged -= Settings_AudioMappingsChanged;
             _settings.AutoCopyChanged -= Settings_AutoCopyChanged;
+            _settings.AudioRewindSourceChanged -= Settings_AudioRewindSourceChanged;
+            _settings.TranscriptionActiveStateChanged -= OnTranscriptionActiveStateChanged;
+            _settings.AudioSettingsChanged -= OnExternalAudioSettingsChanged;
+            _settings.CaiqelleBarSettingsChanged -= OnExternalAudioSettingsChanged;
+            try { _modelDownloadCts?.Cancel(); _modelDownloadCts?.Dispose(); } catch { }
+            _modelDownloadCts = null;
             if (_updateService != null)
             {
                 _updateService.UpdateDownloaded -= UpdateService_UpdateDownloaded;

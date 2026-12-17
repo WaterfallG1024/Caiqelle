@@ -375,7 +375,7 @@ namespace Caiqelle.Services
             }
 
 #if DEBUG
-            WriteScanDiagnosticLog(title, bounds, lines, _settingsManager.ActionMappings, detected);
+            WriteScanDiagnosticLog(title, bounds, lines, mappingSnapshot, detected);
 #endif
             if (detected.Count == 0)
             {
@@ -915,7 +915,7 @@ namespace Caiqelle.Services
         {
             "address and search bar", "アドレスと検索バー", "アドレス バー", "アドレスバー",
             "search with google or enter address", "google で検索、または url を入力",
-            "検索または url を入力", "search or enter address", "url"
+            "検索または url を入力", "search or enter address"
         };
 
         private static bool IsLikelyBrowserAddressBar(IUIAutomationElement elem, RECT windowRect, bool hasWindowRect)

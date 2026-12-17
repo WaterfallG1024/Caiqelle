@@ -94,6 +94,7 @@ namespace Caiqelle.Views.Capsule
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.WaveformStateUpdated -= CapsuleWaveformCanvas.UpdateState;
             _viewModel.TranscriptSegments.CollectionChanged -= OnTranscriptSegmentsChanged;
+            _viewModel.FilteredTranscriptSegments.CollectionChanged -= OnFilteredTranscriptSegmentsChanged;
             _settings.CaiqelleBarSettingsChanged -= OnExternalSettingsChanged;
             _settings.AudioSettingsChanged -= OnExternalSettingsChanged;
             _settings.BackgroundTranscriptionSettingChanged -= OnExternalSettingsChanged;

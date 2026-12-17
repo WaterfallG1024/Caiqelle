@@ -103,6 +103,10 @@ namespace Caiqelle.Services.Audio
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var recognizer = highAccuracy ? GetOrLoadAccurateRecognizer(mode) : GetOrLoadDraftRecognizer(mode);
+                    if (_settingsManager != null)
+                    {
+                        JapaneseTextNormalizer.IsRemoveFillersEnabled = _settingsManager.IsRemoveTranscriptionFillersEnabled;
+                    }
                     return DecodeSingleChunk(recognizer, mono16k, appendTerminalPunctuation: highAccuracy);
                 }
                 finally
@@ -254,7 +258,7 @@ namespace Caiqelle.Services.Audio
                             return embs;
                         }, cancellationToken);
 
-                        await Task.WhenAll(decodeTask, embedTask).ConfigureAwait(false);
+                        await AwaitBothTasksSafelyAsync(decodeTask, embedTask).ConfigureAwait(false);
                         string[] texts = decodeTask.Result;
                         float[]?[] embsResult = embedTask.Result;
 
@@ -284,7 +288,7 @@ namespace Caiqelle.Services.Audio
                     // 全発話の声紋を一括階層的クラスタリングして高精度に話者を分離
                     string labelPrefix = clip.Source == AudioCaptureSource.Both ? "相手" : "話者";
                     string[] speakers = extractor != null
-                        ? OfflineSpeakerClusterer.Cluster(utteranceEmbeddings, labelPrefix)
+                        ? OfflineSpeakerClusterer.Cluster(utteranceEmbeddings, labelPrefix, cancellationToken: cancellationToken)
                         : new string[rawItems.Count];
 
                     var segments = new List<AudioTranscriptSegment>(rawItems.Count);
@@ -408,7 +412,7 @@ namespace Caiqelle.Services.Audio
                             return embs;
                         }, cancellationToken);
 
-                        await Task.WhenAll(decodeTask, embedTask).ConfigureAwait(false);
+                        await AwaitBothTasksSafelyAsync(decodeTask, embedTask).ConfigureAwait(false);
                         string[] texts = decodeTask.Result;
                         float[]?[] embsResult = embedTask.Result;
 
@@ -429,7 +433,7 @@ namespace Caiqelle.Services.Audio
 
                     // 全発話の声紋を一括階層的クラスタリングして高精度に話者を分離
                     string[] speakers = extractor != null
-                        ? OfflineSpeakerClusterer.Cluster(utteranceEmbeddings, "話者")
+                        ? OfflineSpeakerClusterer.Cluster(utteranceEmbeddings, "話者", cancellationToken: cancellationToken)
                         : new string[rawItems.Count];
 
                     var segments = new List<AudioTranscriptSegment>(rawItems.Count);
@@ -680,6 +684,23 @@ namespace Caiqelle.Services.Audio
                 if (vadChunks != null) return vadChunks;
             }
             return AudioTranscriptionPreprocessor.PrepareFileForTranscription(filePath);
+        }
+
+        /// <summary>
+        /// 並列実行中のネイティブ推論タスクがキャンセル・例外時にも完全に終了してからロック解放されるよう保証する
+        /// </summary>
+        private static async Task AwaitBothTasksSafelyAsync(Task t1, Task t2)
+        {
+            try
+            {
+                await Task.WhenAll(t1, t2).ConfigureAwait(false);
+            }
+            catch
+            {
+                try { await t1.ConfigureAwait(false); } catch { }
+                try { await t2.ConfigureAwait(false); } catch { }
+                throw;
+            }
         }
 
         private static string DecodeSingleChunk(OfflineRecognizer recognizer, float[] mono16k, bool appendTerminalPunctuation)

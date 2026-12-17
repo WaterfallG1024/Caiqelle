@@ -14,6 +14,7 @@ namespace Caiqelle.Services
         private Timer? _periodicTimer;
         private readonly object _timerLock = new();
         private int _isChecking = 0;
+        private DateTime _lastManualCheckUtc = DateTime.MinValue;
 
         public UpdateInfo? PendingUpdate { get; private set; }
         public bool HasPendingUpdate => PendingUpdate != null;
@@ -113,6 +114,15 @@ namespace Caiqelle.Services
             {
                 return (false, "現在更新を確認中です...");
             }
+
+            // GitHub API レート制限対策として手動チェックに 30 秒のクールダウンを設ける
+            var elapsed = DateTime.UtcNow - _lastManualCheckUtc;
+            if (elapsed < TimeSpan.FromSeconds(30))
+            {
+                Interlocked.Exchange(ref _isChecking, 0);
+                return (false, "しばらく待ってから再度お試しください。");
+            }
+            _lastManualCheckUtc = DateTime.UtcNow;
 
             try
             {

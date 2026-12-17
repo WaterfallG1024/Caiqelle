@@ -238,50 +238,59 @@ namespace Caiqelle.Services.Audio
                         }
 
                         string tempPath = targetPath + ".tmp";
-                        TryDeleteFile(tempPath);
-
-                        try
+                        const int maxAttempts = 3;
+                        for (int attempt = 1; attempt <= maxAttempts; attempt++)
                         {
-                            using var response = await SharedHttpClient
-                                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                                .ConfigureAwait(false);
-
-                            if (!response.IsSuccessStatusCode)
+                            TryDeleteFile(tempPath);
+                            try
                             {
-                                throw new HttpRequestException($"モデルのダウンロードに失敗しました ({fileName}: HTTP {(int)response.StatusCode})。インターネット接続をご確認ください。");
-                            }
+                                using var response = await SharedHttpClient
+                                    .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                                    .ConfigureAwait(false);
 
-                            long totalBytes = response.Content.Headers.ContentLength ?? -1L;
-                            await using var remoteStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                            await using (var localStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 131072, useAsync: true))
-                            {
-                                byte[] buffer = new byte[131072];
-                                long totalRead = 0;
-                                int bytesRead;
-                                while ((bytesRead = await remoteStream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false)) > 0)
+                                if (!response.IsSuccessStatusCode)
                                 {
-                                    await localStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
-                                    totalRead += bytesRead;
-                                    if (totalBytes > 0)
+                                    throw new HttpRequestException($"モデルのダウンロードに失敗しました ({fileName}: HTTP {(int)response.StatusCode})。インターネット接続をご確認ください。");
+                                }
+
+                                long totalBytes = response.Content.Headers.ContentLength ?? -1L;
+                                await using var remoteStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                                await using (var localStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 131072, useAsync: true))
+                                {
+                                    byte[] buffer = new byte[131072];
+                                    long totalRead = 0;
+                                    int bytesRead;
+                                    while ((bytesRead = await remoteStream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false)) > 0)
                                     {
-                                        double fileRatio = Math.Clamp((double)totalRead / totalBytes, 0.0, 1.0);
-                                        ReportThrottled(Math.Min(baseProgress + fileRatio * weight, 0.99));
+                                        await localStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
+                                        totalRead += bytesRead;
+                                        if (totalBytes > 0)
+                                        {
+                                            double fileRatio = Math.Clamp((double)totalRead / totalBytes, 0.0, 1.0);
+                                            ReportThrottled(Math.Min(baseProgress + fileRatio * weight, 0.99));
+                                        }
+                                    }
+
+                                    if (totalRead < minBytes || (totalBytes > 0 && totalRead != totalBytes))
+                                    {
+                                        throw new InvalidDataException($"ダウンロードされたファイルが不完全です ({fileName}: {totalRead:N0} / {totalBytes:N0} bytes)。");
                                     }
                                 }
 
-                                if (totalRead < minBytes)
-                                {
-                                    throw new InvalidDataException($"ダウンロードされたファイルサイズが不足しています ({fileName}: {totalRead:N0} bytes)。");
-                                }
+                                await MoveFileWithRetryAsync(tempPath, targetPath, cancellationToken).ConfigureAwait(false);
+                                baseProgress += weight;
+                                ReportThrottled(Math.Min(baseProgress, 0.99), force: true);
+                                break;
                             }
-
-                            await MoveFileWithRetryAsync(tempPath, targetPath, cancellationToken).ConfigureAwait(false);
-                            baseProgress += weight;
-                            ReportThrottled(Math.Min(baseProgress, 0.99), force: true);
-                        }
-                        finally
-                        {
-                            TryDeleteFile(tempPath);
+                            catch (Exception) when (attempt < maxAttempts && !cancellationToken.IsCancellationRequested)
+                            {
+                                TryDeleteFile(tempPath);
+                                await Task.Delay(TimeSpan.FromSeconds(attempt * 2), cancellationToken).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                TryDeleteFile(tempPath);
+                            }
                         }
                     }
 

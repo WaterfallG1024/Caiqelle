@@ -1126,9 +1126,10 @@ namespace Caiqelle.Services
         {
             string root = GetAudioRootFolderPath();
             if (string.IsNullOrWhiteSpace(folderName)) return root;
-            string candidate = Path.GetFullPath(Path.Combine(root, folderName.Trim()));
-            string rootFull = Path.GetFullPath(root);
-            if (!candidate.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
+            string safeName = Path.GetFileName(folderName.Trim());
+            if (!IsSafeEntryName(safeName)) return root;
+            string candidate = Path.GetFullPath(Path.Combine(root, safeName));
+            if (!IsPathWithinDirectory(root, candidate))
             {
                 return root;
             }

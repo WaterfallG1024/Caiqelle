@@ -228,7 +228,8 @@ namespace Caiqelle.Services.Audio
             IReadOnlyList<UtteranceEmbedding> utterances,
             string labelPrefix = "話者",
             float mergeThreshold = 0.44f,
-            int maxSpeakers = 12)
+            int maxSpeakers = 12,
+            System.Threading.CancellationToken cancellationToken = default)
         {
             int n = utterances.Count;
             var result = new string[n];
@@ -278,26 +279,33 @@ namespace Caiqelle.Services.Audio
                 }
             }
 
-            // 3. 階層的クラスタリング（平均連結法 UPGMA）
-            // 最初は各発話を 1 クラスタとし、平均類似度が mergeThreshold 以上（または maxSpeakers 超過）の
-            // 最も近いクラスタペアを繰り返し統合する
+            // 3. 階層的クラスタリング（平均連結法 UPGMA・Lance-Williams 加重平均更新により高速化）
+            // 各アクティブクラスタの類似度を行列上で O(M) 更新し、長時間録音でもフリーズを防ぐ
             var clusters = new List<List<int>>(m);
+            var active = new bool[m];
+            var sizes = new int[m];
             for (int a = 0; a < m; a++)
             {
                 clusters.Add(new List<int> { a });
+                active[a] = true;
+                sizes[a] = 1;
             }
 
-            while (clusters.Count > 1)
+            int activeCount = m;
+            while (activeCount > 1)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 int bestI = -1;
                 int bestJ = -1;
                 float bestAvgSim = float.NegativeInfinity;
 
-                for (int i = 0; i < clusters.Count; i++)
+                for (int i = 0; i < m; i++)
                 {
-                    for (int j = i + 1; j < clusters.Count; j++)
+                    if (!active[i]) continue;
+                    for (int j = i + 1; j < m; j++)
                     {
-                        float avg = ComputeAverageLinkageSimilarity(clusters[i], clusters[j], simMatrix);
+                        if (!active[j]) continue;
+                        float avg = simMatrix[i, j];
                         if (avg > bestAvgSim)
                         {
                             bestAvgSim = avg;
@@ -307,18 +315,40 @@ namespace Caiqelle.Services.Audio
                     }
                 }
 
-                bool mustMergeForCap = clusters.Count > maxSpeakers;
+                bool mustMergeForCap = activeCount > maxSpeakers;
                 if (bestI < 0 || (!mustMergeForCap && bestAvgSim < mergeThreshold))
                 {
                     break;
                 }
 
+                // クラスタ bestJ を bestI へ統合し、他クラスタとの平均類似度を O(M) で更新
+                int sizeI = sizes[bestI];
+                int sizeJ = sizes[bestJ];
+                int newSize = sizeI + sizeJ;
+                float invNewSize = 1.0f / newSize;
+                for (int k = 0; k < m; k++)
+                {
+                    if (!active[k] || k == bestI || k == bestJ) continue;
+                    float updatedSim = (simMatrix[bestI, k] * sizeI + simMatrix[bestJ, k] * sizeJ) * invNewSize;
+                    simMatrix[bestI, k] = updatedSim;
+                    simMatrix[k, bestI] = updatedSim;
+                }
+
                 clusters[bestI].AddRange(clusters[bestJ]);
-                clusters.RemoveAt(bestJ);
+                clusters[bestJ].Clear();
+                sizes[bestI] = newSize;
+                active[bestJ] = false;
+                activeCount--;
+            }
+
+            var finalClusters = new List<List<int>>(activeCount);
+            for (int i = 0; i < m; i++)
+            {
+                if (active[i]) finalClusters.Add(clusters[i]);
             }
 
             // 4. 出現順（クラスタ内で最も早い発話インデックス順）にソートして「話者 1, 話者 2, ...」を割り当て
-            clusters.Sort((c1, c2) =>
+            finalClusters.Sort((c1, c2) =>
             {
                 int min1 = int.MaxValue;
                 foreach (int localIdx in c1) min1 = Math.Min(min1, validIndices[localIdx]);
@@ -327,10 +357,10 @@ namespace Caiqelle.Services.Audio
                 return min1.CompareTo(min2);
             });
 
-            for (int cIdx = 0; cIdx < clusters.Count; cIdx++)
+            for (int cIdx = 0; cIdx < finalClusters.Count; cIdx++)
             {
                 string label = $"{labelPrefix} {cIdx + 1}";
-                foreach (int localIdx in clusters[cIdx])
+                foreach (int localIdx in finalClusters[cIdx])
                 {
                     result[validIndices[localIdx]] = label;
                 }

@@ -321,6 +321,9 @@ namespace Caiqelle.Views.Capsule
             else
             {
                 EnsureTopMost();
+                HideCapsuleStoryboard.Stop();
+                ShowCapsuleStoryboard.Stop();
+                ShowCapsuleStoryboard.Begin();
             }
 
             UpdateWindowRegion();
@@ -514,7 +517,10 @@ namespace Caiqelle.Views.Capsule
 
                 if (combinedRgn != IntPtr.Zero)
                 {
-                    SetWindowRgn(_hwnd, combinedRgn, true);
+                    if (SetWindowRgn(_hwnd, combinedRgn, true) == 0)
+                    {
+                        DeleteObject(combinedRgn);
+                    }
                 }
             }
             catch

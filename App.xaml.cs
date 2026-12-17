@@ -287,15 +287,14 @@ namespace Caiqelle
                                     return;
                                 }
                                 floating.ShowAnimated();
+                                var hookService = Services.GetRequiredService<HookService>();
+                                hookService.IsFloatingUiActive = true;
                             }
                             finally
                             {
                                 _isPreparingFloating = false;
                             }
                         }
-
-                        var hookService = Services.GetRequiredService<HookService>();
-                        hookService.IsFloatingUiActive = true;
                     }
                     else if (key == CapturedKey.Esc)
                     {
@@ -689,10 +688,16 @@ namespace Caiqelle
 
         public void ShowMainWindowAtTab(ViewModels.MainTab tab)
         {
-            // すでにウィンドウが開いている場合は再配置・開き直しを行わず、タブ切り替えのみ実行する
+            // すでにウィンドウが開いている場合は再配置・開き直しを行わず、前面化とタブ切り替えのみ実行する
             if (_window == null || !_window.Visible)
             {
                 PositionAndShowWindow();
+            }
+            else
+            {
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+                ForceForegroundTopMost(hwnd);
+                _window.Activate();
             }
             if (_window is MainWindow mainWindow)
             {
@@ -706,6 +711,9 @@ namespace Caiqelle
                         break;
                     case ViewModels.MainTab.Rewind:
                         mainWindow.ViewModel.NavigateToRewindCommand.Execute(null);
+                        break;
+                    case ViewModels.MainTab.Audio:
+                        mainWindow.ViewModel.NavigateToAudioCommand.Execute(null);
                         break;
                     case ViewModels.MainTab.Action:
                         mainWindow.ViewModel.NavigateToActionCommand.Execute(null);
