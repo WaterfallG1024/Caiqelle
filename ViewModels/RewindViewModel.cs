@@ -254,15 +254,7 @@ namespace Caiqelle.ViewModels
             if (imageBytes == null) return;
 
             var app = (App)Microsoft.UI.Xaml.Application.Current;
-            if (app.CaptureManager != null)
-            {
-                await app.CaptureManager.ShowFolderSelectionAsync(imageBytes);
-            }
-            else
-            {
-                var folderWindow = new Views.FolderSelectionWindow(app);
-                await folderWindow.ShowAsync(imageBytes);
-            }
+            await app.ShowImageFolderSelectionAsync(imageBytes);
         }
 
         [RelayCommand]

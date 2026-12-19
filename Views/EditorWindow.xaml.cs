@@ -553,15 +553,7 @@ namespace Caiqelle.Views
             using var bmp = GetCompositedBitmap();
             byte[] finalBytes = await Task.Run(() => EncodeBitmap(bmp, format, quality));
 
-            if (app.CaptureManager != null)
-            {
-                await app.CaptureManager.ShowFolderSelectionAsync(finalBytes);
-            }
-            else
-            {
-                var folderWindow = new FolderSelectionWindow(app);
-                await folderWindow.ShowAsync(finalBytes);
-            }
+            await app.ShowImageFolderSelectionAsync(finalBytes);
         }
 
         private static System.Drawing.Color ToDrawingColor(Brush? brush, System.Drawing.Color fallback)

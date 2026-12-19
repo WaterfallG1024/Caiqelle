@@ -537,15 +537,15 @@ namespace Caiqelle.ViewModels
 
         public ObservableCollection<QuickAccessPositionOption> QuickAccessPositionOptions { get; } = new()
         {
-            new QuickAccessPositionOption(QuickAccessWindowPosition.TopRight, "右上"),
-            new QuickAccessPositionOption(QuickAccessWindowPosition.BottomRight, "右下"),
-            new QuickAccessPositionOption(QuickAccessWindowPosition.TopLeft, "左上"),
-            new QuickAccessPositionOption(QuickAccessWindowPosition.BottomLeft, "左下"),
-            new QuickAccessPositionOption(QuickAccessWindowPosition.Center, "中央")
+            new QuickAccessPositionOption(QuickAccessWindowPosition.Top, "画面上部中央"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.Bottom, "画面下部中央"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.Left, "画面左端中央"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.Right, "画面右端中央"),
+            new QuickAccessPositionOption(QuickAccessWindowPosition.Center, "画面中央")
         };
 
         [ObservableProperty]
-        public partial QuickAccessWindowPosition SelectedQuickAccessPosition { get; set; } = QuickAccessWindowPosition.BottomRight;
+        public partial QuickAccessWindowPosition SelectedQuickAccessPosition { get; set; } = QuickAccessWindowPosition.Center;
 
         public int SelectedQuickAccessPositionIndex
         {
@@ -1847,16 +1847,14 @@ namespace Caiqelle.ViewModels
         [RelayCommand]
         private void OpenStickyText()
         {
-            var mainWin = ((App)Microsoft.UI.Xaml.Application.Current).MainWindow;
-            if (mainWin != null) Caiqelle.Views.WindowExtensions.Hide(mainWin);
+            RequestHideWindow?.Invoke();
             _stickyTextService.OpenStickyText();
         }
 
         [RelayCommand]
         private void OpenStickyTextList()
         {
-            var mainWin = ((App)Microsoft.UI.Xaml.Application.Current).MainWindow;
-            if (mainWin != null) Caiqelle.Views.WindowExtensions.Hide(mainWin);
+            RequestHideWindow?.Invoke();
             _stickyTextService.OpenStickyTextList();
         }
 

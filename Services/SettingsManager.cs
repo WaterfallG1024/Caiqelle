@@ -59,14 +59,14 @@ namespace Caiqelle.Services
     }
 
     /// <summary>
-    /// クイックアクセスウィンドウ（MainWindow）の表示位置
+    /// メインウィンドウ（統合フローティングハブ）の表示位置
     /// </summary>
     public enum QuickAccessWindowPosition
     {
-        TopRight = 0,
-        BottomRight = 1,
-        TopLeft = 2,
-        BottomLeft = 3,
+        Top = 0,
+        Bottom = 1,
+        Left = 2,
+        Right = 3,
         Center = 4
     }
 
@@ -140,7 +140,7 @@ namespace Caiqelle.Services
         public string LastDismissedReleaseTag { get; set; } = string.Empty;
         public AccentTheme AccentTheme { get; set; } = AccentTheme.Red;
         public AppThemeMode AppThemeMode { get; set; } = AppThemeMode.System;
-        public QuickAccessWindowPosition QuickAccessPosition { get; set; } = QuickAccessWindowPosition.BottomRight;
+        public QuickAccessWindowPosition QuickAccessPosition { get; set; } = QuickAccessWindowPosition.Center;
         public bool IsActionAutoDetectEnabled { get; set; } = false;
         public bool IsActionOnlyOnBrowsers { get; set; } = true;
         public bool ActionRestoreClipboardAfterFill { get; set; } = true;
@@ -458,7 +458,7 @@ namespace Caiqelle.Services
             get => _data.QuickAccessPosition;
             set => _data.QuickAccessPosition = Enum.IsDefined(typeof(QuickAccessWindowPosition), value)
                 ? value
-                : QuickAccessWindowPosition.BottomRight;
+                : QuickAccessWindowPosition.Center;
         }
 
         public bool IsActionAutoDetectEnabled
@@ -821,7 +821,7 @@ namespace Caiqelle.Services
             data.AutoCopyToggleShortcut ??= ShortcutBinding.CreateDefaultAutoCopyToggle();
             if (!Enum.IsDefined(typeof(QuickAccessWindowPosition), data.QuickAccessPosition))
             {
-                data.QuickAccessPosition = QuickAccessWindowPosition.BottomRight;
+                data.QuickAccessPosition = QuickAccessWindowPosition.Center;
             }
             if (!Enum.IsDefined(typeof(AudioTranscriptionLanguage), data.AudioTranscriptionLanguage))
             {

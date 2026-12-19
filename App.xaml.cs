@@ -69,12 +69,11 @@ namespace Caiqelle
 
     public partial class App : Application
     {
-        private Window? _window;
-        public Window? MainWindow => _window;
-        public Window? ClipboardOwnerWindow => _hiddenTrayWindow ?? _window;
+        public Window? MainWindow => _mainWindow;
+        public Window? ClipboardOwnerWindow => _hiddenTrayWindow ?? _mainWindow;
+        public bool IsShuttingDown { get; private set; }
 
-        private Views.FloatingWindow? _floatingWindow;
-        private Views.ActionPillWindow? _actionPillWindow;
+        private MainWindow? _mainWindow;
         private Window? _hiddenTrayWindow;
         private EventWaitHandle? _showEvent;
         private int _floatingShowGeneration = 0;
@@ -144,7 +143,7 @@ namespace Caiqelle
                 {
                     _showEvent.WaitOne();
 
-                    var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+                    var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
                     if (dispatcher != null)
                     {
                         dispatcher.TryEnqueue(() =>
@@ -176,13 +175,13 @@ namespace Caiqelle
         private Views.EditorWindow? _editorWindow;
         private Views.RewindWindow? _rewindWindow;
 
-        private Views.FloatingWindow GetFloatingWindow() => _floatingWindow ??= new Views.FloatingWindow();
+        private MainWindow GetMainWindow() => _mainWindow ??= new MainWindow();
 
 
 
         private void HookService_OnKeyPressed(CapturedKey key)
         {
-            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
             if (dispatcher == null) return;
 
             dispatcher.TryEnqueue(async () =>
@@ -295,15 +294,15 @@ namespace Caiqelle
                     }
                     else if (key == CapturedKey.PrintScreen || key == CapturedKey.WinShiftS)
                     {
-                        var floating = GetFloatingWindow();
-                        if (!floating.IsWindowVisible)
+                        var mainWin = GetMainWindow();
+                        if (!mainWin.IsWindowVisible)
                         {
                             if (_isPreparingFloating) return;
                             _isPreparingFloating = true;
                             int showGen = ++_floatingShowGeneration;
                             try
                             {
-                                // クイックアクセス表示でフォーカスが移動してタスクトレイやメニューが閉じる前に画面を事前スナップショットする
+                                // ウィンドウ表示でフォーカスが移動してタスクトレイやメニューが閉じる前に画面を事前スナップショットする
                                 if (CaptureManager != null)
                                 {
                                     await CaptureManager.PreparePrefrozenSnapshotAsync();
@@ -313,7 +312,7 @@ namespace Caiqelle
                                     CaptureManager?.ClearPrefrozenSnapshot();
                                     return;
                                 }
-                                floating.ShowAnimated();
+                                mainWin.ShowLauncherAnimated();
                                 var hookService = Services.GetRequiredService<HookService>();
                                 hookService.IsFloatingUiActive = true;
                             }
@@ -322,49 +321,54 @@ namespace Caiqelle
                                 _isPreparingFloating = false;
                             }
                         }
+                        else if (mainWin.CurrentMode != MainHubMode.Launcher)
+                        {
+                            CaptureManager?.ClearPrefrozenSnapshot();
+                            mainWin.ShowLauncherAnimated();
+                        }
                     }
                     else if (key == CapturedKey.Esc)
                     {
                         _floatingShowGeneration++;
-                        _floatingWindow?.CloseWithAnimation();
+                        _mainWindow?.CloseWithAnimation();
                         CaptureManager?.CancelCapture();
                     }
                     else if (key == CapturedKey.ActionApply)
                     {
-                        _actionPillWindow?.TriggerApplyFromShortcut();
+                        Services.GetRequiredService<CaiqelleBarManager>().TriggerActionApply();
                     }
                     else if (key == CapturedKey.ActionDismiss)
                     {
-                        _actionPillWindow?.TriggerDismissFromShortcut();
+                        Services.GetRequiredService<CaiqelleBarManager>().TriggerActionDismiss();
                     }
                     else if (key == CapturedKey.R)
                     {
                         CaptureManager?.ClearPrefrozenSnapshot();
-                        _floatingWindow?.HideInstantlyAndClose();
+                        _mainWindow?.HideInstantlyAndClose();
                         OpenScreenRewindWindow();
                     }
                     else if (key == CapturedKey.A)
                     {
                         CaptureManager?.ClearPrefrozenSnapshot();
-                        _floatingWindow?.HideInstantlyAndClose();
+                        _mainWindow?.HideInstantlyAndClose();
                         OpenAudioRewindWindow();
                     }
                     else if (key == CapturedKey.T)
                     {
                         CaptureManager?.ClearPrefrozenSnapshot();
-                        _floatingWindow?.HideInstantlyAndClose();
+                        _mainWindow?.HideInstantlyAndClose();
                         Services.GetRequiredService<NotificationService>().ShowNotification("翻訳機能は現在準備中です", "\uE8C1");
                     }
                     else if (key == CapturedKey.V)
                     {
                         CaptureManager?.ClearPrefrozenSnapshot();
-                        _floatingWindow?.HideInstantlyAndClose();
+                        _mainWindow?.HideInstantlyAndClose();
                         Services.GetRequiredService<NotificationService>().ShowNotification("画面録画機能は現在準備中です", "\uE714");
                     }
                     else if (key == CapturedKey.C || key == CapturedKey.W || key == CapturedKey.F || key == CapturedKey.E || key == CapturedKey.P || key == CapturedKey.L)
                     {
                         System.Diagnostics.Debug.WriteLine($"Action: {key}");
-                        _floatingWindow?.HideInstantlyAndClose();
+                        _mainWindow?.HideInstantlyAndClose();
 
                         if (CaptureManager != null)
                         {
@@ -540,23 +544,18 @@ namespace Caiqelle
                                     Services.GetRequiredService<StickyTextService>().RestoreSavedStickyTexts();
                                 }
 
-                                // ActionService（OCR 自動認識＆確認ピル表示）を起動・連携
+                                // ActionService（OCR 自動認識＆画面端ノッチ確認表示）を起動・連携
                                 var actionService = Services.GetRequiredService<ActionService>();
                                 var actionHookService = Services.GetRequiredService<HookService>();
-                                var actionThemeService = Services.GetRequiredService<ThemeService>();
-                                actionService.IsPillCurrentlyVisible = () => _actionPillWindow?.IsPillVisible == true;
+                                var barManager = Services.GetRequiredService<CaiqelleBarManager>();
+                                actionService.IsPillCurrentlyVisible = () => barManager.IsActionVisible;
                                 actionService.DetectionReady += (ctx) =>
                                 {
                                     uiQueue.TryEnqueue(() =>
                                     {
                                         try
                                         {
-                                            if (_actionPillWindow == null)
-                                            {
-                                                _actionPillWindow = new Views.ActionPillWindow(actionService, actionHookService, actionThemeService);
-                                                _actionPillWindow.Closed += (_, _) => _actionPillWindow = null;
-                                            }
-                                            _actionPillWindow.ShowContext(ctx);
+                                            barManager.ShowActionContext(ctx, actionService, actionHookService);
                                         }
                                         catch { }
                                     });
@@ -565,7 +564,7 @@ namespace Caiqelle
                                 {
                                     uiQueue.TryEnqueue(() =>
                                     {
-                                        try { _actionPillWindow?.HideWithAnimation(); } catch { }
+                                        try { barManager.HideActionContext(immediate: false); } catch { }
                                     });
                                 };
                                 actionService.StartMonitoring();
@@ -576,43 +575,24 @@ namespace Caiqelle
                             _ = Task.Run(() => WriteStartupPerfLog(_appCtorElapsedMs, trayReadyMs, phase2aMs));
                         });
 
-                        // Phase 2b (+2500ms 相当): フローティングUI・通知・各オーバーレイを1ステップずつ分散生成（UIフレーム落ち防止）
+                        // Phase 2b (+2500ms 相当): メインウィンドウ・通知・キャプチャオーバーレイを段階分散生成
                         await Task.Delay(1700);
                         uiQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                         {
-                            try { _ = GetFloatingWindow(); } catch { }
+                            try { _ = GetMainWindow(); } catch { }
                         });
                         await Task.Delay(120);
                         uiQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                         {
                             try { Services.GetService<NotificationService>()?.Prewarm(); } catch { }
                         });
-                        for (int step = 0; step < 3; step++)
+                        for (int step = 0; step < 2; step++)
                         {
                             int s = step;
                             await Task.Delay(120);
                             uiQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                             {
                                 try { CaptureManager?.PrewarmStep(s); } catch { }
-                            });
-                        }
-                        if (settings.IsActionAutoDetectEnabled)
-                        {
-                            await Task.Delay(120);
-                            uiQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-                            {
-                                try
-                                {
-                                    if (_actionPillWindow == null)
-                                    {
-                                        var actionService = Services.GetRequiredService<ActionService>();
-                                        var actionHookService = Services.GetRequiredService<HookService>();
-                                        var actionThemeService = Services.GetRequiredService<ThemeService>();
-                                        _actionPillWindow = new Views.ActionPillWindow(actionService, actionHookService, actionThemeService);
-                                        _actionPillWindow.Closed += (_, _) => _actionPillWindow = null;
-                                    }
-                                }
-                                catch { }
                             });
                         }
 
@@ -646,7 +626,7 @@ namespace Caiqelle
 
         private void TrayLeftClick(object sender, RoutedEventArgs e)
         {
-            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
             dispatcher?.TryEnqueue(() =>
             {
                 PositionAndShowWindow();
@@ -693,6 +673,7 @@ namespace Caiqelle
         /// </summary>
         public void CleanupBeforeExit()
         {
+            IsShuttingDown = true;
             try { Services.GetService<StickyTextService>()?.SaveAllStates(); } catch { }
             try { _trayIcon?.Dispose(); } catch { }
             try { Services.GetService<HookService>()?.Stop(); } catch { }
@@ -738,7 +719,7 @@ namespace Caiqelle
             // すべての音声リワインド・録音・文字起こし導線を CaiqelleBar へ完全統合
             _isCaiqelleBarManuallyShown = true;
             _syncCaiqelleBarVisibilityAction?.Invoke();
-            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
             dispatcher?.TryEnqueue(() =>
             {
                 var barManager = Services.GetRequiredService<CaiqelleBarManager>();
@@ -748,120 +729,49 @@ namespace Caiqelle
 
         public void ShowMainWindowAtTab(ViewModels.MainTab tab)
         {
-            // すでにウィンドウが開いている場合は再配置・開き直しを行わず、前面化とタブ切り替えのみ実行する
-            if (_window == null || !_window.Visible)
-            {
-                PositionAndShowWindow();
-            }
-            else
-            {
-                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
-                ForceForegroundTopMost(hwnd);
-                _window.Activate();
-            }
-            if (_window is MainWindow mainWindow)
-            {
-                switch (tab)
-                {
-                    case ViewModels.MainTab.Home:
-                        mainWindow.ViewModel.NavigateToHomeCommand.Execute(null);
-                        break;
-                    case ViewModels.MainTab.Folder:
-                        mainWindow.ViewModel.NavigateToFolderCommand.Execute(null);
-                        break;
-                    case ViewModels.MainTab.Rewind:
-                        mainWindow.ViewModel.NavigateToRewindCommand.Execute(null);
-                        break;
-                    case ViewModels.MainTab.Audio:
-                        mainWindow.ViewModel.NavigateToAudioCommand.Execute(null);
-                        break;
-                    case ViewModels.MainTab.Action:
-                        mainWindow.ViewModel.NavigateToActionCommand.Execute(null);
-                        break;
-                    case ViewModels.MainTab.Settings:
-                        mainWindow.ViewModel.NavigateToSettingsCommand.Execute(null);
-                        break;
-                }
-            }
+            GetMainWindow().ShowManagementTab(tab);
         }
 
         private void PositionAndShowWindow()
         {
-            if (_window == null)
-            {
-                _window = new MainWindow();
-                _window.Closed += (s, ev) => {
-                    ev.Handled = true;
-                    Views.WindowExtensions.Hide(_window);
-                };
-            }
-
-            ApplyMainWindowPosition(useCursorMonitor: true);
-
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
-            Caiqelle.Views.WindowExtensions.Show(_window);
-            ForceForegroundTopMost(hwnd);
-            _window.Activate();
+            GetMainWindow().ShowManagementTab(null);
         }
 
         /// <summary>
-        /// 設定変更時に、現在表示中のクイックアクセスウィンドウを新しい指定位置へ即座に移動する
+        /// 設定変更時に、メインウィンドウの配置位置を新しい指定位置へ即座に反映する
         /// </summary>
         public void RepositionMainWindow()
         {
-            if (_window == null) return;
-            ApplyMainWindowPosition(useCursorMonitor: false);
+            _mainWindow?.ApplyPositionSetting();
         }
 
-        private void ApplyMainWindowPosition(bool useCursorMonitor)
+        public Task<bool> ShowImageFolderSelectionAsync(byte[] imageBytes)
         {
-            if (_window == null) return;
-
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
-            var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
-            var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowId);
-
-            Microsoft.UI.Windowing.DisplayArea? displayArea;
-            if (useCursorMonitor)
+            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
+            if (dispatcher == null)
             {
-                GetCursorPos(out POINT cursorPos);
-                displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromPoint(
-                    new Windows.Graphics.PointInt32(cursorPos.X, cursorPos.Y),
-                    Microsoft.UI.Windowing.DisplayAreaFallback.Primary)
-                    ?? Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(windowId, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
-            }
-            else
-            {
-                displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(
-                    windowId, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
+                return Task.FromResult(false);
             }
 
-            if (displayArea == null) return;
-
-            var workArea = displayArea.WorkArea;
-            double dpiScale = Views.NativeMethods.GetDpiForWindow(hwnd) / 96.0;
-            int width = Math.Min((int)Math.Round(580 * dpiScale), (int)(workArea.Width * 0.90));
-            int height = Math.Min((int)Math.Round(670 * dpiScale), (int)(workArea.Height * 0.88));
-            int margin = (int)Math.Round(12 * dpiScale);
-
-            var position = Services.GetRequiredService<SettingsManager>().QuickAccessPosition;
-            int leftX = workArea.X + margin;
-            int rightX = Math.Max(workArea.X, workArea.X + workArea.Width - width - margin);
-            int centerX = workArea.X + Math.Max(0, (workArea.Width - width) / 2);
-            int topY = workArea.Y + margin;
-            int bottomY = Math.Max(workArea.Y, workArea.Y + workArea.Height - height - margin);
-            int centerY = workArea.Y + Math.Max(0, (workArea.Height - height) / 2);
-
-            (int x, int y) = position switch
+            if (dispatcher.HasThreadAccess)
             {
-                QuickAccessWindowPosition.TopRight => (rightX, topY),
-                QuickAccessWindowPosition.TopLeft => (leftX, topY),
-                QuickAccessWindowPosition.BottomLeft => (leftX, bottomY),
-                QuickAccessWindowPosition.Center => (centerX, centerY),
-                _ => (rightX, bottomY) // BottomRight（既定）
-            };
+                return GetMainWindow().ShowImageFolderSelectionAsync(imageBytes);
+            }
 
-            appWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, width, height));
+            var tcs = new TaskCompletionSource<bool>();
+            dispatcher.TryEnqueue(async () =>
+            {
+                try
+                {
+                    bool ok = await GetMainWindow().ShowImageFolderSelectionAsync(imageBytes);
+                    tcs.TrySetResult(ok);
+                }
+                catch
+                {
+                    tcs.TrySetResult(false);
+                }
+            });
+            return tcs.Task;
         }
 
         private static void ForceForegroundTopMost(IntPtr hwnd)
@@ -951,16 +861,15 @@ namespace Caiqelle
 
         private Views.Capsule.RecorderCapsuleBarControl? _recorderCapsuleBarControl;
         private Views.Capsule.RecorderCapsuleExpandedControl? _recorderCapsuleExpandedControl;
-        private Views.FolderSelectionWindow? _audioFolderSelectionWindow;
         private bool _isCaiqelleBarManuallyShown;
         private Action? _syncCaiqelleBarVisibilityAction;
 
         /// <summary>
-        /// 録音・文字起こし用のフォルダー選択ウィンドウを表示し、保存先とファイル名を返す
+        /// 画面端ノッチの展開パネル内で録音・文字起こし用の保存先選択をインライン表示し、保存先とファイル名を返す
         /// </summary>
         public Task<(bool Confirmed, string FolderPath, string BaseName)> SelectAudioSaveFolderAsync()
         {
-            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+            var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
             if (dispatcher == null)
             {
                 return Task.FromResult((false, string.Empty, string.Empty));
@@ -990,12 +899,10 @@ namespace Caiqelle
 
         private Task<(bool Confirmed, string FolderPath, string BaseName)> ShowAudioFolderSelectionOnUiAsync()
         {
-            if (_audioFolderSelectionWindow == null)
-            {
-                _audioFolderSelectionWindow = new Views.FolderSelectionWindow(this);
-                _audioFolderSelectionWindow.Closed += (_, _) => _audioFolderSelectionWindow = null;
-            }
-            return _audioFolderSelectionWindow.ShowForAudioAsync();
+            InitializeRecorderCaiqelleBarBridge();
+            var barManager = Services.GetRequiredService<CaiqelleBarManager>();
+            Services.GetRequiredService<HookService>().IsCaiqelleBarActive = true;
+            return barManager.ShowInlineAudioFolderSelectionAsync();
         }
 
         private void ToggleCaiqelleBarFromShortcut()
@@ -1016,7 +923,7 @@ namespace Caiqelle
                 _isCaiqelleBarManuallyShown = true;
                 _syncCaiqelleBarVisibilityAction?.Invoke();
                 hookService.IsCaiqelleBarActive = true;
-                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
                 dispatcher?.TryEnqueue(() => barManager.SetExpanded(true));
             }
         }
@@ -1024,6 +931,11 @@ namespace Caiqelle
         private void DismissCaiqelleBarFromEsc()
         {
             var barManager = Services.GetRequiredService<CaiqelleBarManager>();
+            // ノッチ内でインライン保存先選択が待機中の場合は、そちらのキャンセルを最優先する
+            if (barManager.CancelInlineFolderSelectionIfActive())
+            {
+                return;
+            }
             var audioVm = Services.GetRequiredService<ViewModels.AudioRewindViewModel>();
             var hookService = Services.GetRequiredService<HookService>();
             if (!barManager.IsVisible)
@@ -1063,7 +975,7 @@ namespace Caiqelle
 
             void SyncBarVisibility()
             {
-                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
                 dispatcher?.TryEnqueue(() =>
                 {
                     bool shouldShow = audioVm.IsRecorderRecording || _isCaiqelleBarManuallyShown;
@@ -1157,7 +1069,7 @@ namespace Caiqelle
 
             audioVm.OpenAudioSettingsRequested += () =>
             {
-                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _window?.DispatcherQueue;
+                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
                 dispatcher?.TryEnqueue(() => OpenMainWindowAtAudioRewindTab());
             };
 

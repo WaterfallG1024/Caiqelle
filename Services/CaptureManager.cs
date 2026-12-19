@@ -13,7 +13,6 @@ namespace Caiqelle.Services
         private EditorWindow? _editorWindow;
         private OverlayWindow? _overlayWindow;
         private WindowSelectionOverlay? _windowSelectionOverlay;
-        private FolderSelectionWindow? _folderSelectionWindow;
         private int _isCapturing = 0;
         private bool _hasPrefrozenBuffer = false;
         private Rectangle _prefrozenBounds = Rectangle.Empty;
@@ -30,25 +29,23 @@ namespace Caiqelle.Services
 
         private OverlayWindow GetOverlayWindow() => _overlayWindow ??= new OverlayWindow();
         private WindowSelectionOverlay GetWindowSelectionOverlay() => _windowSelectionOverlay ??= new WindowSelectionOverlay();
-        private FolderSelectionWindow GetFolderSelectionWindow() => _folderSelectionWindow ??= new FolderSelectionWindow((App)Microsoft.UI.Xaml.Application.Current);
         public EditorWindow GetEditorWindow() => _editorWindow ??= new EditorWindow();
 
         /// <summary>
-        /// キャッシュ済みのフォルダ選択ウィンドウを再利用して表示する
+        /// 中央フローティングハブのインライン保存先選択を表示する
         /// </summary>
         public Task<bool> ShowFolderSelectionAsync(byte[] imageBytes)
         {
-            return GetFolderSelectionWindow().ShowAsync(imageBytes);
+            return ((App)Microsoft.UI.Xaml.Application.Current).ShowImageFolderSelectionAsync(imageBytes);
         }
 
         /// <summary>
-        /// 初回キャプチャ時の遅延をなくすため、オーバーレイ・保存ウィンドウを事前に生成しておく
+        /// 初回キャプチャ時の遅延をなくすため、オーバーレイを事前に生成しておく
         /// </summary>
         public void Prewarm()
         {
             _ = GetOverlayWindow();
             _ = GetWindowSelectionOverlay();
-            _ = GetFolderSelectionWindow();
         }
 
         /// <summary>
@@ -60,7 +57,6 @@ namespace Caiqelle.Services
             {
                 case 0: _ = GetOverlayWindow(); break;
                 case 1: _ = GetWindowSelectionOverlay(); break;
-                case 2: _ = GetFolderSelectionWindow(); break;
             }
         }
 
@@ -423,23 +419,7 @@ namespace Caiqelle.Services
             if (imageBytes == null || imageBytes.Length == 0) return;
 
             var app = (App)Microsoft.UI.Xaml.Application.Current;
-            var folderWin = GetFolderSelectionWindow();
-            var dispatcher = folderWin.DispatcherQueue ?? app.MainWindow?.DispatcherQueue ?? Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-
-            if (dispatcher != null)
-            {
-                dispatcher.TryEnqueue(async () => 
-                {
-                    try
-                    {
-                        await folderWin.ShowAsync(imageBytes);
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"Failed to show folder selection: {ex.Message}");
-                    }
-                });
-            }
+            _ = app.ShowImageFolderSelectionAsync(imageBytes);
         }
     }
 }
