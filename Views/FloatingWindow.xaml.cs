@@ -336,12 +336,12 @@ namespace Caiqelle.Views
                     ViewModel.OpenAudioRewindCommand.Execute(null);
                     e.Handled = true;
                     break;
-                case Windows.System.VirtualKey.S:
-                    ViewModel.OpenStickyTextCommand.Execute(null);
+                case Windows.System.VirtualKey.T:
+                    ViewModel.OpenTranslationCommand.Execute(null);
                     e.Handled = true;
                     break;
                 case Windows.System.VirtualKey.V:
-                    ViewModel.OpenStickyTextListCommand.Execute(null);
+                    ViewModel.OpenScreenRecordingCommand.Execute(null);
                     e.Handled = true;
                     break;
                 case Windows.System.VirtualKey.Escape:

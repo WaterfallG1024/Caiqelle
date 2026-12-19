@@ -503,11 +503,19 @@ namespace Caiqelle
                         ViewModel.OpenAudioRewindWindowCommand.Execute(null);
                         e.Handled = true;
                         break;
+                    case VirtualKey.T:
+                        ViewModel.OpenTranslationCommand.Execute(null);
+                        e.Handled = true;
+                        break;
+                    case VirtualKey.V:
+                        ViewModel.OpenScreenRecordingCommand.Execute(null);
+                        e.Handled = true;
+                        break;
                     case VirtualKey.S:
                         ViewModel.OpenStickyTextCommand.Execute(null);
                         e.Handled = true;
                         break;
-                    case VirtualKey.V:
+                    case VirtualKey.I:
                         ViewModel.OpenStickyTextListCommand.Execute(null);
                         e.Handled = true;
                         break;

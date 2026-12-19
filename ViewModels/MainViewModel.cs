@@ -1833,6 +1833,18 @@ namespace Caiqelle.ViewModels
         private Task CaptureOcrAsync() => ExecuteCaptureAsync(CapturedKey.E);
 
         [RelayCommand]
+        private void OpenTranslation()
+        {
+            _notificationService.ShowNotification("翻訳機能は現在準備中です", "\uE8C1");
+        }
+
+        [RelayCommand]
+        private void OpenScreenRecording()
+        {
+            _notificationService.ShowNotification("画面録画機能は現在準備中です", "\uE714");
+        }
+
+        [RelayCommand]
         private void OpenStickyText()
         {
             var mainWin = ((App)Microsoft.UI.Xaml.Application.Current).MainWindow;

@@ -196,28 +196,42 @@
                             </Grid>
                         </StackPanel>
 
-                        <!-- Group 3: Sticky Text -->
+                        <!-- Group 3: 翻訳・録画（未実装・準備中） -->
                         <StackPanel Grid.Column="1" Spacing="8">
-                            <TextBlock Text="Sticky Text" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
+                            <TextBlock Text="翻訳・録画" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
 
                             <StackPanel Spacing="8">
-                                <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
-                                        Command="{x:Bind ViewModel.OpenStickyTextCommand}"
+                                <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0" Opacity="0.72"
+                                        Command="{x:Bind ViewModel.OpenTranslationCommand}"
+                                        ToolTipService.ToolTip="準備中"
                                         PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
                                     <Grid>
-                                        <TextBlock Text="Sticky Text" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C1;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock Text="翻訳" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                            <Border Background="#22FFFFFF" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                <TextBlock Text="準備中" FontSize="9.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            </Border>
+                                        </StackPanel>
                                         <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                 CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBlock Text="S" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                            <TextBlock Text="T" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                         </Border>
                                     </Grid>
                                 </Button>
 
-                                <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
-                                        Command="{x:Bind ViewModel.OpenStickyTextListCommand}"
+                                <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0" Opacity="0.72"
+                                        Command="{x:Bind ViewModel.OpenScreenRecordingCommand}"
+                                        ToolTipService.ToolTip="準備中"
                                         PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
                                     <Grid>
-                                        <TextBlock Text="Sticky View" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE714;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock Text="画面録画" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                            <Border Background="#22FFFFFF" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                <TextBlock Text="準備中" FontSize="9.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            </Border>
+                                        </StackPanel>
                                         <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                 CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <TextBlock Text="V" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />

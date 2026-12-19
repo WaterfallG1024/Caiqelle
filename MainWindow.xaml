@@ -86,6 +86,23 @@
                     <!-- Home Tab (3-Group Fluent Layout) -->
                     <Grid x:Name="HomeTab" Visibility="{x:Bind ViewModel.IsHomeTabVisible, Mode=OneWay}">
                         <StackPanel Spacing="14">
+                            <!-- StickyText 非推奨警告バナー -->
+                            <Border x:Name="StickyTextDeprecationBanner"
+                                    Background="#22FFB900"
+                                    BorderBrush="#66FFB900"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="14,10">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Grid.Column="0" FontFamily="Segoe Fluent Icons" Glyph="&#xE7BA;" FontSize="15" Foreground="#FFB900" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="StickyTextは非推奨機能です。v0.7.0で削除されます" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </Grid>
+                            </Border>
+
                             <!-- Update Ready to Restart Banner -->
                             <Border x:Name="RestartUpdateBannerCard" Style="{StaticResource FluentSettingsCardStyle}" Padding="14,12" Visibility="{x:Bind ViewModel.IsRestartToUpdateVisible, Mode=OneWay}">
                                 <Grid>
@@ -330,25 +347,39 @@
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="1" Spacing="8">
-                                    <TextBlock Text="Sticky Text" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0"/>
+                                    <TextBlock Text="翻訳・録画" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0"/>
                                     <StackPanel Spacing="8">
-                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
-                                                Command="{x:Bind ViewModel.OpenStickyTextCommand}"
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0" Opacity="0.72"
+                                                Command="{x:Bind ViewModel.OpenTranslationCommand}"
+                                                ToolTipService.ToolTip="準備中"
                                                 PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
                                             <Grid>
-                                                <TextBlock Text="Sticky Text" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C1;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="翻訳" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                    <Border Background="#22FFFFFF" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                        <TextBlock Text="準備中" FontSize="9.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                    </Border>
+                                                </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="S" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                    <TextBlock Text="T" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
 
-                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
-                                                Command="{x:Bind ViewModel.OpenStickyTextListCommand}"
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0" Opacity="0.72"
+                                                Command="{x:Bind ViewModel.OpenScreenRecordingCommand}"
+                                                ToolTipService.ToolTip="準備中"
                                                 PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
                                             <Grid>
-                                                <TextBlock Text="Sticky View" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE714;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="画面録画" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                    <Border Background="#22FFFFFF" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                        <TextBlock Text="準備中" FontSize="9.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                    </Border>
+                                                </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <TextBlock Text="V" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
@@ -358,6 +389,41 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>
+
+                            <!-- Group 4: Sticky Text (非推奨・ホームのみ残置) -->
+                            <StackPanel Spacing="8" Padding="4,0">
+                                <TextBlock Text="Sticky Text（非推奨）" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0"/>
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button Grid.Column="0" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
+                                            Command="{x:Bind ViewModel.OpenStickyTextCommand}"
+                                            PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                        <Grid>
+                                            <TextBlock Text="Sticky Text" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                            <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                    CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <TextBlock Text="S" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                            </Border>
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Grid.Column="1" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0"
+                                            Command="{x:Bind ViewModel.OpenStickyTextListCommand}"
+                                            PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited">
+                                        <Grid>
+                                            <TextBlock Text="Sticky View" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                            <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
+                                                    CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <TextBlock Text="I" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                            </Border>
+                                        </Grid>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
 
                             <Border Height="1" Background="{StaticResource BentoDividerBrush}" />
 

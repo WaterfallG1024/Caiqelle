@@ -94,19 +94,21 @@ namespace Caiqelle.ViewModels
         }
 
         [RelayCommand]
-        private void OpenStickyText()
+        private void OpenTranslation()
         {
             GetCaptureManager?.Invoke()?.ClearPrefrozenSnapshot();
             RequestHideWindow?.Invoke();
-            ((StickyTextService)((App)Microsoft.UI.Xaml.Application.Current).Services.GetService(typeof(StickyTextService))!).OpenStickyText();
+            ((NotificationService)((App)Microsoft.UI.Xaml.Application.Current).Services.GetService(typeof(NotificationService))!)
+                .ShowNotification("翻訳機能は現在準備中です", "\uE8C1");
         }
 
         [RelayCommand]
-        private void OpenStickyTextList()
+        private void OpenScreenRecording()
         {
             GetCaptureManager?.Invoke()?.ClearPrefrozenSnapshot();
             RequestHideWindow?.Invoke();
-            ((StickyTextService)((App)Microsoft.UI.Xaml.Application.Current).Services.GetService(typeof(StickyTextService))!).OpenStickyTextList();
+            ((NotificationService)((App)Microsoft.UI.Xaml.Application.Current).Services.GetService(typeof(NotificationService))!)
+                .ShowNotification("画面録画機能は現在準備中です", "\uE714");
         }
 
         [RelayCommand]

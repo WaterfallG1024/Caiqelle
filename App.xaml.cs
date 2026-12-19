@@ -11,6 +11,7 @@ namespace Caiqelle
     public static class Program
     {
         public static bool IsBackgroundStart { get; private set; }
+        public static readonly System.Diagnostics.Stopwatch StartupStopwatch = System.Diagnostics.Stopwatch.StartNew();
 
         [global::System.Runtime.InteropServices.DllImport("Microsoft.ui.xaml.dll")]
         private static extern void XamlCheckProcessRequirements();
@@ -78,7 +79,32 @@ namespace Caiqelle
         private EventWaitHandle? _showEvent;
         private int _floatingShowGeneration = 0;
         private bool _isPreparingFloating = false;
+        private long _appCtorElapsedMs = 0;
+        private bool _isRecorderBridgeInitialized = false;
         public IServiceProvider Services { get; }
+
+        private static void WriteStartupPerfLog(long appCtorMs, long trayReadyMs, long phase2aMs)
+        {
+            try
+            {
+                string logDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Caiqelle");
+                System.IO.Directory.CreateDirectory(logDir);
+                string mode = Program.IsBackgroundStart ? "background" : "foreground";
+                long osUptimeSec = Environment.TickCount64 / 1000;
+                string line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Mode={mode} OsUptime={osUptimeSec}s AppCtor={appCtorMs}ms TrayReady={trayReadyMs}ms Phase2a={phase2aMs}ms{Environment.NewLine}";
+                string logPath = System.IO.Path.Combine(logDir, "startup_perf.log");
+                // ログ肥大化を防ぐため 64KB を超えたら切り詰める
+                if (System.IO.File.Exists(logPath) && new System.IO.FileInfo(logPath).Length > 65536)
+                {
+                    System.IO.File.WriteAllText(logPath, line);
+                }
+                else
+                {
+                    System.IO.File.AppendAllText(logPath, line);
+                }
+            }
+            catch { }
+        }
 
         private static void WriteSanitizedCrashLog(string phase, Exception? ex)
         {
@@ -143,6 +169,7 @@ namespace Caiqelle
             hookService.AutoCopyToggleShortcut = settings.AutoCopyToggleShortcut;
             hookService.OnKeyPressed += HookService_OnKeyPressed;
             hookService.Start();
+            _appCtorElapsedMs = Program.StartupStopwatch.ElapsedMilliseconds;
         }
 
         public CaptureManager? CaptureManager { get; private set; }
@@ -322,17 +349,17 @@ namespace Caiqelle
                         _floatingWindow?.HideInstantlyAndClose();
                         OpenAudioRewindWindow();
                     }
-                    else if (key == CapturedKey.S)
+                    else if (key == CapturedKey.T)
                     {
                         CaptureManager?.ClearPrefrozenSnapshot();
                         _floatingWindow?.HideInstantlyAndClose();
-                        Services.GetRequiredService<StickyTextService>().OpenStickyText();
+                        Services.GetRequiredService<NotificationService>().ShowNotification("翻訳機能は現在準備中です", "\uE8C1");
                     }
                     else if (key == CapturedKey.V)
                     {
                         CaptureManager?.ClearPrefrozenSnapshot();
                         _floatingWindow?.HideInstantlyAndClose();
-                        Services.GetRequiredService<StickyTextService>().OpenStickyTextList();
+                        Services.GetRequiredService<NotificationService>().ShowNotification("画面録画機能は現在準備中です", "\uE714");
                     }
                     else if (key == CapturedKey.C || key == CapturedKey.W || key == CapturedKey.F || key == CapturedKey.E || key == CapturedKey.P || key == CapturedKey.L)
                     {
@@ -422,37 +449,13 @@ namespace Caiqelle
         {
             try
             {
+                // === Phase 1: トレイアイコン表示・ホットキー受付までの最優先パス ===
                 var settings = Services.GetRequiredService<SettingsManager>();
                 // ブランドカラーをクリムゾンレッドへ統一（テーマカラー選択コードは保持）
                 Services.GetRequiredService<ThemeService>().ApplyTheme(AccentTheme.Red, settings.AppThemeMode);
 
                 // Instantiate a hidden window to provide a XamlRoot and DispatcherQueue for the background logic
                 _hiddenTrayWindow = new Views.HiddenTrayWindow();
-
-                var startupService = Services.GetRequiredService<StartupService>();
-                if (settings.IsRunAtStartup)
-                {
-                    _ = Task.Run(() => startupService.SetRunAtStartup(true));
-                }
-
-                if (settings.IsRewindEnabled)
-                {
-                    var rewindService = Services.GetRequiredService<RewindService>();
-                    rewindService.Start();
-                }
-
-                if (settings.IsAudioRewindEnabled)
-                {
-                    var audioRewindService = Services.GetRequiredService<Services.Audio.AudioRewindService>();
-                    audioRewindService.Start();
-                }
-
-                // バックグラウンド自動更新ループの開始（設定がONの場合のみ起動後10秒にチェック＆4時間毎に定期実行）
-                var updateService = Services.GetRequiredService<UpdateService>();
-                updateService.StartAutoUpdateLoop();
-
-                // 通常レコーダー起動時のみ CaiqelleBar を表示する連動ブリッジを初期化
-                InitializeRecorderCaiqelleBarBridge();
 
                 // 軽量な CaptureManager 初期化（内部ウィンドウはアイドル時に段階分散して事前生成）
                 CaptureManager = new CaptureManager(Services.GetRequiredService<ScreenshotService>());
@@ -483,6 +486,8 @@ namespace Caiqelle
                     System.Diagnostics.Debug.WriteLine($"[App] TaskbarIcon.ForceCreate failed: {trayEx.Message}");
                 }
 
+                long trayReadyMs = Program.StartupStopwatch.ElapsedMilliseconds;
+
                 if (!Program.IsBackgroundStart)
                 {
                     // Show MainWindow if not started in background mode
@@ -493,59 +498,92 @@ namespace Caiqelle
                     });
                 }
 
-                // 保存有効かつ「Sticky Text起動時に復元」がOFFの場合は、アプリ起動と同時に自動復元
-                if (settings.IsStickyTextSaveEnabled && !settings.IsStickyTextRestoreOnOpen && settings.SavedStickyTexts.Count > 0)
-                {
-                    _hiddenTrayWindow?.DispatcherQueue?.TryEnqueue(() =>
-                    {
-                        Services.GetRequiredService<StickyTextService>().RestoreSavedStickyTexts();
-                    });
-                }
-
-                // ActionService（OCR 自動認識＆確認ピル表示）を起動・連携
-                var actionService = Services.GetRequiredService<ActionService>();
-                var actionHookService = Services.GetRequiredService<HookService>();
-                var actionThemeService = Services.GetRequiredService<ThemeService>();
+                // === Phase 2: 重いサービス初期化・Prewarm・メンテ処理を段階的にバックグラウンド実行 ===
                 var uiQueue = _hiddenTrayWindow?.DispatcherQueue;
-                actionService.IsPillCurrentlyVisible = () => _actionPillWindow?.IsPillVisible == true;
-                actionService.DetectionReady += (ctx) =>
-                {
-                    uiQueue?.TryEnqueue(() =>
-                    {
-                        try
-                        {
-                            if (_actionPillWindow == null)
-                            {
-                                _actionPillWindow = new Views.ActionPillWindow(actionService, actionHookService, actionThemeService);
-                                _actionPillWindow.Closed += (_, _) => _actionPillWindow = null;
-                            }
-                            _actionPillWindow.ShowContext(ctx);
-                        }
-                        catch { }
-                    });
-                };
-                actionService.ContextInvalidated += () =>
-                {
-                    uiQueue?.TryEnqueue(() =>
-                    {
-                        try { _actionPillWindow?.HideWithAnimation(); } catch { }
-                    });
-                };
-                actionService.StartMonitoring();
-
-                // アイドル時にフローティングUI・通知・各オーバーレイを1ステップずつ分散生成（UIフレーム落ち防止）
-                var prewarmQueue = _hiddenTrayWindow?.DispatcherQueue;
-                if (prewarmQueue != null)
+                if (uiQueue != null)
                 {
                     _ = Task.Run(async () =>
                     {
-                        await Task.Delay(400);
-                        prewarmQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                        // Phase 2a (+800ms): 常駐バックグラウンドサービスの起動と UI 連携
+                        await Task.Delay(800);
+
+                        if (settings.IsRewindEnabled)
+                        {
+                            try
+                            {
+                                var rewindService = Services.GetRequiredService<RewindService>();
+                                rewindService.Start();
+                            }
+                            catch { }
+                        }
+
+                        if (settings.IsAudioRewindEnabled)
+                        {
+                            try
+                            {
+                                var audioRewindService = Services.GetRequiredService<Services.Audio.AudioRewindService>();
+                                audioRewindService.Start();
+                            }
+                            catch { }
+                        }
+
+                        uiQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                        {
+                            try
+                            {
+                                // 通常レコーダー起動時のみ CaiqelleBar を表示する連動ブリッジを初期化
+                                InitializeRecorderCaiqelleBarBridge();
+
+                                // 保存有効かつ「Sticky Text起動時に復元」がOFFの場合は、自動復元
+                                if (settings.IsStickyTextSaveEnabled && !settings.IsStickyTextRestoreOnOpen && settings.SavedStickyTexts.Count > 0)
+                                {
+                                    Services.GetRequiredService<StickyTextService>().RestoreSavedStickyTexts();
+                                }
+
+                                // ActionService（OCR 自動認識＆確認ピル表示）を起動・連携
+                                var actionService = Services.GetRequiredService<ActionService>();
+                                var actionHookService = Services.GetRequiredService<HookService>();
+                                var actionThemeService = Services.GetRequiredService<ThemeService>();
+                                actionService.IsPillCurrentlyVisible = () => _actionPillWindow?.IsPillVisible == true;
+                                actionService.DetectionReady += (ctx) =>
+                                {
+                                    uiQueue.TryEnqueue(() =>
+                                    {
+                                        try
+                                        {
+                                            if (_actionPillWindow == null)
+                                            {
+                                                _actionPillWindow = new Views.ActionPillWindow(actionService, actionHookService, actionThemeService);
+                                                _actionPillWindow.Closed += (_, _) => _actionPillWindow = null;
+                                            }
+                                            _actionPillWindow.ShowContext(ctx);
+                                        }
+                                        catch { }
+                                    });
+                                };
+                                actionService.ContextInvalidated += () =>
+                                {
+                                    uiQueue.TryEnqueue(() =>
+                                    {
+                                        try { _actionPillWindow?.HideWithAnimation(); } catch { }
+                                    });
+                                };
+                                actionService.StartMonitoring();
+                            }
+                            catch { }
+
+                            long phase2aMs = Program.StartupStopwatch.ElapsedMilliseconds;
+                            _ = Task.Run(() => WriteStartupPerfLog(_appCtorElapsedMs, trayReadyMs, phase2aMs));
+                        });
+
+                        // Phase 2b (+2500ms 相当): フローティングUI・通知・各オーバーレイを1ステップずつ分散生成（UIフレーム落ち防止）
+                        await Task.Delay(1700);
+                        uiQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                         {
                             try { _ = GetFloatingWindow(); } catch { }
                         });
                         await Task.Delay(120);
-                        prewarmQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                        uiQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                         {
                             try { Services.GetService<NotificationService>()?.Prewarm(); } catch { }
                         });
@@ -553,7 +591,7 @@ namespace Caiqelle
                         {
                             int s = step;
                             await Task.Delay(120);
-                            prewarmQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                            uiQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                             {
                                 try { CaptureManager?.PrewarmStep(s); } catch { }
                             });
@@ -561,12 +599,15 @@ namespace Caiqelle
                         if (settings.IsActionAutoDetectEnabled)
                         {
                             await Task.Delay(120);
-                            prewarmQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                            uiQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                             {
                                 try
                                 {
                                     if (_actionPillWindow == null)
                                     {
+                                        var actionService = Services.GetRequiredService<ActionService>();
+                                        var actionHookService = Services.GetRequiredService<HookService>();
+                                        var actionThemeService = Services.GetRequiredService<ThemeService>();
                                         _actionPillWindow = new Views.ActionPillWindow(actionService, actionHookService, actionThemeService);
                                         _actionPillWindow.Closed += (_, _) => _actionPillWindow = null;
                                     }
@@ -574,6 +615,25 @@ namespace Caiqelle
                                 catch { }
                             });
                         }
+
+                        // Phase 2c (+15s 相当): スタートアップタスク整合性検証＆自動更新ループ開始
+                        await Task.Delay(12000);
+                        if (settings.IsRunAtStartup)
+                        {
+                            try
+                            {
+                                var startupService = Services.GetRequiredService<StartupService>();
+                                startupService.EnsureRunAtStartupIfNeeded();
+                            }
+                            catch { }
+                        }
+
+                        try
+                        {
+                            var updateService = Services.GetRequiredService<UpdateService>();
+                            updateService.StartAutoUpdateLoop();
+                        }
+                        catch { }
                     });
                 }
             }
@@ -940,6 +1000,9 @@ namespace Caiqelle
 
         private void ToggleCaiqelleBarFromShortcut()
         {
+            // 起動直後の遅延初期化完了前に Alt+PrtSc が押された場合でも即座に連動ブリッジを初期化する
+            InitializeRecorderCaiqelleBarBridge();
+
             var barManager = Services.GetRequiredService<CaiqelleBarManager>();
             var hookService = Services.GetRequiredService<HookService>();
             if (barManager.IsVisible)
@@ -990,6 +1053,9 @@ namespace Caiqelle
         /// </summary>
         private void InitializeRecorderCaiqelleBarBridge()
         {
+            if (_isRecorderBridgeInitialized) return;
+            _isRecorderBridgeInitialized = true;
+
             var audioVm = Services.GetRequiredService<ViewModels.AudioRewindViewModel>();
             audioVm.RequestSelectAudioFolder = SelectAudioSaveFolderAsync;
             var settings = Services.GetRequiredService<SettingsManager>();
