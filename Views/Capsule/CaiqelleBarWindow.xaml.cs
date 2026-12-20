@@ -5,6 +5,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -13,6 +14,7 @@ using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.Storage;
+using Windows.UI;
 using WinRT.Interop;
 using WinUIEx;
 
@@ -47,6 +49,7 @@ namespace Caiqelle.Views.Capsule
         private readonly AppWindow _appWindow;
         private readonly DispatcherQueueTimer _actionAutoHideTimer;
         private readonly NotchShapeRenderer _notchRenderer;
+        private ThemeService? _themeService;
         private CaiqelleBarPosition _position = CaiqelleBarPosition.Top;
         private bool _isExpanded;
         private bool _isBarVisible;
@@ -105,6 +108,45 @@ namespace Caiqelle.Views.Capsule
             }
         }
 
+        private void OnAppThemeChanged(ElementTheme theme)
+        {
+            bool isDark = _themeService?.IsDarkActive ?? true;
+            _notchRenderer.SetTheme(isDark);
+            ApplyExpandedPanelTheme(isDark);
+        }
+
+        private void ApplyExpandedPanelTheme(bool isDark)
+        {
+            var bg = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1)
+            };
+            var border = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1)
+            };
+
+            if (isDark)
+            {
+                bg.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0xF6, 0x0E, 0x0E, 0x12) });
+                bg.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0xF5, 0x14, 0x14, 0x19) });
+                border.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF) });
+                border.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) });
+            }
+            else
+            {
+                bg.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0xFC, 0xFC, 0xFC, 0xFE) });
+                bg.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0xFA, 0xF3, 0xF4, 0xF7) });
+                border.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x1E, 0x00, 0x00, 0x00) });
+                border.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x24, 0x00, 0x00, 0x00) });
+            }
+
+            ExpandedBorder.Background = bg;
+            ExpandedBorder.BorderBrush = border;
+        }
+
         public event Action<bool>? ExpandedStateChanged;
         public event Action<bool>? OrientationChanged;
         public event Action<string[]>? FilesDropped;
@@ -132,6 +174,23 @@ namespace Caiqelle.Views.Capsule
             ConfigureFramelessWindow();
 
             _notchRenderer = new NotchShapeRenderer(NotchBackdropHost);
+
+            if (Application.Current is App app && app.Services.GetService(typeof(ThemeService)) is ThemeService themeService)
+            {
+                _themeService = themeService;
+                themeService.RegisterWindow(this, RootGrid);
+                bool isDark = themeService.IsDarkActive;
+                _notchRenderer.SetTheme(isDark);
+                ApplyExpandedPanelTheme(isDark);
+                themeService.AppThemeChanged += OnAppThemeChanged;
+                this.Closed += (_, _) =>
+                {
+                    if (_themeService != null)
+                    {
+                        _themeService.AppThemeChanged -= OnAppThemeChanged;
+                    }
+                };
+            }
 
             ExpandStoryboard.Completed += (_, _) =>
             {

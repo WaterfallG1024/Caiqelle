@@ -98,6 +98,11 @@ namespace Caiqelle.Views.Motion
             _contentClipVisual.Clip = _contentClip;
         }
 
+        public void SetTheme(bool isDark)
+        {
+            _notchRenderer.SetTheme(isDark);
+        }
+
         public void SetPosition(QuickAccessWindowPosition position, bool immediate = true)
         {
             _position = position;

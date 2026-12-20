@@ -38,11 +38,11 @@
                     Width="28" Height="28"
                     Padding="0"
                     CornerRadius="6"
-                    Background="#1FFFFFFF"
-                    BorderBrush="#28FFFFFF"
+                    Background="{StaticResource CapsuleSurfaceBgBrush}"
+                    BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                     VerticalAlignment="Center"
                     ToolTipService.ToolTip="閉じる">
-                <FontIcon Glyph="&#xE711;" FontSize="11" Foreground="White"/>
+                <FontIcon Glyph="&#xE711;" FontSize="11" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
             </Button>
         </Grid>
 
@@ -57,21 +57,21 @@
                 <StackPanel Spacing="9" Padding="0,0,6,4">
                     <!-- 音声リワインド録画中の案内バナー -->
                     <Border x:Name="RewindGuideBanner"
-                            Background="#16FFFFFF"
-                            BorderBrush="#24FFFFFF"
+                            Background="{StaticResource CapsuleSurfaceSubtleBgBrush}"
+                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="8"
                             Padding="10,6"
                             Visibility="Collapsed">
                         <TextBlock Text="音声リワインドは指定時間を過ぎたデータは自動で消去されます。記録するにはエディターで保存するか、録音ボタンで保存できます"
                                    FontSize="11"
-                                   Foreground="#CCFFFFFF"
+                                   Foreground="{StaticResource CapsuleTextSecondaryBrush}"
                                    TextWrapping="Wrap"/>
                     </Border>
 
                     <!-- 波形 & プレビュー（再生・カット・保存）カード -->
-                    <Border Background="#14FFFFFF"
-                            BorderBrush="#22FFFFFF"
+                    <Border Background="{StaticResource CapsuleSurfaceSubtleBgBrush}"
+                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="10"
                             Padding="10,8">
@@ -94,12 +94,12 @@
                                         Click="PreviewModeButton_Click"
                                         Padding="9,4"
                                         CornerRadius="6"
-                                        Background="#2EFFFFFF"
-                                        BorderBrush="#38FFFFFF"
+                                        Background="{StaticResource CapsuleButtonStrongBgBrush}"
+                                        BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                                         ToolTipService.ToolTip="録音を一時停止してプレビュー（再生・カット・保存）を開く">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon Glyph="&#xE768;" FontSize="11" Foreground="White"/>
-                                        <TextBlock Text="プレビュー" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                                        <FontIcon Glyph="&#xE768;" FontSize="11" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                                        <TextBlock Text="プレビュー" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                                     </StackPanel>
                                 </Button>
                                 <Button x:Name="ResetRecordingButton"
@@ -107,12 +107,12 @@
                                         Click="ResetRecordingButton_Click"
                                         Padding="8,4"
                                         CornerRadius="6"
-                                        Background="#24FFFFFF"
-                                        BorderBrush="#28FFFFFF"
+                                        Background="{StaticResource CapsuleButtonBgBrush}"
+                                        BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                                         ToolTipService.ToolTip="録音データをリセット">
                                     <StackPanel Orientation="Horizontal" Spacing="4">
-                                        <FontIcon Glyph="&#xE72C;" FontSize="11" Foreground="White"/>
-                                        <TextBlock Text="リセット" FontSize="11" Foreground="White"/>
+                                        <FontIcon Glyph="&#xE72C;" FontSize="11" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                                        <TextBlock Text="リセット" FontSize="11" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                                     </StackPanel>
                                 </Button>
                             </Grid>
@@ -125,13 +125,13 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <Border Background="#38E11D48" CornerRadius="4" Padding="5,1">
-                                            <TextBlock Text="プレビュー中（録音一時停止）" FontSize="10" FontWeight="SemiBold" Foreground="#FFFF8CA3"/>
+                                        <Border Background="{StaticResource FuncPinkBgBrush}" CornerRadius="4" Padding="5,1">
+                                            <TextBlock Text="プレビュー中（録音一時停止）" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource CapsuleAccentTextBrush}"/>
                                         </Border>
                                         <TextBlock x:Name="PreviewRangeTextBlock"
                                                    Text="00:00.0 - 00:00.0"
                                                    FontSize="10.5"
-                                                   Foreground="#CCFFFFFF"
+                                                   Foreground="{StaticResource CapsuleTextSecondaryBrush}"
                                                    VerticalAlignment="Center"
                                                    TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
@@ -139,10 +139,10 @@
                                             Click="PreviewModeButton_Click"
                                             Padding="7,3"
                                             CornerRadius="6"
-                                            Background="#24FFFFFF"
-                                            BorderBrush="#30FFFFFF"
+                                            Background="{StaticResource CapsuleButtonBgBrush}"
+                                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                                             ToolTipService.ToolTip="プレビューを終了して元の状態に戻る">
-                                        <TextBlock Text="終了" FontSize="10.5" Foreground="White"/>
+                                        <TextBlock Text="終了" FontSize="10.5" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                                     </Button>
                                 </Grid>
 
@@ -159,37 +159,37 @@
                                             Click="PlayPauseButton_Click"
                                             Padding="8,4"
                                             CornerRadius="6"
-                                            Background="#2EFFFFFF"
-                                            BorderBrush="#38FFFFFF"
+                                            Background="{StaticResource CapsuleButtonStrongBgBrush}"
+                                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                                             ToolTipService.ToolTip="選択範囲を再生 / 一時停止">
-                                        <FontIcon x:Name="PlayPauseIcon" Glyph="&#xE768;" FontSize="11.5" Foreground="White"/>
+                                        <FontIcon x:Name="PlayPauseIcon" Glyph="&#xE768;" FontSize="11.5" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                                     </Button>
                                     <Button Grid.Column="1"
                                             Click="CutStartButton_Click"
                                             Padding="7,4"
                                             CornerRadius="6"
-                                            Background="#24FFFFFF"
-                                            BorderBrush="#28FFFFFF"
+                                            Background="{StaticResource CapsuleButtonBgBrush}"
+                                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                                             ToolTipService.ToolTip="現在の再生位置より前をカット">
-                                        <TextBlock Text="開始位置" FontSize="10.5" Foreground="White"/>
+                                        <TextBlock Text="開始位置" FontSize="10.5" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                                     </Button>
                                     <Button Grid.Column="2"
                                             Click="CutEndButton_Click"
                                             Padding="7,4"
                                             CornerRadius="6"
-                                            Background="#24FFFFFF"
-                                            BorderBrush="#28FFFFFF"
+                                            Background="{StaticResource CapsuleButtonBgBrush}"
+                                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                                             ToolTipService.ToolTip="現在の再生位置より後をカット">
-                                        <TextBlock Text="終了位置" FontSize="10.5" Foreground="White"/>
+                                        <TextBlock Text="終了位置" FontSize="10.5" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                                     </Button>
                                     <Button Grid.Column="3"
                                             Click="SelectFullRangeButton_Click"
                                             Padding="7,4"
                                             CornerRadius="6"
-                                            Background="#24FFFFFF"
-                                            BorderBrush="#28FFFFFF"
+                                            Background="{StaticResource CapsuleButtonBgBrush}"
+                                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                                             ToolTipService.ToolTip="カットを解除して全範囲を選択">
-                                        <TextBlock Text="全範囲" FontSize="10.5" Foreground="White"/>
+                                        <TextBlock Text="全範囲" FontSize="10.5" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                                     </Button>
                                     <Button x:Name="PreviewSaveButton"
                                             Grid.Column="5"
@@ -215,11 +215,11 @@
                                    Text="00:00"
                                    FontSize="22"
                                    FontWeight="SemiBold"
-                                   Foreground="White"/>
+                                   Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                         <TextBlock x:Name="StatusSubTextBlock"
                                    Text="レコーダー録音中"
                                    FontSize="11"
-                                   Foreground="#B3FFFFFF"/>
+                                   Foreground="{StaticResource CapsuleTextSecondaryBrush}"/>
                     </StackPanel>
 
                     <!-- 待機中: 単体録音開始（音声リワインドON時は3モード / OFF時は新規録音） -->
@@ -245,20 +245,20 @@
                                     Click="StartResetRewindButton_Click"
                                     Padding="4,6"
                                     CornerRadius="8"
-                                    Background="#28FFFFFF"
-                                    BorderBrush="#32FFFFFF"
+                                    Background="{StaticResource CapsuleButtonBgBrush}"
+                                    BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                                     ToolTipService.ToolTip="過去のリワインド音声をリセットして新規録音">
-                                <TextBlock Text="自動リセットON" FontSize="10.5" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="自動リセットON" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource CapsuleTextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
                             </Button>
                             <Button Grid.Column="2"
                                     HorizontalAlignment="Stretch"
                                     Click="StartSplitRewindButton_Click"
                                     Padding="4,6"
                                     CornerRadius="8"
-                                    Background="#28FFFFFF"
-                                    BorderBrush="#32FFFFFF"
+                                    Background="{StaticResource CapsuleButtonBgBrush}"
+                                    BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                                     ToolTipService.ToolTip="過去データを保存してから新規録音">
-                                <TextBlock Text="分割録音" FontSize="10.5" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="分割録音" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource CapsuleTextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
                             </Button>
                         </Grid>
                         <Button x:Name="IdleSimpleStartButton"
@@ -287,11 +287,11 @@
                                     Click="AutoRecordPauseResumeButton_Click"
                                     Padding="6,6"
                                     CornerRadius="8"
-                                    Background="#24FFFFFF"
-                                    BorderBrush="#28FFFFFF">
+                                    Background="{StaticResource CapsuleButtonBgBrush}"
+                                    BorderBrush="{StaticResource CapsuleButtonBorderBrush}">
                                 <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                    <FontIcon x:Name="AutoRecordPauseIcon" Glyph="&#xE769;" FontSize="11.5" Foreground="White"/>
-                                    <TextBlock x:Name="AutoRecordPauseLabel" Text="自動録音 一時停止" FontSize="11" Foreground="White"/>
+                                    <FontIcon x:Name="AutoRecordPauseIcon" Glyph="&#xE769;" FontSize="11.5" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                                    <TextBlock x:Name="AutoRecordPauseLabel" Text="自動録音 一時停止" FontSize="11" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                                 </StackPanel>
                             </Button>
                             <Button Grid.Column="1"
@@ -299,11 +299,11 @@
                                     Click="AutoRecordStopButton_Click"
                                     Padding="6,6"
                                     CornerRadius="8"
-                                    Background="#33FF453A"
-                                    BorderBrush="#40FF453A">
+                                    Background="{StaticResource FuncPinkBgBrush}"
+                                    BorderBrush="{StaticResource FuncPinkBrush}">
                                 <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                    <FontIcon Glyph="&#xE71A;" FontSize="11.5" Foreground="White"/>
-                                    <TextBlock Text="自動録音 停止" FontSize="11" Foreground="White"/>
+                                    <FontIcon Glyph="&#xE71A;" FontSize="11.5" Foreground="{StaticResource FuncPinkBrush}"/>
+                                    <TextBlock Text="自動録音 停止" FontSize="11" Foreground="{StaticResource FuncPinkBrush}"/>
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -316,11 +316,11 @@
                                 Click="PauseResumeButton_Click"
                                 Padding="8,6"
                                 CornerRadius="8"
-                                Background="#24FFFFFF"
-                                BorderBrush="#28FFFFFF">
+                                Background="{StaticResource CapsuleButtonBgBrush}"
+                                BorderBrush="{StaticResource CapsuleButtonBorderBrush}">
                             <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                <FontIcon x:Name="PauseResumeIcon" Glyph="&#xE769;" FontSize="12" Foreground="White"/>
-                                <TextBlock x:Name="PauseResumeLabel" Text="一時停止" FontSize="11.5" Foreground="White"/>
+                                <FontIcon x:Name="PauseResumeIcon" Glyph="&#xE769;" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                                <TextBlock x:Name="PauseResumeLabel" Text="一時停止" FontSize="11.5" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                             </StackPanel>
                         </Button>
                     </Grid>
@@ -331,7 +331,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="録音ソース" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="0" Text="録音ソース" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         <ComboBox x:Name="SourceComboBox"
                                   Grid.Column="1"
                                   Width="140"
@@ -348,7 +348,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="バックグラウンド文字起こし" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="0" Text="バックグラウンド文字起こし" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         <ToggleSwitch x:Name="BackgroundTranscriptToggle"
                                       Grid.Column="1"
                                       OnContent=""
@@ -364,7 +364,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="保存形式" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="0" Text="保存形式" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         <ComboBox x:Name="ExportFormatComboBox"
                                   Grid.Column="1"
                                   Width="140"
@@ -381,7 +381,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="保存するデータ" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="0" Text="保存するデータ" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         <ComboBox x:Name="AutoExportModeComboBox"
                                   Grid.Column="1"
                                   Width="140"
@@ -398,7 +398,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="表示位置" FontSize="12" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="0" Text="表示位置" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         <ComboBox x:Name="PositionComboBox"
                                   Grid.Column="1"
                                   Width="140"
@@ -422,26 +422,26 @@
                         HorizontalAlignment="Stretch"
                         Padding="8,7"
                         CornerRadius="10"
-                        Background="#2EFFFFFF"
-                        BorderBrush="#38FFFFFF"
+                        Background="{StaticResource CapsuleButtonStrongBgBrush}"
+                        BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                         Click="TranscribeFileButton_Click"
                         ToolTipService.ToolTip="WAV / M4A / MP3 ファイルを指定して文字起こし">
                     <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                        <FontIcon Glyph="&#xE8E5;" FontSize="12" Foreground="White"/>
-                        <TextBlock Text="ファイル文字起こし" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                        <FontIcon Glyph="&#xE8E5;" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                        <TextBlock Text="ファイル文字起こし" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                     </StackPanel>
                 </Button>
                 <Button Grid.Column="1"
                         HorizontalAlignment="Stretch"
                         Padding="8,7"
                         CornerRadius="10"
-                        Background="#24FFFFFF"
-                        BorderBrush="#30FFFFFF"
+                        Background="{StaticResource CapsuleButtonBgBrush}"
+                        BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                         Click="OpenDetailedSettingsButton_Click"
                         ToolTipService.ToolTip="クイックアクセスウィンドウの音声設定を開く">
                     <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                        <FontIcon Glyph="&#xE713;" FontSize="12" Foreground="White"/>
-                        <TextBlock Text="詳細設定" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                        <FontIcon Glyph="&#xE713;" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                        <TextBlock Text="詳細設定" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                     </StackPanel>
                 </Button>
             </Grid>
@@ -480,36 +480,36 @@
                     <Button Click="SearchToggleButton_Click"
                             Padding="7,4"
                             CornerRadius="6"
-                            Background="#24FFFFFF"
-                            BorderBrush="#28FFFFFF"
+                            Background="{StaticResource CapsuleButtonBgBrush}"
+                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                             ToolTipService.ToolTip="検索">
-                        <FontIcon Glyph="&#xE721;" FontSize="12" Foreground="White"/>
+                        <FontIcon Glyph="&#xE721;" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                     </Button>
                     <Button Click="CopyTranscriptButton_Click"
                             Padding="7,4"
                             CornerRadius="6"
-                            Background="#24FFFFFF"
-                            BorderBrush="#28FFFFFF"
+                            Background="{StaticResource CapsuleButtonBgBrush}"
+                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                             ToolTipService.ToolTip="文字起こしをコピー">
-                        <FontIcon Glyph="&#xE8C8;" FontSize="12" Foreground="White"/>
+                        <FontIcon Glyph="&#xE8C8;" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                     </Button>
                     <Button Click="SaveTranscriptButton_Click"
                             Padding="7,4"
                             CornerRadius="6"
-                            Background="#24FFFFFF"
-                            BorderBrush="#28FFFFFF"
+                            Background="{StaticResource CapsuleButtonBgBrush}"
+                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                             ToolTipService.ToolTip="テキストファイルとして保存">
-                        <FontIcon Glyph="&#xE74E;" FontSize="12" Foreground="White"/>
+                        <FontIcon Glyph="&#xE74E;" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                     </Button>
                     <Button Click="ClearTranscriptButton_Click"
                             Padding="7,4"
                             CornerRadius="6"
-                            Background="#24FFFFFF"
-                            BorderBrush="#28FFFFFF"
+                            Background="{StaticResource CapsuleButtonBgBrush}"
+                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                             ToolTipService.ToolTip="文字起こしをリセット">
                         <StackPanel Orientation="Horizontal" Spacing="4">
-                            <FontIcon Glyph="&#xE74D;" FontSize="11.5" Foreground="#FFFF6961"/>
-                            <TextBlock Text="リセット" FontSize="11" Foreground="#FFFF6961"/>
+                            <FontIcon Glyph="&#xE74D;" FontSize="11.5" Foreground="{StaticResource FuncPinkBrush}"/>
+                            <TextBlock Text="リセット" FontSize="11" Foreground="{StaticResource FuncPinkBrush}"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -531,9 +531,9 @@
                             Click="CloseSearchButton_Click"
                             Padding="6,4"
                             CornerRadius="6"
-                            Background="#24FFFFFF"
-                            BorderBrush="#28FFFFFF">
-                        <FontIcon Glyph="&#xE711;" FontSize="10.5" Foreground="White"/>
+                            Background="{StaticResource CapsuleButtonBgBrush}"
+                            BorderBrush="{StaticResource CapsuleButtonBorderBrush}">
+                        <FontIcon Glyph="&#xE711;" FontSize="10.5" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                     </Button>
                 </Grid>
 
@@ -542,7 +542,7 @@
                             Spacing="8"
                             Visibility="Collapsed">
                     <ProgressRing x:Name="CapsuleModelLoadingRing" Width="15" Height="15" IsActive="False"/>
-                    <TextBlock Text="AIモデルを読み込み中..." FontSize="11.5" Foreground="#CCFFFFFF" VerticalAlignment="Center"/>
+                    <TextBlock Text="AIモデルを読み込み中..." FontSize="11.5" Foreground="{StaticResource CapsuleTextSecondaryBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
 
                 <Grid x:Name="CapsuleFileProgressBarGrid" ColumnSpacing="8" Visibility="Collapsed">
@@ -551,7 +551,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <ProgressBar x:Name="CapsuleFileProgressBar" Grid.Column="0" Minimum="0" Maximum="100" VerticalAlignment="Center"/>
-                    <Button Grid.Column="1" Content="キャンセル" Click="CancelFileTranscriptionButton_Click" Padding="8,2" CornerRadius="6" FontSize="11" Background="#33FF453A" Foreground="White"/>
+                    <Button Grid.Column="1" Content="キャンセル" Click="CancelFileTranscriptionButton_Click" Padding="8,2" CornerRadius="6" FontSize="11" Background="{StaticResource FuncPinkBgBrush}" Foreground="{StaticResource FuncPinkBrush}"/>
                 </Grid>
             </StackPanel>
 
@@ -577,13 +577,13 @@
                                                        Text="{x:Bind SpeakerBadge}"
                                                        FontSize="11"
                                                        FontWeight="SemiBold"
-                                                       Foreground="#FF70D6FF"/>
+                                                       Foreground="{StaticResource FuncBlueBrush}"/>
                                         </Button>
                                         <TextBlock x:Name="CapsuleSegmentBodyText"
                                                    Text="{x:Bind Text}"
                                                    FontSize="13"
                                                    LineHeight="20"
-                                                   Foreground="White"
+                                                   Foreground="{StaticResource CapsuleTextPrimaryBrush}"
                                                    TextWrapping="Wrap"
                                                    IsTextSelectionEnabled="True"/>
                                     </StackPanel>
@@ -594,7 +594,7 @@
                         <!-- 認識中の仮テキスト -->
                         <TextBlock x:Name="DraftTextBlock"
                                    FontSize="12"
-                                   Foreground="#AAFFFFFF"
+                                   Foreground="{StaticResource CapsuleTextTertiaryBrush}"
                                    FontStyle="Italic"
                                    TextWrapping="Wrap"
                                    Visibility="Collapsed"/>
@@ -607,10 +607,10 @@
                             VerticalAlignment="Center"
                             Padding="16"
                             Visibility="Collapsed">
-                    <FontIcon Glyph="&#xE8D2;" FontSize="26" Foreground="#88FFFFFF" HorizontalAlignment="Center"/>
+                    <FontIcon Glyph="&#xE8D2;" FontSize="26" Foreground="{StaticResource CapsuleTextTertiaryBrush}" HorizontalAlignment="Center"/>
                     <TextBlock Text="文字起こしを開始すると、ここにリアルタイムでテキストが表示されます"
                                FontSize="12"
-                               Foreground="#B3FFFFFF"
+                               Foreground="{StaticResource CapsuleTextSecondaryBrush}"
                                TextAlignment="Center"
                                TextWrapping="Wrap"
                                MaxWidth="280"/>
@@ -632,7 +632,7 @@
                        Grid.Row="3"
                        Text="リアルタイム文字起こし稼働中"
                        FontSize="11"
-                       Foreground="#88FFFFFF"
+                       Foreground="{StaticResource CapsuleTextTertiaryBrush}"
                        VerticalAlignment="Center"
                        TextTrimming="CharacterEllipsis"/>
         </Grid>

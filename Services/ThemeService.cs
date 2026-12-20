@@ -233,9 +233,27 @@ namespace Caiqelle.Services
                 SetOrUpdateBrush(resources, "FluentCardStrokeBrush", Color.FromArgb(0x18, 255, 255, 255));
                 SetOrUpdateBrush(resources, "FluentSurfaceStrokeBrush", Color.FromArgb(0x28, 255, 255, 255));
 
-                // 削除・解除等の危険操作用カラー（ダーク背景で高コントラスト）
+                // 削除・解除等の危険操作・機能別カラー（ダーク背景で高コントラスト）
                 SetOrUpdateBrush(resources, "FuncPinkBrush", Color.FromArgb(255, 255, 117, 138));
                 SetOrUpdateBrush(resources, "FuncPinkBgBrush", Color.FromArgb(0x28, 255, 92, 130));
+                SetOrUpdateBrush(resources, "FuncGreenBrush", Color.FromArgb(255, 0, 242, 133));
+                SetOrUpdateBrush(resources, "FuncGreenBgBrush", Color.FromArgb(0x2E, 0, 242, 133));
+                SetOrUpdateBrush(resources, "FuncBlueBrush", Color.FromArgb(255, 94, 162, 255));
+                SetOrUpdateBrush(resources, "FuncBlueBgBrush", Color.FromArgb(0x2E, 94, 162, 255));
+                SetOrUpdateBrush(resources, "FuncOrangeBrush", Color.FromArgb(255, 255, 162, 36));
+                SetOrUpdateBrush(resources, "FuncOrangeBgBrush", Color.FromArgb(0x2E, 255, 162, 36));
+
+                // カプセル／ノッチ UI ダークモード専用ブラシ
+                SetOrUpdateBrush(resources, "CapsuleTextPrimaryBrush", Color.FromArgb(255, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleTextSecondaryBrush", Color.FromArgb(0xCC, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleTextTertiaryBrush", Color.FromArgb(0xA8, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleSurfaceBgBrush", Color.FromArgb(0x1F, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleSurfaceSubtleBgBrush", Color.FromArgb(0x14, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleButtonBgBrush", Color.FromArgb(0x24, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleButtonStrongBgBrush", Color.FromArgb(0x2E, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleButtonBorderBrush", Color.FromArgb(0x28, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", Color.FromArgb(255, 0xFF, 0x8C, 0xA3));
+                SetOrUpdateBrush(resources, "CapsuleStopButtonBgBrush", Color.FromArgb(0xE6, 0xFF, 0x3B, 0x30));
 
                 // Bento UI ダークモード専用ブラシ（クリムゾンレッド統一）
                 SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x66, 0xE1, 0x1D, 0x48));
@@ -268,9 +286,27 @@ namespace Caiqelle.Services
                 SetOrUpdateBrush(resources, "FluentCardStrokeBrush", Color.FromArgb(0x14, 0, 0, 0));
                 SetOrUpdateBrush(resources, "FluentSurfaceStrokeBrush", Color.FromArgb(0x22, 0, 0, 0));
 
-                // 削除・解除等の危険操作用カラー（ライト背景で高コントラスト）
+                // 削除・解除等の危険操作・機能別カラー（ライト背景で落ち着いた高コントラスト）
                 SetOrUpdateBrush(resources, "FuncPinkBrush", Color.FromArgb(255, 190, 18, 60));
                 SetOrUpdateBrush(resources, "FuncPinkBgBrush", Color.FromArgb(0x18, 190, 18, 60));
+                SetOrUpdateBrush(resources, "FuncGreenBrush", Color.FromArgb(255, 21, 128, 61));
+                SetOrUpdateBrush(resources, "FuncGreenBgBrush", Color.FromArgb(0x1A, 21, 128, 61));
+                SetOrUpdateBrush(resources, "FuncBlueBrush", Color.FromArgb(255, 29, 78, 216));
+                SetOrUpdateBrush(resources, "FuncBlueBgBrush", Color.FromArgb(0x18, 29, 78, 216));
+                SetOrUpdateBrush(resources, "FuncOrangeBrush", Color.FromArgb(255, 180, 83, 9));
+                SetOrUpdateBrush(resources, "FuncOrangeBgBrush", Color.FromArgb(0x1A, 180, 83, 9));
+
+                // カプセル／ノッチ UI ライトモード専用ブラシ
+                SetOrUpdateBrush(resources, "CapsuleTextPrimaryBrush", Color.FromArgb(255, 24, 24, 27));
+                SetOrUpdateBrush(resources, "CapsuleTextSecondaryBrush", Color.FromArgb(255, 82, 82, 91));
+                SetOrUpdateBrush(resources, "CapsuleTextTertiaryBrush", Color.FromArgb(255, 113, 113, 122));
+                SetOrUpdateBrush(resources, "CapsuleSurfaceBgBrush", Color.FromArgb(0x0F, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleSurfaceSubtleBgBrush", Color.FromArgb(0x0A, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleButtonBgBrush", Color.FromArgb(0x12, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleButtonStrongBgBrush", Color.FromArgb(0x1C, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleButtonBorderBrush", Color.FromArgb(0x18, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", Color.FromArgb(255, 190, 18, 60));
+                SetOrUpdateBrush(resources, "CapsuleStopButtonBgBrush", Color.FromArgb(255, 220, 38, 38));
 
                 // Bento UI ライトモード専用ブラシ（クリーンな白カード＋深紅クリムゾンヒーローで引き締め）
                 SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x38, 0x88, 0x13, 0x37));
@@ -398,11 +434,38 @@ namespace Caiqelle.Services
         {
             try
             {
+                bool isDark = IsDarkActive;
                 root.RequestedTheme = EffectiveElementTheme;
                 IntPtr hwnd = WindowNative.GetWindowHandle(window);
-                int useDark = IsDarkActive ? 1 : 0;
+                int useDark = isDark ? 1 : 0;
                 const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
                 DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
+
+                // タイトルバーの最小化・最大化・閉じるボタン色をテーマに同期（ライト時は黒色）
+                if (window.AppWindow?.TitleBar is { } titleBar)
+                {
+                    titleBar.ButtonBackgroundColor = Colors.Transparent;
+                    titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+
+                    if (isDark)
+                    {
+                        titleBar.ButtonForegroundColor = Colors.White;
+                        titleBar.ButtonHoverForegroundColor = Colors.White;
+                        titleBar.ButtonHoverBackgroundColor = Color.FromArgb(0x1F, 255, 255, 255);
+                        titleBar.ButtonPressedForegroundColor = Colors.White;
+                        titleBar.ButtonPressedBackgroundColor = Color.FromArgb(0x30, 255, 255, 255);
+                        titleBar.ButtonInactiveForegroundColor = Color.FromArgb(255, 161, 161, 170);
+                    }
+                    else
+                    {
+                        titleBar.ButtonForegroundColor = Colors.Black;
+                        titleBar.ButtonHoverForegroundColor = Colors.Black;
+                        titleBar.ButtonHoverBackgroundColor = Color.FromArgb(0x14, 0, 0, 0);
+                        titleBar.ButtonPressedForegroundColor = Colors.Black;
+                        titleBar.ButtonPressedBackgroundColor = Color.FromArgb(0x22, 0, 0, 0);
+                        titleBar.ButtonInactiveForegroundColor = Color.FromArgb(255, 82, 82, 91);
+                    }
+                }
             }
             catch { }
         }

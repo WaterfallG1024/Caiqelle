@@ -232,7 +232,7 @@ namespace Caiqelle.Tests
                 Assert.NotNull(mgr.ActionUrlWhitelist);
                 Assert.NotNull(mgr.ActionMappings);
                 Assert.Equal(100, mgr.JpegQuality);
-                Assert.Equal(10, mgr.RewindDurationSeconds);
+                Assert.Equal(3, mgr.RewindDurationSeconds);
                 Assert.NotNull(mgr.RewindToggleShortcut);
                 Assert.NotNull(mgr.AutoCopyToggleShortcut);
             }

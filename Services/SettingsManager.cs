@@ -825,7 +825,8 @@ namespace Caiqelle.Services
             data.RewindQuality = string.IsNullOrWhiteSpace(data.RewindQuality) ? "FulHD" : data.RewindQuality;
             data.ImageFormat = string.IsNullOrWhiteSpace(data.ImageFormat) ? "PNG" : data.ImageFormat;
             data.JpegQuality = Math.Clamp(data.JpegQuality, 1, 100);
-            data.RewindDurationSeconds = Math.Clamp(data.RewindDurationSeconds, 10, 300);
+            data.RewindDurationSeconds = Math.Clamp(data.RewindDurationSeconds, 3, 1200);
+            data.RewindCaptureIntervalSeconds = Math.Clamp(data.RewindCaptureIntervalSeconds, 1, 5);
             data.AutoSaveRegionFolderName ??= string.Empty;
             data.AutoSaveWindowFolderName ??= string.Empty;
             data.AutoSaveFullscreenFolderName ??= string.Empty;

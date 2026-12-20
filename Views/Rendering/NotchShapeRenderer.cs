@@ -65,6 +65,10 @@ namespace Caiqelle.Views.Rendering
         private readonly GradientStop _rimStop1;
         private readonly GradientStop _rimStop2;
 
+        private bool _isDark = true;
+        private QuickAccessWindowPosition _currentPosition = QuickAccessWindowPosition.Center;
+        private bool _currentIsNotch = false;
+
         public Path AccentPath => _accentPath;
 
         public NotchShapeRenderer(Panel hostPanel)
@@ -176,7 +180,8 @@ namespace Caiqelle.Views.Rendering
             {
                 Data = _rimGeom,
                 Stroke = _rimBrush,
-                StrokeThickness = 1.0,
+                StrokeThickness = 0,
+                Visibility = Visibility.Collapsed,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
                 Stretch = Stretch.None,
@@ -189,7 +194,8 @@ namespace Caiqelle.Views.Rendering
             {
                 Data = _accentGeom,
                 Stroke = _accentBrush,
-                StrokeThickness = 1.3,
+                StrokeThickness = 0,
+                Visibility = Visibility.Collapsed,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
                 Stretch = Stretch.None,
@@ -220,30 +226,59 @@ namespace Caiqelle.Views.Rendering
             _accentPath.StrokeThickness = thickness;
         }
 
+        /// <summary>
+        /// ライト／ダークモードを切り替えてノッチ／パネル背景色とリム輪郭を再適用する
+        /// </summary>
+        public void SetTheme(bool isDark)
+        {
+            _isDark = isDark;
+            UpdateOrientation(_currentPosition, _currentIsNotch);
+        }
+
         public void UpdateOrientation(QuickAccessWindowPosition position, bool isNotch)
         {
+            _currentPosition = position;
+            _currentIsNotch = isNotch;
+
             if (!isNotch)
             {
                 _fillBrush.StartPoint = new Point(0.5, 0.0);
                 _fillBrush.EndPoint = new Point(0.5, 1.0);
-                _fillStop0.Color = Color.FromArgb(0xF6, 0x16, 0x16, 0x1A);
-                _fillStop1.Offset = 0.55;
-                _fillStop1.Color = Color.FromArgb(0xF8, 0x13, 0x13, 0x17);
-                _fillStop2.Color = Color.FromArgb(0xFA, 0x11, 0x11, 0x15);
-
                 _rimBrush.StartPoint = new Point(0.5, 0.0);
                 _rimBrush.EndPoint = new Point(0.5, 1.0);
-                _rimStop0.Color = Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF);
-                _rimStop1.Offset = 0.35;
-                _rimStop1.Color = Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
-                _rimStop2.Color = Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF);
+
+                if (_isDark)
+                {
+                    _fillStop0.Color = Color.FromArgb(0xF6, 0x16, 0x16, 0x1A);
+                    _fillStop1.Offset = 0.55;
+                    _fillStop1.Color = Color.FromArgb(0xF8, 0x13, 0x13, 0x17);
+                    _fillStop2.Color = Color.FromArgb(0xFA, 0x11, 0x11, 0x15);
+
+                    _rimStop0.Color = Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF);
+                    _rimStop1.Offset = 0.35;
+                    _rimStop1.Color = Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
+                    _rimStop2.Color = Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF);
+                }
+                else
+                {
+                    // ライトモード: 清潔感のあるニュートラルライトサーフェス＋極細ヘアライン枠
+                    _fillStop0.Color = Color.FromArgb(0xFC, 0xFB, 0xFB, 0xFD);
+                    _fillStop1.Offset = 0.55;
+                    _fillStop1.Color = Color.FromArgb(0xFA, 0xF5, 0xF6, 0xF8);
+                    _fillStop2.Color = Color.FromArgb(0xFA, 0xF1, 0xF2, 0xF5);
+
+                    _rimStop0.Color = Color.FromArgb(0x1E, 0x00, 0x00, 0x00);
+                    _rimStop1.Offset = 0.35;
+                    _rimStop1.Color = Color.FromArgb(0x16, 0x00, 0x00, 0x00);
+                    _rimStop2.Color = Color.FromArgb(0x18, 0x00, 0x00, 0x00);
+                }
 
                 _rimFigure.IsClosed = true;
                 _accentFigure.IsClosed = true;
                 return;
             }
 
-            // ディスプレイベゼル一体型のオニキスノッチ（ベゼル辺オープン）
+            // 画面端ノッチ（ベゼル辺オープン）
             (Point start, Point end) = position switch
             {
                 QuickAccessWindowPosition.Top => (new Point(0.5, 0.0), new Point(0.5, 1.0)),
@@ -255,17 +290,34 @@ namespace Caiqelle.Views.Rendering
 
             _fillBrush.StartPoint = start;
             _fillBrush.EndPoint = end;
-            _fillStop0.Color = Color.FromArgb(0xFF, 0x00, 0x00, 0x00);
-            _fillStop1.Offset = 0.65;
-            _fillStop1.Color = Color.FromArgb(0xFE, 0x08, 0x06, 0x09);
-            _fillStop2.Color = Color.FromArgb(0xFA, 0x16, 0x09, 0x0E);
-
             _rimBrush.StartPoint = start;
             _rimBrush.EndPoint = end;
-            _rimStop0.Color = Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF);
-            _rimStop1.Offset = 0.18;
-            _rimStop1.Color = Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF);
-            _rimStop2.Color = Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF);
+
+            if (_isDark)
+            {
+                _fillStop0.Color = Color.FromArgb(0xFF, 0x05, 0x05, 0x07);
+                _fillStop1.Offset = 0.65;
+                _fillStop1.Color = Color.FromArgb(0xFC, 0x0C, 0x0C, 0x10);
+                _fillStop2.Color = Color.FromArgb(0xFA, 0x14, 0x14, 0x18);
+
+                _rimStop0.Color = Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF);
+                _rimStop1.Offset = 0.18;
+                _rimStop1.Color = Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF);
+                _rimStop2.Color = Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF);
+            }
+            else
+            {
+                // ライトモード: 自然な白系フロストサーフェス＋淡いニュートラル輪郭
+                _fillStop0.Color = Color.FromArgb(0xFF, 0xFC, 0xFC, 0xFE);
+                _fillStop1.Offset = 0.65;
+                _fillStop1.Color = Color.FromArgb(0xFE, 0xF6, 0xF7, 0xF9);
+                _fillStop2.Color = Color.FromArgb(0xFC, 0xF0, 0xF2, 0xF5);
+
+                _rimStop0.Color = Color.FromArgb(0x00, 0x00, 0x00, 0x00);
+                _rimStop1.Offset = 0.18;
+                _rimStop1.Color = Color.FromArgb(0x14, 0x00, 0x00, 0x00);
+                _rimStop2.Color = Color.FromArgb(0x22, 0x00, 0x00, 0x00);
+            }
 
             _rimFigure.IsClosed = false;
             _accentFigure.IsClosed = false;

@@ -392,11 +392,11 @@ namespace Caiqelle.ViewModels
 
         public ObservableCollection<SelectableOption> RewindIntervalOptions { get; } = new()
         {
-            new SelectableOption("1秒（標準）", "1"),
-            new SelectableOption("2秒（約1/2省メモリ）", "2"),
-            new SelectableOption("3秒（約1/3省メモリ）", "3"),
-            new SelectableOption("4秒（約1/4省メモリ）", "4"),
-            new SelectableOption("5秒（約1/5省メモリ）", "5")
+            new SelectableOption("1秒(デフォルト)", "1"),
+            new SelectableOption("2秒", "2"),
+            new SelectableOption("3秒", "3"),
+            new SelectableOption("4秒", "4"),
+            new SelectableOption("5秒", "5")
         };
 
         [ObservableProperty]
@@ -418,10 +418,10 @@ namespace Caiqelle.ViewModels
 
         public ObservableCollection<SelectableOption> ImageCompressionOptions { get; } = new()
         {
-            new SelectableOption("最高画質(100)", "100"),
-            new SelectableOption("高画質(90)", "90"),
-            new SelectableOption("標準(70)", "70"),
-            new SelectableOption("低画質(50)", "50")
+            new SelectableOption("最高画質(100%)", "100"),
+            new SelectableOption("高画質(90%)", "90"),
+            new SelectableOption("標準(70%)", "70"),
+            new SelectableOption("低画質(50%)", "50")
         };
 
         [ObservableProperty]

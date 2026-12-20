@@ -43,6 +43,7 @@ namespace Caiqelle
         private readonly IntPtr _hwnd;
         private readonly AppWindow _appWindow;
         private readonly MorphShellController _morphController;
+        private readonly ThemeService? _themeService;
 
         private FolderSelectionControl? _hubFolderSelector;
         private ManagementHubControl? _hubManagementView;
@@ -65,6 +66,7 @@ namespace Caiqelle
 
             if (app.Services.GetService(typeof(ThemeService)) is ThemeService themeService)
             {
+                _themeService = themeService;
                 themeService.RegisterWindow(this, RootGrid);
             }
 
@@ -95,9 +97,14 @@ namespace Caiqelle
             _morphController.GeometrySettled += (rect, cornerRadius) => ApplyWindowRegion(rect, cornerRadius);
 
             var pos = app.Services.GetRequiredService<SettingsManager>().QuickAccessPosition;
+            _morphController.SetTheme(_themeService?.IsDarkActive ?? true);
             _morphController.SetPosition(pos, immediate: true);
             _morphController.ApplyGeometryImmediate(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip);
 
+            if (_themeService != null)
+            {
+                _themeService.AppThemeChanged += OnAppThemeChanged;
+            }
             ViewModel.StatusLayoutChanged += OnLauncherStatusLayoutChanged;
             this.Closed += MainWindow_Closed;
             this.Activated += MainWindow_Activated;
@@ -551,10 +558,19 @@ namespace Caiqelle
             ShellRoot.Opacity = 1;
         }
 
+        private void OnAppThemeChanged(ElementTheme theme)
+        {
+            _morphController.SetTheme(_themeService?.IsDarkActive ?? true);
+        }
+
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
             if (((App)Application.Current).IsShuttingDown)
             {
+                if (_themeService != null)
+                {
+                    _themeService.AppThemeChanged -= OnAppThemeChanged;
+                }
                 ViewModel.StatusLayoutChanged -= OnLauncherStatusLayoutChanged;
                 ViewModel.Dispose();
                 return;

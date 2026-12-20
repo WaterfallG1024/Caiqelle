@@ -15,6 +15,9 @@
     </Window.SystemBackdrop>
 
     <Grid x:Name="RootGrid" Background="Transparent" IsTabStop="True" UseSystemFocusVisuals="False" KeyDown="EditorWindow_KeyDown">
+        <Grid.Resources>
+            <Style TargetType="ToggleButton" BasedOn="{StaticResource ToolbarToggleButtonStyle}" />
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -48,13 +51,15 @@
                     <ThemeShadow />
                 </Grid.Shadow>
                 <!-- UIElement translation is needed for ThemeShadow to show up in Z space -->
-                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" 
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1" CornerRadius="8" Padding="6,4" Translation="0,0,16">
+                <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                        BorderThickness="0" CornerRadius="10" Padding="6,4">
                     <StackPanel Orientation="Horizontal" Spacing="4">
                         <!-- Drawing Tools (Top Bar) -->
                         <ToggleButton x:Name="MoveBtn" ToolTipService.ToolTip="移動・拡大縮小 (手のひら)" Width="34" Height="34" Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="0" Command="{x:Bind ViewModel.SelectToolCommand}" CommandParameter="Move" IsChecked="{x:Bind ViewModel.IsMoveSelected, Mode=OneWay}" Click="ToolToggleButton_Click">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE815;" FontSize="16" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" />
+                        </ToggleButton>
+                        <ToggleButton x:Name="CropBtn" ToolTipService.ToolTip="切り取り" Width="34" Height="34" Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="0" Command="{x:Bind ViewModel.SelectToolCommand}" CommandParameter="Crop" IsChecked="{x:Bind ViewModel.IsCropSelected, Mode=OneWay}" Click="ToolToggleButton_Click">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE7A8;" FontSize="16" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" />
                         </ToggleButton>
                         <ToggleButton x:Name="PenBtn" ToolTipService.ToolTip="ペン" Width="34" Height="34" Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="0" Command="{x:Bind ViewModel.SelectToolCommand}" CommandParameter="Pen" IsChecked="{x:Bind ViewModel.IsPenSelected, Mode=OneWay}" Click="ToolToggleButton_Click">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xED63;" FontSize="16" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" />
@@ -66,11 +71,11 @@
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF146;" FontSize="16" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" />
                         </ToggleButton>
 
-                        <Rectangle Width="1" Height="18" Fill="{StaticResource FluentSurfaceContainerLowBrush}" Margin="4,0" VerticalAlignment="Center" />
+                        <Rectangle Width="1" Height="18" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="4,0" VerticalAlignment="Center" />
 
                         <!-- Color Picker Button (Clean Squircle No Clip) -->
                         <Button x:Name="ColorBtn" ToolTipService.ToolTip="色選択" Width="34" Height="34" Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="0">
-                            <Border x:Name="ColorPreviewBorder" Width="18" Height="18" CornerRadius="5" Background="{x:Bind ViewModel.SelectedColorBrush, Mode=OneWay}" BorderThickness="0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border x:Name="ColorPreviewBorder" Width="18" Height="18" CornerRadius="5" Background="{x:Bind ViewModel.SelectedColorBrush, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             <Button.Flyout>
                                 <Flyout>
                                     <ColorPicker x:Name="EditorColorPicker" 
@@ -87,7 +92,7 @@
                             </Button.Flyout>
                         </Button>
 
-                        <Rectangle Width="1" Height="18" Fill="{StaticResource FluentSurfaceContainerLowBrush}" Margin="4,0" VerticalAlignment="Center" />
+                        <Rectangle Width="1" Height="18" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="4,0" VerticalAlignment="Center" />
 
                         <!-- Undo / Redo -->
                         <Button x:Name="UndoBtn" ToolTipService.ToolTip="元に戻す (Ctrl+Z)" Width="34" Height="34" Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="0" Command="{x:Bind ViewModel.UndoCommand}">
@@ -101,7 +106,7 @@
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE75C;" FontSize="16" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" />
                         </ToggleButton>
 
-                        <Rectangle Width="1" Height="18" Fill="{StaticResource FluentSurfaceContainerLowBrush}" Margin="4,0" VerticalAlignment="Center" />
+                        <Rectangle Width="1" Height="18" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="4,0" VerticalAlignment="Center" />
                         
                         <Button x:Name="CopyButton" ToolTipService.ToolTip="コピー(またはCtrl + C)" Width="34" Height="34" Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="0" Command="{x:Bind ViewModel.CopyCommand}">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C8;" FontSize="16" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" />
@@ -141,11 +146,10 @@
             <Grid.Shadow>
                 <ThemeShadow />
             </Grid.Shadow>
-            <Border Background="{StaticResource FluentSurfaceContainerHighestBrush}"
+            <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderThickness="0"
-                    CornerRadius="12"
-                    Padding="8,4"
-                    Translation="0,0,16">
+                    CornerRadius="10"
+                    Padding="8,4">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Button ToolTipService.ToolTip="縮小" Width="30" Height="30" Background="Transparent" BorderThickness="0" CornerRadius="6" Padding="0" Click="ZoomOutBtn_Click">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE71F;" FontSize="14" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" />
@@ -159,6 +163,40 @@
             </Border>
         </Grid>
 
+        <!-- Crop Sub-Toolbar (2nd Row) -->
+        <Grid Grid.Row="1"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Top"
+              Margin="0,8,0,0"
+              Visibility="{x:Bind ViewModel.IsCropSelected, Mode=OneWay}">
+            <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    BorderThickness="0"
+                    CornerRadius="10"
+                    Padding="10,4">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE7A8;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="{x:Bind ViewModel.CropSizeText, Mode=OneWay}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                               MinWidth="120"
+                               VerticalAlignment="Center" />
+                    <Button Content="適用"
+                            Style="{StaticResource FluentFilledPrimaryButtonStyle}"
+                            Padding="10,4"
+                            FontSize="12"
+                            Command="{x:Bind ViewModel.ApplyCropCommand}"
+                            ToolTipService.ToolTip="選択範囲で切り取り (Enter)" />
+                    <Button Content="キャンセル"
+                            Style="{StaticResource FluentPillTonalButtonStyle}"
+                            Padding="10,4"
+                            FontSize="12"
+                            Command="{x:Bind ViewModel.CancelCropCommand}"
+                            ToolTipService.ToolTip="選択範囲を解除 (Esc)" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <!-- Pen Sub-Toolbar (2nd Row) -->
         <Grid Grid.Row="1"
               HorizontalAlignment="Center"
@@ -168,11 +206,10 @@
             <Grid.Shadow>
                 <ThemeShadow />
             </Grid.Shadow>
-            <Border Background="{StaticResource FluentSurfaceContainerHighestBrush}"
+            <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderThickness="0"
-                    CornerRadius="12"
-                    Padding="12,4"
-                    Translation="0,0,16">
+                    CornerRadius="10"
+                    Padding="12,4">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xED63;" FontSize="14" Foreground="{StaticResource AfterGlowTextSecondaryBrush}" />
                     <TextBlock Text="太さ" FontSize="12" Foreground="{StaticResource AfterGlowTextSecondaryBrush}" VerticalAlignment="Center" />
@@ -202,11 +239,10 @@
             <Grid.Shadow>
                 <ThemeShadow />
             </Grid.Shadow>
-            <Border Background="{StaticResource FluentSurfaceContainerHighestBrush}"
+            <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderThickness="0"
-                    CornerRadius="12"
-                    Padding="8,4"
-                    Translation="0,0,16">
+                    CornerRadius="10"
+                    Padding="8,4">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                     <ToggleButton x:Name="RectBtn" ToolTipService.ToolTip="四角形" Width="34" Height="34" Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="0" Command="{x:Bind ViewModel.SelectToolCommand}" CommandParameter="Rect" IsChecked="{x:Bind ViewModel.IsRectSelected, Mode=OneWay}" Click="ToolToggleButton_Click">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE739;" FontSize="16" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" />
@@ -224,7 +260,7 @@
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE742;" FontSize="16" Foreground="{StaticResource AfterGlowTextPrimaryBrush}" />
                     </ToggleButton>
 
-                    <Rectangle Width="1" Height="18" Fill="{StaticResource FluentSurfaceContainerLowBrush}" Margin="4,0" VerticalAlignment="Center" />
+                    <Rectangle Width="1" Height="18" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="4,0" VerticalAlignment="Center" />
 
                     <ToggleButton x:Name="FillBtn" ToolTipService.ToolTip="図形の塗りつぶし（四角形・楕円のみ）" Height="34" Background="Transparent" Foreground="{ThemeResource TextFillColorPrimaryBrush}" BorderThickness="0" CornerRadius="8" Padding="10,0" IsChecked="{x:Bind ViewModel.IsFillEnabled, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.IsFillCapable, Mode=OneWay}">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -245,11 +281,10 @@
             <Grid.Shadow>
                 <ThemeShadow />
             </Grid.Shadow>
-            <Border Background="{StaticResource FluentSurfaceContainerHighestBrush}"
+            <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderThickness="0"
-                    CornerRadius="12"
-                    Padding="8,4"
-                    Translation="0,0,16">
+                    CornerRadius="10"
+                    Padding="8,4">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                     <ToggleButton x:Name="EraseModeBtn" ToolTipService.ToolTip="描画物をクリックして削除" Height="34" Background="Transparent" Foreground="{ThemeResource TextFillColorPrimaryBrush}" BorderThickness="0" CornerRadius="8" Padding="10,0" IsChecked="True" Click="ToolToggleButton_Click">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -258,7 +293,7 @@
                         </StackPanel>
                     </ToggleButton>
 
-                    <Rectangle Width="1" Height="18" Fill="{StaticResource FluentSurfaceContainerLowBrush}" Margin="4,0" VerticalAlignment="Center" />
+                    <Rectangle Width="1" Height="18" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="4,0" VerticalAlignment="Center" />
 
                     <Button x:Name="ClearAllBtn" ToolTipService.ToolTip="編集をすべて消去" Height="34" Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="10,0" Command="{x:Bind ViewModel.ClearCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">

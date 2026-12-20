@@ -1072,7 +1072,7 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <FontIcon Grid.Column="0" FontFamily="Segoe Fluent Icons" Glyph="&#xE7BA;" FontSize="14" Foreground="#FFB900" VerticalAlignment="Center" />
+                                        <FontIcon Grid.Column="0" FontFamily="Segoe Fluent Icons" Glyph="&#xE7BA;" FontSize="14" Foreground="{StaticResource FuncOrangeBrush}" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Text="StickyTextは非推奨機能です。v0.7.0で削除されます" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     </Grid>
                                 </Border>

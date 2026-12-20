@@ -32,8 +32,21 @@ namespace Caiqelle.Views.Capsule
 
         private static readonly SolidColorBrush RecordingDotBrush = new(Color.FromArgb(255, 255, 69, 58));
         private static readonly SolidColorBrush PausedDotBrush = new(Color.FromArgb(255, 255, 159, 10));
-        private static readonly SolidColorBrush ActiveBarBrush = new(Color.FromArgb(235, 255, 255, 255));
-        private static readonly SolidColorBrush PausedBarBrush = new(Color.FromArgb(140, 255, 255, 255));
+        private static readonly SolidColorBrush FallbackActiveBarBrush = new(Color.FromArgb(235, 255, 255, 255));
+        private static readonly SolidColorBrush FallbackPausedBarBrush = new(Color.FromArgb(140, 255, 255, 255));
+
+        private static Brush ResolveBarBrush(bool isPaused)
+        {
+            string key = isPaused ? "CapsuleTextTertiaryBrush" : "CapsuleTextPrimaryBrush";
+            if (Application.Current?.Resources.TryGetValue(key, out var obj) == true && obj is Brush brush)
+            {
+                return brush;
+            }
+            return isPaused ? FallbackPausedBarBrush : FallbackActiveBarBrush;
+        }
+
+        private static Brush ActiveBarBrush => ResolveBarBrush(false);
+        private static Brush PausedBarBrush => ResolveBarBrush(true);
 
         public event Action? WaveAreaClicked;
         public event Action? StopClicked;

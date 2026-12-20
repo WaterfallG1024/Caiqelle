@@ -242,7 +242,7 @@ namespace Caiqelle.Views
             PositionBottomRight();
             _isVisible = true;
             _appWindow.Show(false);
-            NotificationNativeMethods.SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            NotificationNativeMethods.SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
             HideToastStoryboard.Stop();
             ShowToastStoryboard.Stop();
             ShowToastStoryboard.Begin();
