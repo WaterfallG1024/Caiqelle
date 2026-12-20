@@ -29,6 +29,8 @@ namespace Caiqelle
     {
         private const float LauncherWidthDip = 580f;
         private const float LauncherHeightDip = 412f;
+        private const float LauncherOneStatusRowExtraDip = 56f;
+        private const float LauncherTwoStatusRowsExtraDip = 104f;
         private const float ManagementWidthDip = 580f;
         private const float ManagementHeightDip = 670f;
         private const float FolderWidthDip = 406f;
@@ -94,8 +96,9 @@ namespace Caiqelle
 
             var pos = app.Services.GetRequiredService<SettingsManager>().QuickAccessPosition;
             _morphController.SetPosition(pos, immediate: true);
-            _morphController.ApplyGeometryImmediate(LauncherWidthDip, LauncherHeightDip, DefaultCornerRadiusDip);
+            _morphController.ApplyGeometryImmediate(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip);
 
+            ViewModel.StatusLayoutChanged += OnLauncherStatusLayoutChanged;
             this.Closed += MainWindow_Closed;
             this.Activated += MainWindow_Activated;
 
@@ -304,12 +307,32 @@ namespace Caiqelle
             TransitionToManagementInPlace(targetTab);
         }
 
+        private float GetLauncherTargetHeight()
+        {
+            return ViewModel.VisibleStatusRowCount switch
+            {
+                >= 2 => LauncherHeightDip + LauncherTwoStatusRowsExtraDip,
+                1 => LauncherHeightDip + LauncherOneStatusRowExtraDip,
+                _ => LauncherHeightDip
+            };
+        }
+
+        private void OnLauncherStatusLayoutChanged(int rowCount)
+        {
+            if (CurrentMode == MainHubMode.Launcher && _appWindow.IsVisible)
+            {
+                ClearWindowRegionForAnimation();
+                _morphController.TransitionTo(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip, immediate: false);
+            }
+        }
+
         private void TransitionToLauncherInPlace()
         {
             _hubFolderSelector?.CancelActiveSelection();
+            ViewModel.RefreshStatusCards();
             ClearWindowRegionForAnimation();
             SwitchVisualLayers(MainHubMode.Launcher, immediate: false);
-            _morphController.TransitionTo(LauncherWidthDip, LauncherHeightDip, DefaultCornerRadiusDip, immediate: false);
+            _morphController.TransitionTo(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip, immediate: false);
             RootGrid.Focus(FocusState.Programmatic);
         }
 
@@ -351,7 +374,9 @@ namespace Caiqelle
             {
                 PositionHostWindow(useCursorMonitor: true);
                 SyncTabBarSelection(MainHubMode.Launcher);
-                _morphController.ApplyGeometryImmediate(LauncherWidthDip, LauncherHeightDip, DefaultCornerRadiusDip);
+                ViewModel.RefreshStatusCards();
+                ViewModel.RefreshShortcutTexts();
+                _morphController.ApplyGeometryImmediate(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip);
                 ClearWindowRegionForAnimation();
 
                 ShellRoot.Opacity = 1;
@@ -528,7 +553,12 @@ namespace Caiqelle
 
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
-            if (((App)Application.Current).IsShuttingDown) return;
+            if (((App)Application.Current).IsShuttingDown)
+            {
+                ViewModel.StatusLayoutChanged -= OnLauncherStatusLayoutChanged;
+                ViewModel.Dispose();
+                return;
+            }
             args.Handled = true;
             HideWindow();
         }
@@ -538,7 +568,12 @@ namespace Caiqelle
             if (_isSwitchingMode) return;
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
-                if (CurrentMode == MainHubMode.Management)
+                if (CurrentMode == MainHubMode.Launcher)
+                {
+                    ((App)Application.Current).CaptureManager?.ClearPrefrozenSnapshot();
+                    CloseWithAnimation();
+                }
+                else if (CurrentMode == MainHubMode.Management)
                 {
                     if (_hubManagementView == null || !_hubManagementView.IsModalDialogOpen)
                     {

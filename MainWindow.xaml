@@ -93,19 +93,57 @@
                             </SelectorBarItem>
                         </SelectorBar>
 
-                        <Button Grid.Column="1"
-                                Click="CloseWindowButton_Click"
-                                Width="28" Height="28"
-                                Padding="0"
-                                CornerRadius="6"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                UseSystemFocusVisuals="False"
-                                IsTabStop="False"
-                                VerticalAlignment="Center"
-                                ToolTipService.ToolTip="閉じる (Esc)">
-                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </Button>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                            <Button Width="28" Height="28"
+                                    Padding="0"
+                                    CornerRadius="6"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    UseSystemFocusVisuals="False"
+                                    IsTabStop="False"
+                                    VerticalAlignment="Center"
+                                    ToolTipService.ToolTip="ショートカット一覧">
+                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE897;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Button.Flyout>
+                                    <Flyout Placement="BottomEdgeAlignedRight">
+                                        <StackPanel MinWidth="240" Spacing="8">
+                                            <TextBlock Text="ショートカット一覧" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            <StackPanel Spacing="5">
+                                                <TextBlock Text="グローバル操作" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Alt + PrtSc : CaiqelleBarを開く" TextWrapping="Wrap" />
+                                                <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Shift + PrtSc : リワインドプレビュー画面を開く" TextWrapping="Wrap" />
+                                                <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Esc : 閉じる" />
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.RewindToggleShortcutText, Mode=OneWay}" />
+                                                    <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": リワインド" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}" />
+                                                    <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動録音" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}" />
+                                                    <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動コピー切替" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+
+                            <Button Click="CloseWindowButton_Click"
+                                    Width="28" Height="28"
+                                    Padding="0"
+                                    CornerRadius="6"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    UseSystemFocusVisuals="False"
+                                    IsTabStop="False"
+                                    VerticalAlignment="Center"
+                                    ToolTipService.ToolTip="閉じる (Esc)">
+                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </Button>
+                        </StackPanel>
                     </Grid>
 
                     <!-- コンテンツ本体スロット（3層クロスフェード） -->
@@ -205,27 +243,20 @@
 
                             <Border Height="1" Background="{StaticResource BentoDividerBrush}" Margin="4,0" />
 
-                            <!-- 下段: 左 ピン・リワインド (2x2) / 右 翻訳・録画 (2段) -->
-                            <Grid ColumnSpacing="14" Padding="4,2">
+                            <!-- 下段: 3 カテゴリ均等配置（ピン / リワインド・録音 / 拡張機能[準備中]） -->
+                            <Grid ColumnSpacing="10" Padding="4,2">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.45*" />
-                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="1.1*" />
+                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 
+                                <!-- カテゴリ: ピン -->
                                 <StackPanel Grid.Column="0" Spacing="8">
-                                    <TextBlock Text="ピン・リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
+                                    <TextBlock Text="ピン" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
 
-                                    <Grid ColumnSpacing="8" RowSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-
-                                        <Button Grid.Row="0" Grid.Column="0" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
+                                    <StackPanel Spacing="8">
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
                                                 Command="{x:Bind ViewModel.CapturePinCommand}"
                                                 PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
                                             <Grid>
@@ -240,7 +271,7 @@
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Row="0" Grid.Column="1" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
                                                 Command="{x:Bind ViewModel.CaptureLivePinCommand}"
                                                 PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
                                             <Grid>
@@ -254,14 +285,21 @@
                                                 </Border>
                                             </Grid>
                                         </Button>
+                                    </StackPanel>
+                                </StackPanel>
 
-                                        <Button Grid.Row="1" Grid.Column="0" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
+                                <!-- カテゴリ: リワインド・録音 -->
+                                <StackPanel Grid.Column="1" Spacing="8">
+                                    <TextBlock Text="リワインド・録音" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
+
+                                    <StackPanel Spacing="8">
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
                                                 Command="{x:Bind ViewModel.OpenRewindCommand}"
                                                 PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE81C;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                    <TextBlock Text="画面リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="画面リワインド" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -270,13 +308,13 @@
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Row="1" Grid.Column="1" Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
                                                 Command="{x:Bind ViewModel.OpenAudioRewindCommand}"
                                                 PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE720;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                    <TextBlock Text="録音" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="録音" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -284,46 +322,41 @@
                                                 </Border>
                                             </Grid>
                                         </Button>
-                                    </Grid>
+                                    </StackPanel>
                                 </StackPanel>
 
-                                <StackPanel Grid.Column="1" Spacing="8">
-                                    <TextBlock Text="翻訳・録画" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
+                                <!-- カテゴリ: 準備中（グレーアウト） -->
+                                <StackPanel Grid.Column="2" Spacing="8">
+                                    <TextBlock Text="準備中" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Margin="2,0,0,0" />
 
                                     <StackPanel Spacing="8">
-                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0" Opacity="0.72"
-                                                Command="{x:Bind ViewModel.OpenTranslationCommand}"
-                                                ToolTipService.ToolTip="準備中"
-                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
+                                                IsEnabled="False"
+                                                Opacity="0.45"
+                                                ToolTipService.ToolTip="翻訳機能は現在準備中です">
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C1;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                    <TextBlock Text="翻訳" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                                                    <Border Background="#22FFFFFF" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
-                                                        <TextBlock Text="準備中" FontSize="9.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                    </Border>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C1;" FontSize="15" Foreground="{ThemeResource TextFillColorDisabledBrush}" />
+                                                    <TextBlock Text="翻訳" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorDisabledBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
-                                                        CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.6">
                                                     <TextBlock Text="T" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
 
-                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="12,0" Opacity="0.72"
-                                                Command="{x:Bind ViewModel.OpenScreenRecordingCommand}"
-                                                ToolTipService.ToolTip="準備中"
-                                                PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
+                                        <Button Height="48" Style="{StaticResource BentoTileButtonStyle}" Padding="10,0"
+                                                IsEnabled="False"
+                                                Opacity="0.45"
+                                                ToolTipService.ToolTip="画面録画機能は現在準備中です">
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE714;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                    <TextBlock Text="画面録画" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                                                    <Border Background="#22FFFFFF" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
-                                                        <TextBlock Text="準備中" FontSize="9.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                    </Border>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE714;" FontSize="15" Foreground="{ThemeResource TextFillColorDisabledBrush}" />
+                                                    <TextBlock Text="画面録画" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorDisabledBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
-                                                        CornerRadius="4" Padding="7,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.6">
                                                     <TextBlock Text="V" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
@@ -331,6 +364,67 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>
+
+                            <!-- 動的ステータスストリップ（画面リワインド／自動録音が有効時のみ表示） -->
+                            <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.IsAnyStatusStripVisible, Mode=OneWay}">
+                                <Border Height="1" Background="{StaticResource BentoDividerBrush}" Margin="4,0" />
+
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="10,6"
+                                        Margin="4,0"
+                                        Visibility="{x:Bind ViewModel.IsRewindStatusVisible, Mode=OneWay}">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Grid.Column="0" FontFamily="Segoe Fluent Icons" Glyph="&#xE81C;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.RewindStatusText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <Button Grid.Column="2" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleRewindPauseCommand}" Padding="8,4" UseSystemFocusVisuals="False" IsTabStop="False">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.RewindPauseButtonGlyph, Mode=OneWay}" FontSize="10.5" />
+                                                <TextBlock Text="{x:Bind ViewModel.RewindPauseButtonText, Mode=OneWay}" FontSize="11.5" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="3" Style="{StaticResource FluentFilledPrimaryButtonStyle}" Command="{x:Bind ViewModel.OpenRewindCommand}" Padding="10,4" UseSystemFocusVisuals="False" IsTabStop="False">
+                                            <TextBlock Text="開く" FontSize="11.5" FontWeight="SemiBold" />
+                                        </Button>
+                                    </Grid>
+                                </Border>
+
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="10,6"
+                                        Margin="4,0"
+                                        Visibility="{x:Bind ViewModel.IsAudioRewindStatusVisible, Mode=OneWay}">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Grid.Column="0" FontFamily="Segoe Fluent Icons" Glyph="&#xE720;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.AudioRewindStatusText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <Button Grid.Column="2" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleAudioRewindPauseCommand}" Padding="8,4" UseSystemFocusVisuals="False" IsTabStop="False">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.AudioRewindPauseButtonGlyph, Mode=OneWay}" FontSize="10.5" />
+                                                <TextBlock Text="{x:Bind ViewModel.AudioRewindPauseButtonText, Mode=OneWay}" FontSize="11.5" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="3" Style="{StaticResource FluentFilledPrimaryButtonStyle}" Command="{x:Bind ViewModel.OpenAudioRewindCommand}" Padding="10,4" UseSystemFocusVisuals="False" IsTabStop="False">
+                                            <TextBlock Text="開く" FontSize="11.5" FontWeight="SemiBold" />
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
 
                         <!-- 層2: 管理・設定5タブ（初回選択時のみ遅延実体化） -->

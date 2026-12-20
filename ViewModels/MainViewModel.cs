@@ -390,11 +390,23 @@ namespace Caiqelle.ViewModels
             new SelectableOption("最高画質(4K)", "4K")
         };
 
+        public ObservableCollection<SelectableOption> RewindIntervalOptions { get; } = new()
+        {
+            new SelectableOption("1秒（標準）", "1"),
+            new SelectableOption("2秒（約1/2省メモリ）", "2"),
+            new SelectableOption("3秒（約1/3省メモリ）", "3"),
+            new SelectableOption("4秒（約1/4省メモリ）", "4"),
+            new SelectableOption("5秒（約1/5省メモリ）", "5")
+        };
+
         [ObservableProperty]
         public partial string SelectedRewindDuration { get; set; } = "30";
 
         [ObservableProperty]
         public partial string SelectedRewindQuality { get; set; } = "FulHD";
+
+        [ObservableProperty]
+        public partial string SelectedRewindInterval { get; set; } = "1";
 
         // --- 全体設定タブ ---
 
@@ -829,10 +841,11 @@ namespace Caiqelle.ViewModels
 
             IsRewindStatusVisible = true;
             string durationLabel = FormatDuration(_settings.RewindDurationSeconds);
+            int intervalSec = _settings.RewindCaptureIntervalSeconds;
             bool isPausedState = !_rewindService.IsRunning || _rewindService.IsPaused;
             RewindStatusText = isPausedState
-                ? $"リワインド一時停止中 ({durationLabel} / {_settings.RewindQuality})"
-                : $"リワインド録画中 ({durationLabel} / {_settings.RewindQuality})";
+                ? $"リワインド一時停止中 ({durationLabel} / {_settings.RewindQuality} / {intervalSec}秒間隔)"
+                : $"リワインド録画中 ({durationLabel} / {_settings.RewindQuality} / {intervalSec}秒間隔)";
             RewindPauseButtonText = isPausedState ? "再開" : "一時停止";
             RewindPauseButtonGlyph = isPausedState ? "\uE768" : "\uE769";
         }
@@ -1165,6 +1178,7 @@ namespace Caiqelle.ViewModels
             {
                 _audioRewindService?.Stop(clearBuffer: false);
             }
+            _settings.NotifyAudioSettingsChanged();
             UpdateAudioRewindStatusCard();
         }
 
@@ -1196,6 +1210,7 @@ namespace Caiqelle.ViewModels
             _settings.SaveSettings();
             _audioRewindService?.UpdateDurationSeconds(seconds);
             UpdateAudioRewindMemoryEstimateText();
+            _settings.NotifyAudioSettingsChanged();
             UpdateAudioRewindStatusCard();
         }
 
@@ -1550,6 +1565,7 @@ namespace Caiqelle.ViewModels
             _hookService.RewindToggleShortcut = _settings.RewindToggleShortcut;
             _settings.SaveSettings();
             OnPropertyChanged(nameof(RewindToggleShortcutText));
+            _settings.NotifyShortcutsChanged();
         }
 
         [RelayCommand]
@@ -1566,6 +1582,7 @@ namespace Caiqelle.ViewModels
             _hookService.AudioRewindToggleShortcut = _settings.AudioRewindToggleShortcut;
             _settings.SaveSettings();
             OnPropertyChanged(nameof(AudioRewindToggleShortcutText));
+            _settings.NotifyShortcutsChanged();
         }
 
         [RelayCommand]
@@ -1597,6 +1614,7 @@ namespace Caiqelle.ViewModels
             _hookService.AutoCopyToggleShortcut = _settings.AutoCopyToggleShortcut;
             _settings.SaveSettings();
             OnPropertyChanged(nameof(AutoCopyToggleShortcutText));
+            _settings.NotifyShortcutsChanged();
         }
 
         [RelayCommand]
@@ -2047,6 +2065,7 @@ namespace Caiqelle.ViewModels
             {
                 _rewindService.Stop();
             }
+            _settings.NotifyRewindSettingsChanged();
             UpdateRewindStatusCard();
         }
 
@@ -2078,6 +2097,16 @@ namespace Caiqelle.ViewModels
             ApplyRewindSelectionChange();
         }
 
+        partial void OnSelectedRewindIntervalChanged(string value)
+        {
+            if (_isInitializing || _isUpdatingConstraints || string.IsNullOrEmpty(value)) return;
+            if (int.TryParse(value, out int interval))
+            {
+                _settings.RewindCaptureIntervalSeconds = Math.Clamp(interval, 1, 5);
+            }
+            ApplyRewindSelectionChange();
+        }
+
         private void ApplyRewindSelectionChange()
         {
             UpdateRewindUIConstraints();
@@ -2086,6 +2115,7 @@ namespace Caiqelle.ViewModels
             {
                 _rewindService.Restart(clearBuffer: false);
             }
+            _settings.NotifyRewindSettingsChanged();
             UpdateRewindStatusCard();
         }
 
@@ -2225,8 +2255,18 @@ namespace Caiqelle.ViewModels
             IsRewindEnabled = _settings.IsRewindEnabled;
             // メモリ制限チェック前に現在の値を反映しておく
             IsRewindTileCompressionEnabled = _settings.IsRewindTileCompressionEnabled;
+            SelectedRewindInterval = _settings.RewindCaptureIntervalSeconds.ToString();
             SelectedRewindDuration = _settings.RewindDurationSeconds.ToString();
             SelectedRewindQuality = string.IsNullOrEmpty(_settings.RewindQuality) ? "FulHD" : _settings.RewindQuality;
+        }
+
+        /// <summary>
+        /// 記録間隔（1〜5秒）に応じて実効的な最大保持秒数を算出する（最大20分）
+        /// </summary>
+        public static int CalculateScaledMaxDuration(int baseFrameLimit, int intervalSeconds)
+        {
+            int safeInterval = Math.Clamp(intervalSeconds, 1, 5);
+            return Math.Min(1200, Math.Max(1, baseFrameLimit) * safeInterval);
         }
 
         private void UpdateRewindUIConstraints()
@@ -2332,9 +2372,15 @@ namespace Caiqelle.ViewModels
                 }
 
                 string currentQuality = string.IsNullOrEmpty(SelectedRewindQuality) ? "FulHD" : SelectedRewindQuality;
-                int currentMaxDuration = qualityMaxDurations.TryGetValue(currentQuality, out int maxForQuality)
+                int baseMaxDuration = qualityMaxDurations.TryGetValue(currentQuality, out int maxForQuality)
                     ? maxForQuality
                     : 10;
+                int intervalSec = _settings.RewindCaptureIntervalSeconds;
+                int currentMaxDuration = CalculateScaledMaxDuration(baseMaxDuration, intervalSec);
+                if (intervalSec > 1)
+                {
+                    RewindMemoryInfoMessage = $"{RewindMemoryInfoMessage}（現在 {intervalSec}秒間隔: 上限 {FormatDuration(currentMaxDuration)}・保持フレーム約 1/{intervalSec}）";
+                }
 
                 foreach (var option in RewindDurationOptions)
                 {

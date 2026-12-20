@@ -250,5 +250,56 @@ namespace Caiqelle.Tests
             Assert.False(SettingsManager.IsSafeEntryName("COM1.test.jpg"));
             Assert.True(SettingsManager.IsSafeEntryName("console_shots"));
         }
+
+        [Fact]
+        public void RewindCaptureIntervalSeconds_ClampsAndPersists()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleInterval_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var mgr = new SettingsManager(tempDir);
+                Assert.Equal(1, mgr.RewindCaptureIntervalSeconds);
+
+                mgr.RewindCaptureIntervalSeconds = 0;
+                Assert.Equal(1, mgr.RewindCaptureIntervalSeconds);
+
+                mgr.RewindCaptureIntervalSeconds = 99;
+                Assert.Equal(5, mgr.RewindCaptureIntervalSeconds);
+
+                mgr.RewindCaptureIntervalSeconds = 3;
+                mgr.SaveSettings();
+
+                var reloaded = new SettingsManager(tempDir);
+                Assert.Equal(3, reloaded.RewindCaptureIntervalSeconds);
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void CalculateMaxFrameCount_ScalesWithInterval()
+        {
+            Assert.Equal(60, RewindService.CalculateMaxFrameCount(60, 1));
+            Assert.Equal(30, RewindService.CalculateMaxFrameCount(60, 2));
+            Assert.Equal(20, RewindService.CalculateMaxFrameCount(60, 3));
+            Assert.Equal(15, RewindService.CalculateMaxFrameCount(60, 4));
+            Assert.Equal(12, RewindService.CalculateMaxFrameCount(60, 5));
+            // 境界値・クランプ確認
+            Assert.Equal(60, RewindService.CalculateMaxFrameCount(60, 0));
+            Assert.Equal(12, RewindService.CalculateMaxFrameCount(60, 10));
+            Assert.Equal(1, RewindService.CalculateMaxFrameCount(1, 5));
+        }
+
+        [Fact]
+        public void CalculateScaledMaxDuration_RespectsIntervalAndCap()
+        {
+            Assert.Equal(60, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(60, 1));
+            Assert.Equal(120, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(60, 2));
+            Assert.Equal(300, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(60, 5));
+            Assert.Equal(1200, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(600, 5));
+        }
     }
 }

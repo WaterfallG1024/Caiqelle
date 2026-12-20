@@ -254,6 +254,24 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="記録間隔" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                        <TextBlock Text="間隔を広くすると保持フレーム数が減り、メモリ使用量を大幅に削減できます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <ComboBox Grid.Column="1" x:Name="RewindIntervalCombo" Width="185" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              ItemsSource="{x:Bind ViewModel.RewindIntervalOptions}"
+                                              DisplayMemberPath="Label"
+                                              SelectedValuePath="Value"
+                                              SelectedValue="{x:Bind ViewModel.SelectedRewindInterval, Mode=TwoWay}" />
+                                </Grid>
+                            </Border>
+
+                            <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="画質設定" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                         <ComboBox Grid.Column="1" x:Name="RewindQualityCombo" Width="150" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                   ItemsSource="{x:Bind ViewModel.RewindQualityOptions}"
@@ -1189,6 +1207,45 @@
                                             <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAutoCopyShortcutBtn_Click" VerticalAlignment="Center"/>
                                             <Button Grid.Column="3" Content="リセット" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ResetAutoCopyToggleShortcutCommand}" VerticalAlignment="Center"/>
                                         </Grid>
+                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
+                                        <StackPanel Padding="16,12" Spacing="8">
+                                            <TextBlock Text="ショートカット一覧" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            <Grid ColumnSpacing="16">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Spacing="4">
+                                                    <TextBlock Text="ランチャー操作" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="C : 範囲指定"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="W : ウィンドウ"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="F : 全画面"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="E : テキスト抽出"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="P : ピン留め"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="L : ライブピン"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="R : 画面リワインド"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="A : 録音"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Spacing="4">
+                                                    <TextBlock Text="グローバル操作" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Alt + PrtSc : CaiqelleBarを開く"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Shift + PrtSc : リワインドプレビュー画面を開く"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Esc : 閉じる"/>
+                                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.RewindToggleShortcutText, Mode=OneWay}"/>
+                                                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": リワインド開始/一時停止"/>
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}"/>
+                                                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動録音開始/一時停止"/>
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}"/>
+                                                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動コピー切替"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Grid>
+                                        </StackPanel>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

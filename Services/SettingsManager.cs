@@ -118,6 +118,7 @@ namespace Caiqelle.Services
         public bool IsRewindEnabled { get; set; } = false;
         public bool IsRunAtStartup { get; set; } = true;
         public int RewindDurationSeconds { get; set; } = 30; // Default 30s
+        public int RewindCaptureIntervalSeconds { get; set; } = 1; // 既定 1秒（1〜5秒）
         public string RewindQuality { get; set; } = "FulHD"; // Default FulHD
         public string ImageFormat { get; set; } = "PNG"; // PNG, JPEG, WEBP
         public int JpegQuality { get; set; } = 100; // 1-100
@@ -323,6 +324,12 @@ namespace Caiqelle.Services
         { 
             get => _data.RewindDurationSeconds; 
             set => _data.RewindDurationSeconds = value; 
+        }
+
+        public int RewindCaptureIntervalSeconds
+        {
+            get => Math.Clamp(_data.RewindCaptureIntervalSeconds, 1, 5);
+            set => _data.RewindCaptureIntervalSeconds = Math.Clamp(value, 1, 5);
         }
         
         public string RewindQuality 
@@ -694,6 +701,12 @@ namespace Caiqelle.Services
 
         public event Action? AudioRewindSourceChanged;
         public void NotifyAudioRewindSourceChanged() => AudioRewindSourceChanged?.Invoke();
+
+        public event Action? RewindSettingsChanged;
+        public void NotifyRewindSettingsChanged() => RewindSettingsChanged?.Invoke();
+
+        public event Action? ShortcutsChanged;
+        public void NotifyShortcutsChanged() => ShortcutsChanged?.Invoke();
 
         [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
         public SettingsManager() : this(null)

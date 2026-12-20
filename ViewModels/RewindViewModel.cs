@@ -274,8 +274,8 @@ namespace Caiqelle.ViewModels
 
             int targetIndex = _currentIndex;
             var frame = _frames[targetIndex];
-            // 1秒1フレームで録画しているため、インデックスがそのまま経過秒数に対応し数字飛びを防ぐ
-            int elapsedSeconds = targetIndex;
+            // 記録間隔（1〜5秒）や変更直後の混在フレームでも正確な経過秒数を表示する
+            int elapsedSeconds = (int)Math.Max(0, Math.Round((_frames[0].Timestamp - frame.Timestamp).TotalSeconds));
             IndexText = $"{targetIndex + 1}/{_frames.Length}({MainViewModel.FormatDuration(elapsedSeconds)}前)";
             TimestampText = $"記録時刻: {frame.Timestamp:yyyy/MM/dd HH:mm:ss}  •  Ctrl+ホイール/ピンチ: 拡大・縮小  •  左ドラッグ: 移動  •  ホイール/←→: フレーム移動";
 

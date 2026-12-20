@@ -190,7 +190,7 @@ namespace Caiqelle
                 {
                     if (key == CapturedKey.OpenDashboard)
                     {
-                        PositionAndShowWindow();
+                        // Ctrl + PrtSc は廃止（内部でのキー取得処理のみ維持）
                         return;
                     }
 
@@ -636,10 +636,12 @@ namespace Caiqelle
         // Win32ネイティブのコンテキストメニューを表示
         private void ShowNativeTrayContextMenu()
         {
+            const int IDM_CHECK_UPDATE = 1003;
             const int IDM_RESTART = 1002;
             const int IDM_EXIT = 1001;
 
             IntPtr hMenu = CreatePopupMenu();
+            AppendMenuW(hMenu, 0x0000 /* MF_STRING */, IDM_CHECK_UPDATE, "更新を確認");
             AppendMenuW(hMenu, 0x0000 /* MF_STRING */, IDM_RESTART, "再起動");
             AppendMenuW(hMenu, 0x0000 /* MF_STRING */, IDM_EXIT, "終了");
 
@@ -655,7 +657,42 @@ namespace Caiqelle
             int cmd = TrackPopupMenu(hMenu, 0x0100 /* TPM_RETURNCMD */, pt.X, pt.Y, 0, hwnd, IntPtr.Zero);
             DestroyMenu(hMenu);
 
-            if (cmd == IDM_RESTART)
+            if (cmd == IDM_CHECK_UPDATE)
+            {
+                var dispatcher = _hiddenTrayWindow?.DispatcherQueue ?? _mainWindow?.DispatcherQueue;
+                dispatcher?.TryEnqueue(async () =>
+                {
+                    var updateService = Services.GetService<UpdateService>();
+                    var notificationService = Services.GetService<NotificationService>();
+                    if (updateService == null) return;
+
+                    try
+                    {
+                        notificationService?.ShowNotification("更新を確認しています...", "\uE895");
+                        var (hasUpdate, message) = await updateService.CheckAndDownloadManualAsync();
+                        if (hasUpdate)
+                        {
+                            notificationService?.ShowNotification(
+                                string.IsNullOrWhiteSpace(message) ? "新しいバージョンが利用可能です" : message,
+                                "\uE896",
+                                6000,
+                                () => GetMainWindow().ShowManagementTab(Caiqelle.ViewModels.MainTab.Settings));
+                        }
+                        else
+                        {
+                            notificationService?.ShowNotification(
+                                string.IsNullOrWhiteSpace(message) ? "最新バージョンです" : message,
+                                "\uE73E");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[App] Manual update check failed: {ex.Message}");
+                        notificationService?.ShowNotification("更新の確認に失敗しました", "\uE7BA");
+                    }
+                });
+            }
+            else if (cmd == IDM_RESTART)
             {
                 var updateService = Services.GetService<UpdateService>();
                 CleanupBeforeExit();

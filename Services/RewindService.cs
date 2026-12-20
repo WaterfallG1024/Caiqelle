@@ -222,6 +222,16 @@ namespace Caiqelle.Services
             catch (ObjectDisposedException) { }
         }
 
+        /// <summary>
+        /// 指定した保持秒数と記録間隔（1〜5秒）から保持する最大フレーム数を算出する
+        /// </summary>
+        public static int CalculateMaxFrameCount(int durationSeconds, int intervalSeconds)
+        {
+            int safeInterval = Math.Clamp(intervalSeconds, 1, 5);
+            int safeDuration = Math.Max(1, durationSeconds);
+            return Math.Max(1, (int)Math.Ceiling(safeDuration / (double)safeInterval));
+        }
+
         private void CaptureTick(object? state)
         {
             lock (_syncLock)
@@ -351,8 +361,8 @@ namespace Caiqelle.Services
                 {
                     _frames.Enqueue(frame);
 
-                    // 最大フレーム数を超えたら古いフレームを削除
-                    int maxFrames = Math.Max(1, _settingsManager.RewindDurationSeconds);
+                    // 最大フレーム数を超えたら古いフレームを削除（記録間隔に応じて保持数を削減）
+                    int maxFrames = CalculateMaxFrameCount(_settingsManager.RewindDurationSeconds, _settingsManager.RewindCaptureIntervalSeconds);
 
                     while (_frames.Count > maxFrames)
                     {
@@ -371,8 +381,9 @@ namespace Caiqelle.Services
                 lock (_syncLock)
                 {
                     _isCapturing = false;
-                    // 処理時間分を差し引いて平均1000ms間隔を維持する
-                    int nextDelay = Math.Max(50, 1000 - (int)sw.ElapsedMilliseconds);
+                    // 処理時間分を差し引いて設定された記録間隔（1〜5秒）を維持する
+                    int intervalMs = Math.Clamp(_settingsManager.RewindCaptureIntervalSeconds, 1, 5) * 1000;
+                    int nextDelay = Math.Max(50, intervalMs - (int)sw.ElapsedMilliseconds);
                     ScheduleNextCapture(nextDelay);
                 }
             }
