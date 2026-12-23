@@ -35,12 +35,13 @@
                     VerticalAlignment="Center"
                     Width="28" Height="28"
                     Padding="0"
-                    CornerRadius="6"
+                    CornerRadius="{StaticResource RadiusMedium}"
                     Background="Transparent"
                     BorderThickness="0"
                     Command="{x:Bind ViewModel.CancelCommand}"
+                    AutomationProperties.Name="キャンセル"
                     ToolTipService.ToolTip="キャンセル (Esc)">
-                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Button>
         </Grid>
 
@@ -146,12 +147,12 @@
         <StackPanel Grid.Row="3" Margin="0,8,0,4" HorizontalAlignment="Center" Spacing="4">
             <Border Style="{StaticResource FluentGroupContainerStyle}" Padding="8,3" HorizontalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button x:Name="PrevButton" Command="{x:Bind ViewModel.PreviousPageCommand}" Visibility="{x:Bind ViewModel.IsPrevButtonVisible, Mode=OneWay}" Style="{StaticResource FluentIconButtonStyle}" Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <FontIcon Glyph="&#xE76B;" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="12" />
+                    <Button x:Name="PrevButton" Command="{x:Bind ViewModel.PreviousPageCommand}" Visibility="{x:Bind ViewModel.IsPrevButtonVisible, Mode=OneWay}" Style="{StaticResource FluentIconButtonStyle}" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="前のページ" ToolTipService.ToolTip="前のページ">
+                        <FontIcon Glyph="&#xE76B;" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" />
                     </Button>
-                    <TextBlock x:Name="PageIndicator" Text="{x:Bind ViewModel.PageIndicatorText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" />
-                    <Button x:Name="NextButton" Command="{x:Bind ViewModel.NextPageCommand}" Visibility="{x:Bind ViewModel.IsNextButtonVisible, Mode=OneWay}" Style="{StaticResource FluentIconButtonStyle}" Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <FontIcon Glyph="&#xE76C;" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="12" />
+                    <TextBlock x:Name="PageIndicator" Text="{x:Bind ViewModel.PageIndicatorText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" />
+                    <Button x:Name="NextButton" Command="{x:Bind ViewModel.NextPageCommand}" Visibility="{x:Bind ViewModel.IsNextButtonVisible, Mode=OneWay}" Style="{StaticResource FluentIconButtonStyle}" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="次のページ" ToolTipService.ToolTip="次のページ">
+                        <FontIcon Glyph="&#xE76C;" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" />
                     </Button>
                 </StackPanel>
             </Border>

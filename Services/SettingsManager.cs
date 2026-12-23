@@ -141,7 +141,7 @@ namespace Caiqelle.Services
         public string LastDismissedReleaseTag { get; set; } = string.Empty;
         public AccentTheme AccentTheme { get; set; } = AccentTheme.Red;
         public AppThemeMode AppThemeMode { get; set; } = AppThemeMode.System;
-        public QuickAccessWindowPosition QuickAccessPosition { get; set; } = QuickAccessWindowPosition.Center;
+        public QuickAccessWindowPosition QuickAccessPosition { get; set; } = QuickAccessWindowPosition.Top;
         public bool IsActionAutoDetectEnabled { get; set; } = false;
         public bool IsActionOnlyOnBrowsers { get; set; } = true;
         public bool ActionRestoreClipboardAfterFill { get; set; } = true;
@@ -833,9 +833,10 @@ namespace Caiqelle.Services
             data.LastDismissedReleaseTag ??= string.Empty;
             data.RewindToggleShortcut ??= ShortcutBinding.CreateDefaultRewindToggle();
             data.AutoCopyToggleShortcut ??= ShortcutBinding.CreateDefaultAutoCopyToggle();
+            data.AccentTheme = ThemeService.NormalizeTheme(data.AccentTheme);
             if (!Enum.IsDefined(typeof(QuickAccessWindowPosition), data.QuickAccessPosition))
             {
-                data.QuickAccessPosition = QuickAccessWindowPosition.Center;
+                data.QuickAccessPosition = QuickAccessWindowPosition.Top;
             }
             if (!Enum.IsDefined(typeof(AudioTranscriptionLanguage), data.AudioTranscriptionLanguage))
             {

@@ -305,8 +305,21 @@ namespace Caiqelle.Tests
         [Fact]
         public void AccentThemes_IncludesFiveNewColorsAndPersists()
         {
-            Assert.Equal(16, ThemeService.AvailableThemes.Count);
-            Assert.Equal(16, ThemeService.AvailableThemes.Select(t => t.Theme).Distinct().Count());
+            Assert.Equal(12, ThemeService.AvailableThemes.Count);
+            Assert.Equal(12, ThemeService.AvailableThemes.Select(t => t.Theme).Distinct().Count());
+
+            var removedThemes = new[]
+            {
+                AccentTheme.Emerald,
+                AccentTheme.Gold,
+                AccentTheme.Lime,
+                AccentTheme.White
+            };
+            foreach (var removed in removedThemes)
+            {
+                Assert.DoesNotContain(ThemeService.AvailableThemes, t => t.Theme == removed);
+                Assert.Equal(AccentTheme.Red, ThemeService.NormalizeTheme(removed));
+            }
 
             var newThemes = new[]
             {
@@ -331,6 +344,17 @@ namespace Caiqelle.Tests
 
                     var reloaded = new SettingsManager(tempDir);
                     Assert.Equal(theme, reloaded.AccentTheme);
+                }
+
+                // 廃止テーマが保存されていた場合は既定の Red へフォールバックする
+                foreach (var removed in removedThemes)
+                {
+                    var mgr = new SettingsManager(tempDir);
+                    mgr.AccentTheme = removed;
+                    mgr.SaveSettings();
+
+                    var reloaded = new SettingsManager(tempDir);
+                    Assert.Equal(AccentTheme.Red, reloaded.AccentTheme);
                 }
             }
             finally

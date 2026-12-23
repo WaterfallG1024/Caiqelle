@@ -17,7 +17,7 @@
           KeyDown="RootGrid_KeyDown"
           CharacterReceived="RootGrid_CharacterReceived"
           IsTabStop="True"
-          UseSystemFocusVisuals="False">
+          UseSystemFocusVisuals="True">
 
         <!-- 固定透明ホスト内で凹カーブノッチ描画＋物理スプリング伸縮を行うシェル -->
         <Grid x:Name="ShellRoot"
@@ -40,11 +40,6 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <!-- 左上のほのかなクリムゾン光彩 -->
-                    <Border Grid.RowSpan="2"
-                            Background="{StaticResource WindowTopGlowBrush}"
-                            IsHitTestVisible="False" />
-
                     <!-- 常設 上部統合タブバー（保存先選択モード時は自動非表示） -->
                     <Grid x:Name="TopTabBarGrid"
                           Grid.Row="0"
@@ -59,7 +54,6 @@
                         <SelectorBar x:Name="MainTabBar"
                                      Grid.Column="0"
                                      VerticalAlignment="Center"
-                                     UseSystemFocusVisuals="False"
                                      SelectionChanged="MainTabBar_SelectionChanged">
                             <SelectorBarItem x:Name="TabLauncher" Tag="Launcher" Text="ランチャー" IsSelected="True">
                                 <SelectorBarItem.Icon>
@@ -96,34 +90,33 @@
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                             <Button Width="28" Height="28"
                                     Padding="0"
-                                    CornerRadius="6"
+                                    CornerRadius="{StaticResource RadiusMedium}"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    UseSystemFocusVisuals="False"
-                                    IsTabStop="False"
                                     VerticalAlignment="Center"
+                                    AutomationProperties.Name="ショートカット一覧"
                                     ToolTipService.ToolTip="ショートカット一覧">
-                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE897;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE897;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <Button.Flyout>
                                     <Flyout Placement="BottomEdgeAlignedRight">
                                         <StackPanel MinWidth="240" Spacing="8">
-                                            <TextBlock Text="ショートカット一覧" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock Text="ショートカット一覧" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                             <StackPanel Spacing="5">
-                                                <TextBlock Text="グローバル操作" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Alt + PrtSc : CaiqelleBarを開く" TextWrapping="Wrap" />
-                                                <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Shift + PrtSc : リワインドプレビュー画面を開く" TextWrapping="Wrap" />
-                                                <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Esc : 閉じる" />
+                                                <TextBlock Text="グローバル操作" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Alt + PrtSc : CaiqelleBarを開く" TextWrapping="Wrap" />
+                                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Shift + PrtSc : リワインドプレビュー画面を開く" TextWrapping="Wrap" />
+                                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Esc : 閉じる" />
                                                 <StackPanel Orientation="Horizontal" Spacing="4">
-                                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.RewindToggleShortcutText, Mode=OneWay}" />
-                                                    <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": リワインド" />
+                                                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.RewindToggleShortcutText, Mode=OneWay}" />
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": リワインド" />
                                                 </StackPanel>
                                                 <StackPanel Orientation="Horizontal" Spacing="4">
-                                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}" />
-                                                    <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動録音" />
+                                                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}" />
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動録音" />
                                                 </StackPanel>
                                                 <StackPanel Orientation="Horizontal" Spacing="4">
-                                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}" />
-                                                    <TextBlock FontSize="11.5" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動コピー切替" />
+                                                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}" />
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動コピー切替" />
                                                 </StackPanel>
                                             </StackPanel>
                                         </StackPanel>
@@ -134,14 +127,13 @@
                             <Button Click="CloseWindowButton_Click"
                                     Width="28" Height="28"
                                     Padding="0"
-                                    CornerRadius="6"
+                                    CornerRadius="{StaticResource RadiusMedium}"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    UseSystemFocusVisuals="False"
-                                    IsTabStop="False"
                                     VerticalAlignment="Center"
+                                    AutomationProperties.Name="閉じる"
                                     ToolTipService.ToolTip="閉じる (Esc)">
-                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -159,7 +151,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="キャプチャ" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <TextBlock Text="自動クリップボードコピー" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="自動クリップボードコピー" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                                         <ToggleSwitch IsOn="{x:Bind ViewModel.IsAutoCopyToClipboard, Mode=TwoWay}"
                                                       UseSystemFocusVisuals="False"
                                                       IsTabStop="False"
@@ -178,12 +170,15 @@
                                             Command="{x:Bind ViewModel.CaptureRegionCommand}"
                                             PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerCanceled="Card_PointerExited" PointerCaptureLost="Card_PointerExited" PointerPressed="Card_PointerPressed" PointerReleased="Card_PointerReleased">
                                         <Grid>
-                                            <Border Background="{StaticResource HeroKeycapBackgroundBrush}" BorderBrush="{StaticResource HeroKeycapBorderBrush}" BorderThickness="1"
-                                                    CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Top">
-                                                <TextBlock Text="C" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                                            <Border Background="{StaticResource FluentPrimaryBrush}"
+                                                    CornerRadius="{StaticResource RadiusMedium}" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                <TextBlock Text="C" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource FluentOnPrimaryBrush}" />
                                             </Border>
-                                            <TextBlock Text="範囲指定" FontSize="32" FontWeight="Bold"
-                                                       Foreground="{StaticResource HeroCardForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE7A8;" FontSize="28" Foreground="{StaticResource FluentPrimaryBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="範囲指定" FontSize="20" FontWeight="SemiBold"
+                                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
+                                            </StackPanel>
                                         </Grid>
                                     </Button>
 
@@ -198,8 +193,8 @@
                                                     <TextBlock Text="ウィンドウ" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
-                                                        CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="W" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                        CornerRadius="{StaticResource RadiusMedium}" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="W" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
@@ -215,8 +210,8 @@
                                                     <TextBlock Text="全画面" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
-                                                        CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="F" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                        CornerRadius="{StaticResource RadiusMedium}" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="F" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
@@ -232,8 +227,8 @@
                                                     <TextBlock Text="テキスト抽出" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
-                                                        CornerRadius="5" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="E" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                        CornerRadius="{StaticResource RadiusMedium}" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="E" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
@@ -262,11 +257,11 @@
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE718;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                    <TextBlock Text="ピン留め" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="ピン留め" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="P" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                    <TextBlock Text="P" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
@@ -277,11 +272,11 @@
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A3;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                    <TextBlock Text="ライブピン" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="ライブピン" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="L" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                    <TextBlock Text="L" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
@@ -299,11 +294,11 @@
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE81C;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                    <TextBlock Text="画面リワインド" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="画面リワインド" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="R" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                    <TextBlock Text="R" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
@@ -314,11 +309,11 @@
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE720;" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                    <TextBlock Text="録音" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="録音" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="A" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                    <TextBlock Text="A" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
@@ -337,11 +332,11 @@
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C1;" FontSize="15" Foreground="{ThemeResource TextFillColorDisabledBrush}" />
-                                                    <TextBlock Text="翻訳" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorDisabledBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="翻訳" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorDisabledBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.6">
-                                                    <TextBlock Text="T" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                    <TextBlock Text="T" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
@@ -353,11 +348,11 @@
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE714;" FontSize="15" Foreground="{ThemeResource TextFillColorDisabledBrush}" />
-                                                    <TextBlock Text="画面録画" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorDisabledBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="画面録画" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorDisabledBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Border Background="{StaticResource KeycapBackgroundBrush}" BorderBrush="{StaticResource KeycapBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.6">
-                                                    <TextBlock Text="V" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
+                                                    <TextBlock Text="V" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KeycapForegroundBrush}" />
                                                 </Border>
                                             </Grid>
                                         </Button>
@@ -387,12 +382,12 @@
                                         <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.RewindStatusText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         <Button Grid.Column="2" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleRewindPauseCommand}" Padding="8,4" UseSystemFocusVisuals="False" IsTabStop="False">
                                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.RewindPauseButtonGlyph, Mode=OneWay}" FontSize="10.5" />
-                                                <TextBlock Text="{x:Bind ViewModel.RewindPauseButtonText, Mode=OneWay}" FontSize="11.5" FontWeight="SemiBold" />
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.RewindPauseButtonGlyph, Mode=OneWay}" FontSize="12" />
+                                                <TextBlock Text="{x:Bind ViewModel.RewindPauseButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
                                             </StackPanel>
                                         </Button>
                                         <Button Grid.Column="3" Style="{StaticResource FluentFilledPrimaryButtonStyle}" Command="{x:Bind ViewModel.OpenRewindCommand}" Padding="10,4" UseSystemFocusVisuals="False" IsTabStop="False">
-                                            <TextBlock Text="開く" FontSize="11.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="開く" FontSize="12" FontWeight="SemiBold" />
                                         </Button>
                                     </Grid>
                                 </Border>
@@ -415,12 +410,12 @@
                                         <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.AudioRewindStatusText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         <Button Grid.Column="2" Style="{StaticResource FluentPillTonalButtonStyle}" Command="{x:Bind ViewModel.ToggleAudioRewindPauseCommand}" Padding="8,4" UseSystemFocusVisuals="False" IsTabStop="False">
                                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.AudioRewindPauseButtonGlyph, Mode=OneWay}" FontSize="10.5" />
-                                                <TextBlock Text="{x:Bind ViewModel.AudioRewindPauseButtonText, Mode=OneWay}" FontSize="11.5" FontWeight="SemiBold" />
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ViewModel.AudioRewindPauseButtonGlyph, Mode=OneWay}" FontSize="12" />
+                                                <TextBlock Text="{x:Bind ViewModel.AudioRewindPauseButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
                                             </StackPanel>
                                         </Button>
                                         <Button Grid.Column="3" Style="{StaticResource FluentFilledPrimaryButtonStyle}" Command="{x:Bind ViewModel.OpenAudioRewindCommand}" Padding="10,4" UseSystemFocusVisuals="False" IsTabStop="False">
-                                            <TextBlock Text="開く" FontSize="11.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="開く" FontSize="12" FontWeight="SemiBold" />
                                         </Button>
                                     </Grid>
                                 </Border>

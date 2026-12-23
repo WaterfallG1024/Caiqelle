@@ -13,7 +13,7 @@
           DataContext="{x:Bind ViewModel}"
           Background="Transparent"
           IsTabStop="True"
-          UseSystemFocusVisuals="False"
+          UseSystemFocusVisuals="True"
           KeyDown="Grid_KeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -77,7 +77,7 @@
                                 </SelectorBar>
                                 <Border Grid.Column="2"
                                         Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                        CornerRadius="6"
+                                        CornerRadius="{StaticResource RadiusMedium}"
                                         Padding="8,3"
                                         VerticalAlignment="Center">
                                     <TextBlock Text="{x:Bind ViewModel.FolderMappingCountText, Mode=OneWay}"
@@ -109,7 +109,7 @@
                                     <ItemsControl x:Name="MappingsList" ItemsSource="{x:Bind ViewModel.Mappings}" Margin="0,4,0,0">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,6">
+                                                <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource RadiusMedium}" Padding="12,8" Margin="0,0,0,6">
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="*"/>
@@ -460,13 +460,13 @@
                                                         Command="{x:Bind ViewModel.DownloadTranscriptionModelCommand}"
                                                         IsEnabled="{x:Bind ViewModel.CanDownloadTranscriptionModel, Mode=OneWay}"
                                                         Padding="12,6"
-                                                        CornerRadius="6" />
+                                                        CornerRadius="{StaticResource RadiusMedium}" />
                                                 <Button Content="モデルを削除"
                                                         Style="{StaticResource FluentSubtleDangerButtonStyle}"
                                                         Click="DeleteTranscriptionModelBtn_Click"
                                                         IsEnabled="{x:Bind ViewModel.CanDeleteTranscriptionModel, Mode=OneWay}"
                                                         Padding="12,6"
-                                                        CornerRadius="6" />
+                                                        CornerRadius="{StaticResource RadiusMedium}" />
                                             </StackPanel>
                                         </Grid>
 
@@ -484,7 +484,7 @@
                                                      Style="{StaticResource FluentSubtleDangerButtonStyle}"
                                                      Command="{x:Bind ViewModel.CancelTranscriptionModelDownloadCommand}"
                                                      Padding="10,4"
-                                                     CornerRadius="6"
+                                                     CornerRadius="{StaticResource RadiusMedium}"
                                                      FontSize="12" />
                                          </Grid>
                                      </StackPanel>
@@ -733,7 +733,7 @@
                                                     <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
                                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                                         BorderThickness="1"
-                                                        CornerRadius="6"
+                                                        CornerRadius="{StaticResource RadiusMedium}"
                                                         Padding="12,6"
                                                         Margin="0,2">
                                                         <Grid>
@@ -768,7 +768,7 @@
                                     <TextBlock Grid.Column="0" Text="自動入力する項目の登録" Style="{StaticResource FluentSectionHeaderStyle}" VerticalAlignment="Center" />
                                     <Border Grid.Column="1"
                                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                            CornerRadius="6"
+                                            CornerRadius="{StaticResource RadiusMedium}"
                                             Padding="8,3"
                                             VerticalAlignment="Center">
                                         <TextBlock Text="{x:Bind ViewModel.ActionMappingCountText, Mode=OneWay}"
@@ -835,7 +835,7 @@
                                                     <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
                                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                                             BorderThickness="1"
-                                                            CornerRadius="6"
+                                                            CornerRadius="{StaticResource RadiusMedium}"
                                                             Padding="12,8"
                                                             Margin="0,3">
                                                         <Grid>
@@ -1164,7 +1164,7 @@
                                                 <TextBlock Text="リワインド開始 / 一時停止" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
                                                 <TextBlock Text="リワインド有効時に1〜3キーで操作できます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
+                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource RadiusMedium}" Padding="10,4" VerticalAlignment="Center">
                                                 <TextBlock Text="{x:Bind ViewModel.RewindToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                                             </Border>
                                             <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditRewindShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
@@ -1182,7 +1182,7 @@
                                                 <TextBlock Text="自動録音開始 / 一時停止" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
                                                 <TextBlock Text="自動録音有効時に1〜3キーで操作できます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
+                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource RadiusMedium}" Padding="10,4" VerticalAlignment="Center">
                                                 <TextBlock Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                                             </Border>
                                             <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAudioRewindShortcutBtn_Click" IsEnabled="{x:Bind ViewModel.IsAudioRewindEnabled, Mode=OneWay}" VerticalAlignment="Center"/>
@@ -1200,7 +1200,7 @@
                                                 <TextBlock Text="自動クリップボードコピー切替" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
                                                 <TextBlock Text="1〜3キーでON/OFFを即時切替" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
+                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource RadiusMedium}" Padding="10,4" VerticalAlignment="Center">
                                                 <TextBlock Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                                             </Border>
                                             <Button Grid.Column="2" Content="変更" Style="{StaticResource FluentPillTonalButtonStyle}" Click="EditAutoCopyShortcutBtn_Click" VerticalAlignment="Center"/>

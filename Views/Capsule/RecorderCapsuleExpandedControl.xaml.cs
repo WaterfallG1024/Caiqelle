@@ -185,10 +185,25 @@ namespace Caiqelle.Views.Capsule
                 bool isLive = _viewModel.IsLiveTranscriptionRunning;
                 LiveTranscriptLabel.Text = isLive ? "文字起こし停止" : "文字起こし開始";
                 LiveTranscriptIcon.Glyph = isLive ? "\uE71A" : "\uE8D2";
-                LiveTranscriptButton.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(
-                    isLive
-                        ? Windows.UI.Color.FromArgb(0xCC, 0xFF, 0x3B, 0x30)
-                        : Windows.UI.Color.FromArgb(0xB8, 0xE1, 0x1D, 0x48));
+                if (isLive)
+                {
+                    LiveTranscriptButton.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xCC, 0xFF, 0x3B, 0x30));
+                    var whiteBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White);
+                    LiveTranscriptLabel.Foreground = whiteBrush;
+                    LiveTranscriptIcon.Foreground = whiteBrush;
+                }
+                else
+                {
+                    if (Application.Current?.Resources.TryGetValue("FluentPrimaryBrush", out var pObj) == true && pObj is Microsoft.UI.Xaml.Media.Brush pBrush)
+                    {
+                        LiveTranscriptButton.Background = pBrush;
+                    }
+                    if (Application.Current?.Resources.TryGetValue("FluentOnPrimaryBrush", out var opObj) == true && opObj is Microsoft.UI.Xaml.Media.Brush opBrush)
+                    {
+                        LiveTranscriptLabel.Foreground = opBrush;
+                        LiveTranscriptIcon.Foreground = opBrush;
+                    }
+                }
 
                 bool showEmptyState = !isLive
                     && !_viewModel.IsFileTranscriptionBusy

@@ -10,11 +10,12 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- アプリ標準フォント（英数字: Segoe UI Variable / 日本語: Yu Gothic UI） -->
-            <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Text, Yu Gothic UI</FontFamily>
-            <Style TargetType="TextBlock">
-                <Setter Property="FontFamily" Value="Segoe UI Variable Text, Yu Gothic UI" />
-            </Style>
+            <!-- Fluent 2 角丸トークン（一元定義） -->
+            <CornerRadius x:Key="RadiusNone">0</CornerRadius>
+            <CornerRadius x:Key="RadiusSmall">2</CornerRadius>
+            <CornerRadius x:Key="RadiusMedium">4</CornerRadius>
+            <CornerRadius x:Key="RadiusLarge">8</CornerRadius>
+            <CornerRadius x:Key="RadiusXLarge">12</CornerRadius>
 
             <!-- Pure Black / Neutral Dark Surface Hierarchy (ブラーが透ける半透明設計) -->
             <SolidColorBrush x:Key="FluentSurfaceBrush" Color="#9E0A0A0A" />
@@ -53,10 +54,7 @@
             <SolidColorBrush x:Key="HeroKeycapBackgroundBrush" Color="#2EFFFFFF" />
             <SolidColorBrush x:Key="HeroKeycapBorderBrush" Color="#44FFFFFF" />
 
-            <LinearGradientBrush x:Key="WindowTopGlowBrush" StartPoint="0,0" EndPoint="0.45,0.45">
-                <GradientStop Color="#36E11D48" Offset="0.0" />
-                <GradientStop Color="#00E11D48" Offset="1.0" />
-            </LinearGradientBrush>
+            <SolidColorBrush x:Key="WindowTopGlowBrush" Color="Transparent" />
 
             <LinearGradientBrush x:Key="RewindActiveBannerBrush" StartPoint="0,0.5" EndPoint="0.65,0.5">
                 <GradientStop Color="#3B121E" Offset="0.0" />
@@ -293,13 +291,13 @@
                 <Setter Property="Background" Value="{StaticResource BentoCardBackgroundBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource BentoCardBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="CornerRadius" Value="{StaticResource RadiusLarge}" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="VerticalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 <Setter Property="VerticalContentAlignment" Value="Stretch" />
-                <Setter Property="Padding" Value="12,10" />
-                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Padding" Value="12,8" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -348,13 +346,13 @@
             <Style x:Key="BentoListRowButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="CornerRadius" Value="{StaticResource RadiusLarge}" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="VerticalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
-                <Setter Property="Padding" Value="10,0" />
-                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Padding" Value="12,0" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -401,16 +399,16 @@
             </Style>
 
             <Style x:Key="BentoHeroButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="{StaticResource HeroCardGradientBrush}" />
-                <Setter Property="BorderBrush" Value="{StaticResource HeroCardBorderBrush}" />
+                <Setter Property="Background" Value="{StaticResource BentoCardBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource BentoCardBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="CornerRadius" Value="{StaticResource RadiusLarge}" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="VerticalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 <Setter Property="VerticalContentAlignment" Value="Stretch" />
-                <Setter Property="Padding" Value="16,14" />
-                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Padding" Value="16,12" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">

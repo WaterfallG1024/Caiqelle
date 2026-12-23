@@ -12,15 +12,19 @@ namespace Caiqelle.Services
 {
     public enum AccentTheme
     {
+        /// <summary>視認性改善のため候補から削除済み（既存設定互換のため数値のみ維持）</summary>
         Emerald = 0,
         Cyan = 1,
         Purple = 2,
         Orange = 3,
         Pink = 4,
         Red = 5,
+        /// <summary>視認性改善のため候補から削除済み（既存設定互換のため数値のみ維持）</summary>
         Gold = 6,
+        /// <summary>視認性改善のため候補から削除済み（既存設定互換のため数値のみ維持）</summary>
         Lime = 7,
         Blue = 8,
+        /// <summary>視認性改善のため候補から削除済み（既存設定互換のため数値のみ維持）</summary>
         White = 9,
         System = 10,
         Indigo = 11,
@@ -59,25 +63,37 @@ namespace Caiqelle.Services
 
         public static IReadOnlyList<AccentThemeInfo> AvailableThemes { get; } = new List<AccentThemeInfo>
         {
+            // システム既定
             new(AccentTheme.System,  "システム既定",       "",        GetSystemAccentColor()),
-            new(AccentTheme.Emerald, "エメラルドグリーン", "#00FF7F", Color.FromArgb(255, 0, 255, 127)),
-            new(AccentTheme.Cyan,    "シアンブルー",       "#00BFFF", Color.FromArgb(255, 0, 191, 255)),
-            new(AccentTheme.Purple,  "バイオレットパープル", "#A855F7", Color.FromArgb(255, 168, 85, 247)),
-            new(AccentTheme.Orange,  "サンセットオレンジ", "#FF8C00", Color.FromArgb(255, 255, 140, 0)),
-            new(AccentTheme.Pink,    "ホットピンク",       "#FF1493", Color.FromArgb(255, 255, 20, 147)),
+            // 赤・ピンク系
             new(AccentTheme.Red,     "クリムゾンレッド",   "#E11D48", Color.FromArgb(255, 225, 29, 72)),
-            new(AccentTheme.Gold,    "アンバーゴールド",   "#FFCC00", Color.FromArgb(255, 255, 204, 0)),
-            new(AccentTheme.Lime,    "ライムネオン",       "#76FF03", Color.FromArgb(255, 118, 255, 3)),
-            new(AccentTheme.Blue,    "ディープアズール",   "#3B82F6", Color.FromArgb(255, 59, 130, 246)),
-            new(AccentTheme.White,   "プラチナホワイト",   "#F1F5F9", Color.FromArgb(255, 241, 245, 249)),
-            new(AccentTheme.Indigo,  "インディゴ",         "#6366F1", Color.FromArgb(255, 99, 102, 241)),
-            new(AccentTheme.Teal,    "ティール",           "#0D9488", Color.FromArgb(255, 13, 148, 136)),
-            new(AccentTheme.Sakura,  "サクラ",             "#F472B6", Color.FromArgb(255, 244, 114, 182)),
             new(AccentTheme.Coral,   "コーラル",           "#F46B5E", Color.FromArgb(255, 244, 107, 94)),
+            new(AccentTheme.Pink,    "ホットピンク",       "#FF1493", Color.FromArgb(255, 255, 20, 147)),
+            new(AccentTheme.Sakura,  "サクラ",             "#F472B6", Color.FromArgb(255, 244, 114, 182)),
+            // 橙系
+            new(AccentTheme.Orange,  "サンセットオレンジ", "#FF8C00", Color.FromArgb(255, 255, 140, 0)),
+            // 青緑系
+            new(AccentTheme.Teal,    "ティール",           "#0D9488", Color.FromArgb(255, 13, 148, 136)),
+            // 青・紫系
+            new(AccentTheme.Cyan,    "シアンブルー",       "#00BFFF", Color.FromArgb(255, 0, 191, 255)),
+            new(AccentTheme.Blue,    "ディープアズール",   "#3B82F6", Color.FromArgb(255, 59, 130, 246)),
+            new(AccentTheme.Indigo,  "インディゴ",         "#6366F1", Color.FromArgb(255, 99, 102, 241)),
+            new(AccentTheme.Purple,  "バイオレットパープル", "#A855F7", Color.FromArgb(255, 168, 85, 247)),
+            // モノトーン系
             new(AccentTheme.Slate,   "スレート",           "#64748B", Color.FromArgb(255, 100, 116, 139))
         };
 
-        public static Color GetAccentColor(AccentTheme theme) => theme switch
+        /// <summary>
+        /// 廃止済みまたは未定義のテーマ値を既定のクリムゾンレッドへ正規化する
+        /// </summary>
+        public static AccentTheme NormalizeTheme(AccentTheme theme) => theme switch
+        {
+            AccentTheme.Emerald or AccentTheme.Gold or AccentTheme.Lime or AccentTheme.White => AccentTheme.Red,
+            _ when Enum.IsDefined(typeof(AccentTheme), theme) => theme,
+            _ => AccentTheme.Red
+        };
+
+        public static Color GetAccentColor(AccentTheme theme) => NormalizeTheme(theme) switch
         {
             AccentTheme.System => GetSystemAccentColor(),
             AccentTheme.Cyan   => Color.FromArgb(255, 0, 191, 255),
@@ -85,22 +101,19 @@ namespace Caiqelle.Services
             AccentTheme.Orange => Color.FromArgb(255, 255, 140, 0),
             AccentTheme.Pink   => Color.FromArgb(255, 255, 20, 147),
             AccentTheme.Red    => Color.FromArgb(255, 225, 29, 72),
-            AccentTheme.Gold   => Color.FromArgb(255, 255, 204, 0),
-            AccentTheme.Lime   => Color.FromArgb(255, 118, 255, 3),
             AccentTheme.Blue   => Color.FromArgb(255, 59, 130, 246),
-            AccentTheme.White  => Color.FromArgb(255, 241, 245, 249),
             AccentTheme.Indigo => Color.FromArgb(255, 99, 102, 241),
             AccentTheme.Teal   => Color.FromArgb(255, 13, 148, 136),
             AccentTheme.Sakura => Color.FromArgb(255, 244, 114, 182),
             AccentTheme.Coral  => Color.FromArgb(255, 244, 107, 94),
             AccentTheme.Slate  => Color.FromArgb(255, 100, 116, 139),
-            _                  => Color.FromArgb(255, 0, 255, 127)
+            _                  => Color.FromArgb(255, 225, 29, 72)
         };
 
         public event Action<AccentTheme>? ThemeChanged;
         public event Action<ElementTheme>? AppThemeChanged;
 
-        public AccentTheme CurrentTheme { get; private set; } = AccentTheme.System;
+        public AccentTheme CurrentTheme { get; private set; } = AccentTheme.Red;
         public AppThemeMode CurrentAppTheme { get; private set; } = AppThemeMode.System;
 
         public ElementTheme EffectiveElementTheme => CurrentAppTheme switch
@@ -174,6 +187,7 @@ namespace Caiqelle.Services
         /// </summary>
         public void ApplyTheme(AccentTheme theme, AppThemeMode? appTheme = null)
         {
+            theme = NormalizeTheme(theme);
             CurrentTheme = theme;
             if (appTheme.HasValue)
             {
@@ -191,7 +205,7 @@ namespace Caiqelle.Services
                 ? rawPrimary
                 : (theme == AccentTheme.Red
                     ? Color.FromArgb(255, 190, 18, 60)
-                    : (theme == AccentTheme.White ? Color.FromArgb(255, 71, 85, 105) : ScaleColor(rawPrimary, 0.56, 255)));
+                    : ScaleColor(rawPrimary, 0.56, 255));
 
             Color secondary = isDark
                 ? BlendWithWhite(rawPrimary, 0.28)
@@ -270,12 +284,12 @@ namespace Caiqelle.Services
                 SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", BlendWithWhite(rawPrimary, 0.35));
                 SetOrUpdateBrush(resources, "CapsuleStopButtonBgBrush", Color.FromArgb(0xE6, 0xFF, 0x3B, 0x30));
 
-                // Bento UI ダークモード専用ブラシ（選択テーマカラーに動的連動）
-                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x66, rawPrimary.R, rawPrimary.G, rawPrimary.B));
-                SetOrUpdateBrush(resources, "HeroCardForegroundBrush", Color.FromArgb(255, 255, 255, 255));
-                SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", rawPrimary);
-                SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", Color.FromArgb(0x28, 255, 255, 255));
-                SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", Color.FromArgb(0x38, 255, 255, 255));
+                // Bento UI ダークモード専用ブラシ（Fluent 2 準拠: Neutral 土台＋単色ブランド）
+                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x00, 0, 0, 0));
+                SetOrUpdateBrush(resources, "HeroCardForegroundBrush", onPrimary);
+                SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", effectivePrimary);
+                SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", luminance >= 150.0 ? Color.FromArgb(0x20, 0, 0, 0) : Color.FromArgb(0x28, 255, 255, 255));
+                SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", luminance >= 150.0 ? Color.FromArgb(0x30, 0, 0, 0) : Color.FromArgb(0x38, 255, 255, 255));
                 SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", Color.FromArgb(0xB8, 0x1A, 0x1B, 0x1F));
                 SetOrUpdateBrush(resources, "BentoCardBorderBrush", Color.FromArgb(0x1E, 255, 255, 255));
                 SetOrUpdateBrush(resources, "BentoDividerBrush", Color.FromArgb(0x18, 255, 255, 255));
@@ -323,12 +337,12 @@ namespace Caiqelle.Services
                 SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", effectivePrimary);
                 SetOrUpdateBrush(resources, "CapsuleStopButtonBgBrush", Color.FromArgb(255, 220, 38, 38));
 
-                // Bento UI ライトモード専用ブラシ（クリーンな白カード＋選択テーマカラーヒーロー）
-                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x38, effectivePrimary.R, effectivePrimary.G, effectivePrimary.B));
+                // Bento UI ライトモード専用ブラシ（Fluent 2 準拠: Neutral 白カード＋単色ブランド）
+                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x00, 0, 0, 0));
                 SetOrUpdateBrush(resources, "HeroCardForegroundBrush", onPrimary);
                 SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", effectivePrimary);
-                SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", Color.FromArgb(0x30, 255, 255, 255));
-                SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", Color.FromArgb(0x48, 255, 255, 255));
+                SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", luminance >= 150.0 ? Color.FromArgb(0x18, 0, 0, 0) : Color.FromArgb(0x30, 255, 255, 255));
+                SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", luminance >= 150.0 ? Color.FromArgb(0x28, 0, 0, 0) : Color.FromArgb(0x48, 255, 255, 255));
                 SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", Color.FromArgb(0xF8, 0xFF, 0xFF, 0xFF));
                 SetOrUpdateBrush(resources, "BentoCardBorderBrush", Color.FromArgb(0x18, 0x00, 0x00, 0x00));
                 SetOrUpdateBrush(resources, "BentoDividerBrush", Color.FromArgb(0x14, 0x00, 0x00, 0x00));
@@ -358,23 +372,21 @@ namespace Caiqelle.Services
 
             if (resources.TryGetValue("WindowTopGlowBrush", out var glowGradObj) && glowGradObj is LinearGradientBrush glowGrad && glowGrad.GradientStops.Count >= 2)
             {
-                glowGrad.GradientStops[0].Color = isDark
-                    ? Color.FromArgb(0x32, rawPrimary.R, rawPrimary.G, rawPrimary.B)
-                    : Color.FromArgb(0x00, effectivePrimary.R, effectivePrimary.G, effectivePrimary.B);
-                glowGrad.GradientStops[1].Color = Color.FromArgb(0x00, effectivePrimary.R, effectivePrimary.G, effectivePrimary.B);
+                glowGrad.GradientStops[0].Color = Color.FromArgb(0x00, 0, 0, 0);
+                glowGrad.GradientStops[1].Color = Color.FromArgb(0x00, 0, 0, 0);
             }
 
             if (resources.TryGetValue("RewindActiveBannerBrush", out var rwGradObj) && rwGradObj is LinearGradientBrush rwGrad && rwGrad.GradientStops.Count >= 2)
             {
                 if (isDark)
                 {
-                    rwGrad.GradientStops[0].Color = BlendDarkWithAccent(Color.FromArgb(255, 26, 27, 31), rawPrimary, 0.22, 0xFF);
+                    rwGrad.GradientStops[0].Color = Color.FromArgb(0xFF, 0x1A, 0x1B, 0x1F);
                     rwGrad.GradientStops[1].Color = Color.FromArgb(0xFF, 0x1A, 0x1B, 0x1F);
                 }
                 else
                 {
                     rwGrad.GradientStops[0].Color = Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF);
-                    rwGrad.GradientStops[1].Color = Color.FromArgb(0xF8, 0xFF, 0xFF, 0xFF);
+                    rwGrad.GradientStops[1].Color = Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF);
                 }
             }
 

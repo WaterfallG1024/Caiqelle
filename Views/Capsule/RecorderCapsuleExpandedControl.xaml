@@ -37,12 +37,13 @@
                     Click="ClosePanelButton_Click"
                     Width="28" Height="28"
                     Padding="0"
-                    CornerRadius="6"
+                    CornerRadius="{StaticResource RadiusMedium}"
                     Background="{StaticResource CapsuleSurfaceBgBrush}"
                     BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
                     VerticalAlignment="Center"
+                    AutomationProperties.Name="閉じる"
                     ToolTipService.ToolTip="閉じる">
-                <FontIcon Glyph="&#xE711;" FontSize="11" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                <FontIcon Glyph="&#xE711;" FontSize="14" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
             </Button>
         </Grid>
 
@@ -479,27 +480,30 @@
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
                     <Button Click="SearchToggleButton_Click"
                             Padding="7,4"
-                            CornerRadius="6"
+                            CornerRadius="{StaticResource RadiusMedium}"
                             Background="{StaticResource CapsuleButtonBgBrush}"
                             BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
+                            AutomationProperties.Name="検索"
                             ToolTipService.ToolTip="検索">
-                        <FontIcon Glyph="&#xE721;" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                        <FontIcon Glyph="&#xE721;" FontSize="14" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                     </Button>
                     <Button Click="CopyTranscriptButton_Click"
                             Padding="7,4"
-                            CornerRadius="6"
+                            CornerRadius="{StaticResource RadiusMedium}"
                             Background="{StaticResource CapsuleButtonBgBrush}"
                             BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
+                            AutomationProperties.Name="文字起こしをコピー"
                             ToolTipService.ToolTip="文字起こしをコピー">
-                        <FontIcon Glyph="&#xE8C8;" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                        <FontIcon Glyph="&#xE8C8;" FontSize="14" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                     </Button>
                     <Button Click="SaveTranscriptButton_Click"
                             Padding="7,4"
-                            CornerRadius="6"
+                            CornerRadius="{StaticResource RadiusMedium}"
                             Background="{StaticResource CapsuleButtonBgBrush}"
                             BorderBrush="{StaticResource CapsuleButtonBorderBrush}"
+                            AutomationProperties.Name="テキストファイルとして保存"
                             ToolTipService.ToolTip="テキストファイルとして保存">
-                        <FontIcon Glyph="&#xE74E;" FontSize="12" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
+                        <FontIcon Glyph="&#xE74E;" FontSize="14" Foreground="{StaticResource CapsuleTextPrimaryBrush}"/>
                     </Button>
                     <Button Click="ClearTranscriptButton_Click"
                             Padding="7,4"

@@ -504,7 +504,7 @@ namespace Caiqelle.ViewModels
         public ObservableCollection<AccentThemeOption> AccentThemeOptions { get; } = new();
 
         [ObservableProperty]
-        public partial AccentTheme SelectedAccentTheme { get; set; } = AccentTheme.System;
+        public partial AccentTheme SelectedAccentTheme { get; set; } = AccentTheme.Red;
 
         public int SelectedAccentThemeIndex
         {
@@ -557,7 +557,7 @@ namespace Caiqelle.ViewModels
         };
 
         [ObservableProperty]
-        public partial QuickAccessWindowPosition SelectedQuickAccessPosition { get; set; } = QuickAccessWindowPosition.Center;
+        public partial QuickAccessWindowPosition SelectedQuickAccessPosition { get; set; } = QuickAccessWindowPosition.Top;
 
         public int SelectedQuickAccessPositionIndex
         {

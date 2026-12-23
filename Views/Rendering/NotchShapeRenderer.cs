@@ -66,6 +66,7 @@ namespace Caiqelle.Views.Rendering
         private readonly GradientStop _rimStop2;
 
         private bool _isDark = true;
+        private Color _accentColor = Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
         private QuickAccessWindowPosition _currentPosition = QuickAccessWindowPosition.Center;
         private bool _currentIsNotch = false;
 
@@ -227,12 +228,24 @@ namespace Caiqelle.Views.Rendering
         }
 
         /// <summary>
-        /// ライト／ダークモードを切り替えてノッチ／パネル背景色とリム輪郭を再適用する
+        /// ライト／ダークモードおよびアクセントカラーを切り替えて背景グラデーションを再適用する
         /// </summary>
-        public void SetTheme(bool isDark)
+        public void SetTheme(bool isDark, Color? accentColor = null)
         {
             _isDark = isDark;
+            if (accentColor.HasValue)
+            {
+                _accentColor = accentColor.Value;
+            }
             UpdateOrientation(_currentPosition, _currentIsNotch);
+        }
+
+        private static Color BlendColor(Color baseColor, Color accent, double ratio, byte alpha)
+        {
+            byte r = (byte)Math.Clamp(baseColor.R * (1.0 - ratio) + accent.R * ratio, 0, 255);
+            byte g = (byte)Math.Clamp(baseColor.G * (1.0 - ratio) + accent.G * ratio, 0, 255);
+            byte b = (byte)Math.Clamp(baseColor.B * (1.0 - ratio) + accent.B * ratio, 0, 255);
+            return Color.FromArgb(alpha, r, g, b);
         }
 
         public void UpdateOrientation(QuickAccessWindowPosition position, bool isNotch)
@@ -249,28 +262,17 @@ namespace Caiqelle.Views.Rendering
 
                 if (_isDark)
                 {
-                    _fillStop0.Color = Color.FromArgb(0xF6, 0x16, 0x16, 0x1A);
+                    _fillStop0.Color = BlendColor(Color.FromArgb(0xFF, 0x1E, 0x1E, 0x22), _accentColor, 0.08, 0xF8);
                     _fillStop1.Offset = 0.55;
-                    _fillStop1.Color = Color.FromArgb(0xF8, 0x13, 0x13, 0x17);
-                    _fillStop2.Color = Color.FromArgb(0xFA, 0x11, 0x11, 0x15);
-
-                    _rimStop0.Color = Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF);
-                    _rimStop1.Offset = 0.35;
-                    _rimStop1.Color = Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
-                    _rimStop2.Color = Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF);
+                    _fillStop1.Color = BlendColor(Color.FromArgb(0xFF, 0x1B, 0x1B, 0x1F), _accentColor, 0.03, 0xF8);
+                    _fillStop2.Color = Color.FromArgb(0xFA, 0x18, 0x18, 0x1C);
                 }
                 else
                 {
-                    // ライトモード: 清潔感のあるニュートラルライトサーフェス＋極細ヘアライン枠
-                    _fillStop0.Color = Color.FromArgb(0xFC, 0xFB, 0xFB, 0xFD);
+                    _fillStop0.Color = BlendColor(Color.FromArgb(0xFF, 0xFC, 0xFC, 0xFE), _accentColor, 0.07, 0xFC);
                     _fillStop1.Offset = 0.55;
-                    _fillStop1.Color = Color.FromArgb(0xFA, 0xF5, 0xF6, 0xF8);
-                    _fillStop2.Color = Color.FromArgb(0xFA, 0xF1, 0xF2, 0xF5);
-
-                    _rimStop0.Color = Color.FromArgb(0x1E, 0x00, 0x00, 0x00);
-                    _rimStop1.Offset = 0.35;
-                    _rimStop1.Color = Color.FromArgb(0x16, 0x00, 0x00, 0x00);
-                    _rimStop2.Color = Color.FromArgb(0x18, 0x00, 0x00, 0x00);
+                    _fillStop1.Color = BlendColor(Color.FromArgb(0xFF, 0xF6, 0xF6, 0xF9), _accentColor, 0.04, 0xFA);
+                    _fillStop2.Color = BlendColor(Color.FromArgb(0xFF, 0xF2, 0xF3, 0xF6), _accentColor, 0.02, 0xFA);
                 }
 
                 _rimFigure.IsClosed = true;
@@ -295,28 +297,17 @@ namespace Caiqelle.Views.Rendering
 
             if (_isDark)
             {
-                _fillStop0.Color = Color.FromArgb(0xFF, 0x05, 0x05, 0x07);
+                _fillStop0.Color = BlendColor(Color.FromArgb(0xFF, 0x18, 0x18, 0x1C), _accentColor, 0.08, 0xFC);
                 _fillStop1.Offset = 0.65;
-                _fillStop1.Color = Color.FromArgb(0xFC, 0x0C, 0x0C, 0x10);
+                _fillStop1.Color = BlendColor(Color.FromArgb(0xFF, 0x16, 0x16, 0x1A), _accentColor, 0.03, 0xFC);
                 _fillStop2.Color = Color.FromArgb(0xFA, 0x14, 0x14, 0x18);
-
-                _rimStop0.Color = Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF);
-                _rimStop1.Offset = 0.18;
-                _rimStop1.Color = Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF);
-                _rimStop2.Color = Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF);
             }
             else
             {
-                // ライトモード: 自然な白系フロストサーフェス＋淡いニュートラル輪郭
-                _fillStop0.Color = Color.FromArgb(0xFF, 0xFC, 0xFC, 0xFE);
-                _fillStop1.Offset = 0.65;
-                _fillStop1.Color = Color.FromArgb(0xFE, 0xF6, 0xF7, 0xF9);
-                _fillStop2.Color = Color.FromArgb(0xFC, 0xF0, 0xF2, 0xF5);
-
-                _rimStop0.Color = Color.FromArgb(0x00, 0x00, 0x00, 0x00);
-                _rimStop1.Offset = 0.18;
-                _rimStop1.Color = Color.FromArgb(0x14, 0x00, 0x00, 0x00);
-                _rimStop2.Color = Color.FromArgb(0x22, 0x00, 0x00, 0x00);
+                _fillStop0.Color = BlendColor(Color.FromArgb(0xFF, 0xFC, 0xFC, 0xFE), _accentColor, 0.07, 0xFF);
+                _fillStop1.Offset = 0.62;
+                _fillStop1.Color = BlendColor(Color.FromArgb(0xFF, 0xF6, 0xF7, 0xF9), _accentColor, 0.04, 0xFE);
+                _fillStop2.Color = BlendColor(Color.FromArgb(0xFF, 0xF2, 0xF3, 0xF6), _accentColor, 0.02, 0xFC);
             }
 
             _rimFigure.IsClosed = false;

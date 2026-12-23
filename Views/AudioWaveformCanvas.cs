@@ -323,9 +323,9 @@ namespace Caiqelle.Views
             Color rulerTickColor = _isDarkTheme ? Color.FromArgb(0x30, 255, 255, 255) : Color.FromArgb(0x28, 0, 0, 0);
             Color rulerTextColor = _isDarkTheme ? Color.FromArgb(0x88, 225, 228, 236) : Color.FromArgb(0x88, 60, 64, 74);
             Color centerAxisColor = _isDarkTheme ? Color.FromArgb(0x1E, 255, 255, 255) : Color.FromArgb(0x18, 0, 0, 0);
-            Color barColor = _isDarkTheme ? Color.FromArgb(0xFF, 0xFF, 0x3B, 0x62) : Color.FromArgb(0xFF, 0xBE, 0x12, 0x3C);
+            Color barColor = ResolveThemeAccentColor();
             Color futureBarColor = _isDarkTheme ? Color.FromArgb(0x48, 185, 192, 208) : Color.FromArgb(0x52, 115, 122, 138);
-            Color pinColor = Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
+            Color pinColor = barColor;
 
             // 1. 上部タイムルーラー
             DrawScrollingTimeRuler(ds, w, anchorX, headFromStartSec, rulerTickColor, rulerTextColor);
@@ -370,8 +370,8 @@ namespace Caiqelle.Views
                 float latestAmp = peakCount > 0 ? _peaks[^1] : 0.0f;
                 float pulse = 0.55f + 0.45f * MathF.Sin(_animTimeSec * 4.5f);
                 float glowR = 10.0f + latestAmp * 16.0f + pulse * 3.0f;
-                _glowStops[0] = new CanvasGradientStop { Position = 0.0f, Color = Color.FromArgb((byte)(80 * pulse), 0xE1, 0x1D, 0x48) };
-                _glowStops[1] = new CanvasGradientStop { Position = 1.0f, Color = Color.FromArgb(0, 0xE1, 0x1D, 0x48) };
+                _glowStops[0] = new CanvasGradientStop { Position = 0.0f, Color = WithAlpha(pinColor, (byte)(80 * pulse)) };
+                _glowStops[1] = new CanvasGradientStop { Position = 1.0f, Color = WithAlpha(pinColor, 0) };
                 using var glowBrush = new CanvasRadialGradientBrush(ds.Device, _glowStops)
                 {
                     Center = new Vector2(anchorX, centerY),
@@ -463,9 +463,9 @@ namespace Caiqelle.Views
             Color rulerTextColor = _isDarkTheme ? Color.FromArgb(0x8A, 225, 228, 236) : Color.FromArgb(0x8A, 60, 64, 74);
             Color dimMaskColor = _isDarkTheme ? Color.FromArgb(0x78, 8, 9, 12) : Color.FromArgb(0x45, 220, 224, 232);
             Color inactiveBarColor = _isDarkTheme ? Color.FromArgb(0x40, 185, 192, 208) : Color.FromArgb(0x4A, 115, 122, 138);
-            Color activeBarColor = _isDarkTheme ? Color.FromArgb(0xFF, 0xFF, 0x3B, 0x62) : Color.FromArgb(0xFF, 0xBE, 0x12, 0x3C);
-            Color selectionBandFill = _isDarkTheme ? Color.FromArgb(0x28, 0xE1, 0x1D, 0x48) : Color.FromArgb(0x1C, 0xE1, 0x1D, 0x48);
-            Color handleColor = Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
+            Color activeBarColor = ResolveThemeAccentColor();
+            Color selectionBandFill = WithAlpha(activeBarColor, _isDarkTheme ? (byte)0x28 : (byte)0x1C);
+            Color handleColor = activeBarColor;
             Color playheadColor = _isDarkTheme ? Color.FromArgb(0xF0, 255, 255, 255) : Color.FromArgb(0xF0, 0x18, 0x18, 0x1B);
 
             // 1. ズーム連動タイムルーラー（viewStart → viewEnd）
@@ -565,7 +565,7 @@ namespace Caiqelle.Views
             {
                 float barY = h - 7.0f;
                 Color trackColor = _isDarkTheme ? Color.FromArgb(0x22, 255, 255, 255) : Color.FromArgb(0x20, 0, 0, 0);
-                Color thumbColor = _isDarkTheme ? Color.FromArgb(0x88, 0xFF, 0x3B, 0x62) : Color.FromArgb(0x88, 0xBE, 0x12, 0x3C);
+                Color thumbColor = WithAlpha(activeBarColor, 0x88);
                 ds.FillRoundedRectangle(plotX, barY, plotW, 4.0f, 2.0f, 2.0f, trackColor);
                 float thumbX = plotX + (float)((viewStart / totalSec) * plotW);
                 float thumbW = Math.Max(24.0f, (float)((viewSpan / totalSec) * plotW));
@@ -672,9 +672,33 @@ namespace Caiqelle.Views
             const float chipW = 58.0f;
             const float chipH = 22.0f;
             float cx = Math.Clamp(anchorX, chipW * 0.5f + 6.0f, canvasWidth - chipW * 0.5f - 6.0f);
-            ds.FillRoundedRectangle(cx - chipW * 0.5f, topY, chipW, chipH, 11.0f, 11.0f, Color.FromArgb(0xF2, 0xE1, 0x1D, 0x48));
-            ds.DrawText(text, cx, topY + chipH * 0.5f, Color.FromArgb(255, 255, 255, 255), _chipTextFormat);
+            Color chipBg = WithAlpha(ResolveThemeAccentColor(), 0xF2);
+            Color chipFg = ResolveThemeOnPrimaryColor();
+            ds.FillRoundedRectangle(cx - chipW * 0.5f, topY, chipW, chipH, 11.0f, 11.0f, chipBg);
+            ds.DrawText(text, cx, topY + chipH * 0.5f, chipFg, _chipTextFormat);
         }
+
+        private static Color ResolveThemeAccentColor()
+        {
+            if (Application.Current?.Resources.TryGetValue("FluentPrimaryBrush", out var res) == true
+                && res is SolidColorBrush brush)
+            {
+                return brush.Color;
+            }
+            return Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
+        }
+
+        private static Color ResolveThemeOnPrimaryColor()
+        {
+            if (Application.Current?.Resources.TryGetValue("FluentOnPrimaryBrush", out var res) == true
+                && res is SolidColorBrush brush)
+            {
+                return brush.Color;
+            }
+            return Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF);
+        }
+
+        private static Color WithAlpha(Color c, byte alpha) => Color.FromArgb(alpha, c.R, c.G, c.B);
 
         private static string FormatMmSs(double sec)
         {

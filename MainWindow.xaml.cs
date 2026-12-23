@@ -97,13 +97,16 @@ namespace Caiqelle
             _morphController.GeometrySettled += (rect, cornerRadius) => ApplyWindowRegion(rect, cornerRadius);
 
             var pos = app.Services.GetRequiredService<SettingsManager>().QuickAccessPosition;
-            _morphController.SetTheme(_themeService?.IsDarkActive ?? true);
+            _morphController.SetTheme(
+                _themeService?.IsDarkActive ?? true,
+                _themeService != null ? ThemeService.GetAccentColor(_themeService.CurrentTheme) : null);
             _morphController.SetPosition(pos, immediate: true);
             _morphController.ApplyGeometryImmediate(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip);
 
             if (_themeService != null)
             {
                 _themeService.AppThemeChanged += OnAppThemeChanged;
+                _themeService.ThemeChanged += OnAccentThemeChanged;
             }
             ViewModel.StatusLayoutChanged += OnLauncherStatusLayoutChanged;
             this.Closed += MainWindow_Closed;
@@ -560,7 +563,16 @@ namespace Caiqelle
 
         private void OnAppThemeChanged(ElementTheme theme)
         {
-            _morphController.SetTheme(_themeService?.IsDarkActive ?? true);
+            _morphController.SetTheme(
+                _themeService?.IsDarkActive ?? true,
+                _themeService != null ? ThemeService.GetAccentColor(_themeService.CurrentTheme) : null);
+        }
+
+        private void OnAccentThemeChanged(AccentTheme accent)
+        {
+            _morphController.SetTheme(
+                _themeService?.IsDarkActive ?? true,
+                ThemeService.GetAccentColor(accent));
         }
 
         private void MainWindow_Closed(object sender, WindowEventArgs args)
@@ -570,6 +582,7 @@ namespace Caiqelle
                 if (_themeService != null)
                 {
                     _themeService.AppThemeChanged -= OnAppThemeChanged;
+                    _themeService.ThemeChanged -= OnAccentThemeChanged;
                 }
                 ViewModel.StatusLayoutChanged -= OnLauncherStatusLayoutChanged;
                 ViewModel.Dispose();

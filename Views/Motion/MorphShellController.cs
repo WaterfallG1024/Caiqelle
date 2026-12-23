@@ -98,9 +98,9 @@ namespace Caiqelle.Views.Motion
             _contentClipVisual.Clip = _contentClip;
         }
 
-        public void SetTheme(bool isDark)
+        public void SetTheme(bool isDark, Windows.UI.Color? accentColor = null)
         {
-            _notchRenderer.SetTheme(isDark);
+            _notchRenderer.SetTheme(isDark, accentColor);
         }
 
         public void SetPosition(QuickAccessWindowPosition position, bool immediate = true)
@@ -122,6 +122,18 @@ namespace Caiqelle.Views.Motion
             }
         }
 
+        private static bool IsOsAnimationsEnabled()
+        {
+            try
+            {
+                return new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
         public void TransitionTo(float width, float height, float cornerRadius, bool immediate = false)
         {
             _targetWidth = MathF.Max(200f, width);
@@ -129,7 +141,7 @@ namespace Caiqelle.Views.Motion
             _targetCornerRadius = MathF.Max(4f, cornerRadius);
             _targetEarRadius = IsNotchPosition ? DefaultEarRadiusDip : 0f;
 
-            if (immediate)
+            if (immediate || !IsOsAnimationsEnabled())
             {
                 ApplyGeometryImmediate(_targetWidth, _targetHeight, _targetCornerRadius);
                 return;
@@ -157,6 +169,14 @@ namespace Caiqelle.Views.Motion
         public void PlayAppear(Action? onCompleted = null)
         {
             int gen = ++_appearHideGen;
+            if (!IsOsAnimationsEnabled())
+            {
+                _shellVisual.Opacity = 1f;
+                _shellVisual.Scale = Vector3.One;
+                _shellVisual.Properties.InsertVector3("Translation", Vector3.Zero);
+                onCompleted?.Invoke();
+                return;
+            }
             UpdateShellCenterPoint();
 
             Vector3 startTrans;

@@ -456,7 +456,7 @@ namespace Caiqelle
                 // === Phase 1: トレイアイコン表示・ホットキー受付までの最優先パス ===
                 var settings = Services.GetRequiredService<SettingsManager>();
                 // ブランドカラーをクリムゾンレッドへ統一（テーマカラー選択コードは保持）
-                Services.GetRequiredService<ThemeService>().ApplyTheme(AccentTheme.Red, settings.AppThemeMode);
+                Services.GetRequiredService<ThemeService>().ApplyTheme(settings.AccentTheme, settings.AppThemeMode);
 
                 // Instantiate a hidden window to provide a XamlRoot and DispatcherQueue for the background logic
                 _hiddenTrayWindow = new Views.HiddenTrayWindow();

@@ -111,11 +111,28 @@ namespace Caiqelle.Views.Capsule
         private void OnAppThemeChanged(ElementTheme theme)
         {
             bool isDark = _themeService?.IsDarkActive ?? true;
-            _notchRenderer.SetTheme(isDark);
-            ApplyExpandedPanelTheme(isDark);
+            var accent = _themeService != null ? ThemeService.GetAccentColor(_themeService.CurrentTheme) : Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
+            _notchRenderer.SetTheme(isDark, accent);
+            ApplyExpandedPanelTheme(isDark, accent);
         }
 
-        private void ApplyExpandedPanelTheme(bool isDark)
+        private void OnAccentThemeChanged(AccentTheme accentTheme)
+        {
+            bool isDark = _themeService?.IsDarkActive ?? true;
+            var accent = ThemeService.GetAccentColor(accentTheme);
+            _notchRenderer.SetTheme(isDark, accent);
+            ApplyExpandedPanelTheme(isDark, accent);
+        }
+
+        private static Color BlendAccent(Color baseColor, Color accent, double ratio, byte alpha)
+        {
+            byte r = (byte)Math.Clamp(baseColor.R * (1.0 - ratio) + accent.R * ratio, 0, 255);
+            byte g = (byte)Math.Clamp(baseColor.G * (1.0 - ratio) + accent.G * ratio, 0, 255);
+            byte b = (byte)Math.Clamp(baseColor.B * (1.0 - ratio) + accent.B * ratio, 0, 255);
+            return Color.FromArgb(alpha, r, g, b);
+        }
+
+        private void ApplyExpandedPanelTheme(bool isDark, Color accent)
         {
             var bg = new LinearGradientBrush
             {
@@ -130,15 +147,15 @@ namespace Caiqelle.Views.Capsule
 
             if (isDark)
             {
-                bg.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0xF6, 0x0E, 0x0E, 0x12) });
+                bg.GradientStops.Add(new GradientStop { Offset = 0.0, Color = BlendAccent(Color.FromArgb(0xFF, 0x0E, 0x0E, 0x12), accent, 0.08, 0xF6) });
                 bg.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0xF5, 0x14, 0x14, 0x19) });
                 border.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF) });
                 border.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) });
             }
             else
             {
-                bg.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0xFC, 0xFC, 0xFC, 0xFE) });
-                bg.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0xFA, 0xF3, 0xF4, 0xF7) });
+                bg.GradientStops.Add(new GradientStop { Offset = 0.0, Color = BlendAccent(Color.FromArgb(0xFF, 0xFC, 0xFC, 0xFE), accent, 0.07, 0xFC) });
+                bg.GradientStops.Add(new GradientStop { Offset = 1.0, Color = BlendAccent(Color.FromArgb(0xFF, 0xF3, 0xF4, 0xF7), accent, 0.03, 0xFA) });
                 border.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x1E, 0x00, 0x00, 0x00) });
                 border.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x24, 0x00, 0x00, 0x00) });
             }
@@ -180,14 +197,17 @@ namespace Caiqelle.Views.Capsule
                 _themeService = themeService;
                 themeService.RegisterWindow(this, RootGrid);
                 bool isDark = themeService.IsDarkActive;
-                _notchRenderer.SetTheme(isDark);
-                ApplyExpandedPanelTheme(isDark);
+                var accent = ThemeService.GetAccentColor(themeService.CurrentTheme);
+                _notchRenderer.SetTheme(isDark, accent);
+                ApplyExpandedPanelTheme(isDark, accent);
                 themeService.AppThemeChanged += OnAppThemeChanged;
+                themeService.ThemeChanged += OnAccentThemeChanged;
                 this.Closed += (_, _) =>
                 {
                     if (_themeService != null)
                     {
                         _themeService.AppThemeChanged -= OnAppThemeChanged;
+                        _themeService.ThemeChanged -= OnAccentThemeChanged;
                     }
                 };
             }
