@@ -20,7 +20,7 @@ namespace Caiqelle.Views.Motion
     {
         public const float HostWidthDip = 620f;
         public const float HostHeightDip = 708f;
-        private const float DefaultEarRadiusDip = 16f;
+        private const float DefaultEarRadiusDip = 0f; // フローティングウィンドウ側はくびれ（凹カーブ耳）なし
 
         private readonly FrameworkElement _shellElement;
         private readonly FrameworkElement _contentHost;

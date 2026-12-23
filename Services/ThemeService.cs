@@ -22,7 +22,12 @@ namespace Caiqelle.Services
         Lime = 7,
         Blue = 8,
         White = 9,
-        System = 10
+        System = 10,
+        Indigo = 11,
+        Teal = 12,
+        Sakura = 13,
+        Coral = 14,
+        Slate = 15
     }
 
     public enum AppThemeMode
@@ -64,7 +69,12 @@ namespace Caiqelle.Services
             new(AccentTheme.Gold,    "アンバーゴールド",   "#FFCC00", Color.FromArgb(255, 255, 204, 0)),
             new(AccentTheme.Lime,    "ライムネオン",       "#76FF03", Color.FromArgb(255, 118, 255, 3)),
             new(AccentTheme.Blue,    "ディープアズール",   "#3B82F6", Color.FromArgb(255, 59, 130, 246)),
-            new(AccentTheme.White,   "プラチナホワイト",   "#F1F5F9", Color.FromArgb(255, 241, 245, 249))
+            new(AccentTheme.White,   "プラチナホワイト",   "#F1F5F9", Color.FromArgb(255, 241, 245, 249)),
+            new(AccentTheme.Indigo,  "インディゴ",         "#6366F1", Color.FromArgb(255, 99, 102, 241)),
+            new(AccentTheme.Teal,    "ティール",           "#0D9488", Color.FromArgb(255, 13, 148, 136)),
+            new(AccentTheme.Sakura,  "サクラ",             "#F472B6", Color.FromArgb(255, 244, 114, 182)),
+            new(AccentTheme.Coral,   "コーラル",           "#F46B5E", Color.FromArgb(255, 244, 107, 94)),
+            new(AccentTheme.Slate,   "スレート",           "#64748B", Color.FromArgb(255, 100, 116, 139))
         };
 
         public static Color GetAccentColor(AccentTheme theme) => theme switch
@@ -79,6 +89,11 @@ namespace Caiqelle.Services
             AccentTheme.Lime   => Color.FromArgb(255, 118, 255, 3),
             AccentTheme.Blue   => Color.FromArgb(255, 59, 130, 246),
             AccentTheme.White  => Color.FromArgb(255, 241, 245, 249),
+            AccentTheme.Indigo => Color.FromArgb(255, 99, 102, 241),
+            AccentTheme.Teal   => Color.FromArgb(255, 13, 148, 136),
+            AccentTheme.Sakura => Color.FromArgb(255, 244, 114, 182),
+            AccentTheme.Coral  => Color.FromArgb(255, 244, 107, 94),
+            AccentTheme.Slate  => Color.FromArgb(255, 100, 116, 139),
             _                  => Color.FromArgb(255, 0, 255, 127)
         };
 
@@ -252,13 +267,13 @@ namespace Caiqelle.Services
                 SetOrUpdateBrush(resources, "CapsuleButtonBgBrush", Color.FromArgb(0x24, 255, 255, 255));
                 SetOrUpdateBrush(resources, "CapsuleButtonStrongBgBrush", Color.FromArgb(0x2E, 255, 255, 255));
                 SetOrUpdateBrush(resources, "CapsuleButtonBorderBrush", Color.FromArgb(0x28, 255, 255, 255));
-                SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", Color.FromArgb(255, 0xFF, 0x8C, 0xA3));
+                SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", BlendWithWhite(rawPrimary, 0.35));
                 SetOrUpdateBrush(resources, "CapsuleStopButtonBgBrush", Color.FromArgb(0xE6, 0xFF, 0x3B, 0x30));
 
-                // Bento UI ダークモード専用ブラシ（クリムゾンレッド統一）
-                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x66, 0xE1, 0x1D, 0x48));
+                // Bento UI ダークモード専用ブラシ（選択テーマカラーに動的連動）
+                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x66, rawPrimary.R, rawPrimary.G, rawPrimary.B));
                 SetOrUpdateBrush(resources, "HeroCardForegroundBrush", Color.FromArgb(255, 255, 255, 255));
-                SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", Color.FromArgb(255, 0xE1, 0x1D, 0x48));
+                SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", rawPrimary);
                 SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", Color.FromArgb(0x28, 255, 255, 255));
                 SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", Color.FromArgb(0x38, 255, 255, 255));
                 SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", Color.FromArgb(0xB8, 0x1A, 0x1B, 0x1F));
@@ -305,13 +320,13 @@ namespace Caiqelle.Services
                 SetOrUpdateBrush(resources, "CapsuleButtonBgBrush", Color.FromArgb(0x12, 0, 0, 0));
                 SetOrUpdateBrush(resources, "CapsuleButtonStrongBgBrush", Color.FromArgb(0x1C, 0, 0, 0));
                 SetOrUpdateBrush(resources, "CapsuleButtonBorderBrush", Color.FromArgb(0x18, 0, 0, 0));
-                SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", Color.FromArgb(255, 190, 18, 60));
+                SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", effectivePrimary);
                 SetOrUpdateBrush(resources, "CapsuleStopButtonBgBrush", Color.FromArgb(255, 220, 38, 38));
 
-                // Bento UI ライトモード専用ブラシ（クリーンな白カード＋深紅クリムゾンヒーローで引き締め）
-                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x38, 0x88, 0x13, 0x37));
-                SetOrUpdateBrush(resources, "HeroCardForegroundBrush", Color.FromArgb(255, 255, 255, 255));
-                SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", Color.FromArgb(255, 0xE1, 0x1D, 0x48));
+                // Bento UI ライトモード専用ブラシ（クリーンな白カード＋選択テーマカラーヒーロー）
+                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x38, effectivePrimary.R, effectivePrimary.G, effectivePrimary.B));
+                SetOrUpdateBrush(resources, "HeroCardForegroundBrush", onPrimary);
+                SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", effectivePrimary);
                 SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", Color.FromArgb(0x30, 255, 255, 255));
                 SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", Color.FromArgb(0x48, 255, 255, 255));
                 SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", Color.FromArgb(0xF8, 0xFF, 0xFF, 0xFF));
@@ -329,32 +344,31 @@ namespace Caiqelle.Services
             {
                 if (isDark)
                 {
-                    heroGrad.GradientStops[0].Color = Color.FromArgb(0xFF, 0x7A, 0x14, 0x2F);
-                    heroGrad.GradientStops[1].Color = Color.FromArgb(0xFF, 0x3E, 0x0D, 0x1C);
-                    heroGrad.GradientStops[2].Color = Color.FromArgb(0xFF, 0x1A, 0x14, 0x19);
+                    heroGrad.GradientStops[0].Color = ScaleColor(rawPrimary, 0.56, 0xFF);
+                    heroGrad.GradientStops[1].Color = BlendDarkWithAccent(Color.FromArgb(255, 24, 24, 28), rawPrimary, 0.28, 0xFF);
+                    heroGrad.GradientStops[2].Color = BlendDarkWithAccent(Color.FromArgb(255, 20, 20, 24), rawPrimary, 0.08, 0xFF);
                 }
                 else
                 {
-                    // ライトモードでも安っぽい淡ピンクにせず、深みのあるクリムゾンレッド＋白文字で高級感を出す
-                    heroGrad.GradientStops[0].Color = Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
-                    heroGrad.GradientStops[1].Color = Color.FromArgb(0xFF, 0xBE, 0x12, 0x3C);
-                    heroGrad.GradientStops[2].Color = Color.FromArgb(0xFF, 0x9F, 0x12, 0x39);
+                    heroGrad.GradientStops[0].Color = BlendWithWhite(effectivePrimary, 0.10);
+                    heroGrad.GradientStops[1].Color = effectivePrimary;
+                    heroGrad.GradientStops[2].Color = ScaleColor(effectivePrimary, 0.80, 0xFF);
                 }
             }
 
             if (resources.TryGetValue("WindowTopGlowBrush", out var glowGradObj) && glowGradObj is LinearGradientBrush glowGrad && glowGrad.GradientStops.Count >= 2)
             {
                 glowGrad.GradientStops[0].Color = isDark
-                    ? Color.FromArgb(0x36, 0xE1, 0x1D, 0x48)
-                    : Color.FromArgb(0x00, 0xE1, 0x1D, 0x48);
-                glowGrad.GradientStops[1].Color = Color.FromArgb(0x00, 0xE1, 0x1D, 0x48);
+                    ? Color.FromArgb(0x32, rawPrimary.R, rawPrimary.G, rawPrimary.B)
+                    : Color.FromArgb(0x00, effectivePrimary.R, effectivePrimary.G, effectivePrimary.B);
+                glowGrad.GradientStops[1].Color = Color.FromArgb(0x00, effectivePrimary.R, effectivePrimary.G, effectivePrimary.B);
             }
 
             if (resources.TryGetValue("RewindActiveBannerBrush", out var rwGradObj) && rwGradObj is LinearGradientBrush rwGrad && rwGrad.GradientStops.Count >= 2)
             {
                 if (isDark)
                 {
-                    rwGrad.GradientStops[0].Color = Color.FromArgb(0xFF, 0x3B, 0x12, 0x1E);
+                    rwGrad.GradientStops[0].Color = BlendDarkWithAccent(Color.FromArgb(255, 26, 27, 31), rawPrimary, 0.22, 0xFF);
                     rwGrad.GradientStops[1].Color = Color.FromArgb(0xFF, 0x1A, 0x1B, 0x1F);
                 }
                 else

@@ -196,7 +196,7 @@
                                             Click="PreviewSaveButton_Click"
                                             Padding="10,4"
                                             CornerRadius="6"
-                                            Background="#B8E11D48"
+                                            Background="{StaticResource FluentPrimaryBrush}"
                                             BorderBrush="#40FFFFFF"
                                             ToolTipService.ToolTip="選択範囲を保存">
                                         <StackPanel Orientation="Horizontal" Spacing="4">
@@ -235,7 +235,7 @@
                                     Click="StartKeepRewindButton_Click"
                                     Padding="4,6"
                                     CornerRadius="8"
-                                    Background="#B8E11D48"
+                                    Background="{StaticResource FluentPrimaryBrush}"
                                     BorderBrush="#40FFFFFF"
                                     ToolTipService.ToolTip="過去のリワインド音声を保持して統合録音">
                                 <TextBlock Text="自動リセットOFF" FontSize="10.5" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
@@ -266,7 +266,7 @@
                                 Click="StartResetRewindButton_Click"
                                 Padding="8,7"
                                 CornerRadius="8"
-                                Background="#B8E11D48"
+                                Background="{StaticResource FluentPrimaryBrush}"
                                 BorderBrush="#40FFFFFF"
                                 Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
@@ -468,7 +468,7 @@
                         Click="LiveTranscriptButton_Click"
                         Padding="10,4"
                         CornerRadius="6"
-                        Background="#B8E11D48"
+                        Background="{StaticResource FluentPrimaryBrush}"
                         BorderBrush="#40FFFFFF"
                         ToolTipService.ToolTip="ライブ文字起こしを開始 / 停止">
                     <StackPanel Orientation="Horizontal" Spacing="5">
@@ -618,7 +618,7 @@
                             HorizontalAlignment="Center"
                             Padding="14,7"
                             CornerRadius="8"
-                            Background="#B8E11D48"
+                            Background="{StaticResource FluentPrimaryBrush}"
                             BorderBrush="#40FFFFFF">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xE768;" FontSize="11.5" Foreground="White"/>

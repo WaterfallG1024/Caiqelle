@@ -301,5 +301,42 @@ namespace Caiqelle.Tests
             Assert.Equal(300, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(60, 5));
             Assert.Equal(1200, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(600, 5));
         }
+
+        [Fact]
+        public void AccentThemes_IncludesFiveNewColorsAndPersists()
+        {
+            Assert.Equal(16, ThemeService.AvailableThemes.Count);
+            Assert.Equal(16, ThemeService.AvailableThemes.Select(t => t.Theme).Distinct().Count());
+
+            var newThemes = new[]
+            {
+                AccentTheme.Indigo,
+                AccentTheme.Teal,
+                AccentTheme.Sakura,
+                AccentTheme.Coral,
+                AccentTheme.Slate
+            };
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleTheme_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                foreach (var theme in newThemes)
+                {
+                    Assert.Contains(ThemeService.AvailableThemes, t => t.Theme == theme);
+
+                    var mgr = new SettingsManager(tempDir);
+                    mgr.AccentTheme = theme;
+                    mgr.SaveSettings();
+
+                    var reloaded = new SettingsManager(tempDir);
+                    Assert.Equal(theme, reloaded.AccentTheme);
+                }
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
     }
 }

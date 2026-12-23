@@ -923,9 +923,8 @@
                                                       DisplayMemberPath="Label"
                                                       SelectedIndex="{x:Bind ViewModel.SelectedQuickAccessPositionIndex, Mode=TwoWay}"/>
                                         </Grid>
-                                        <!-- カラーテーマ機能はUI非表示（内部プログラムは維持） -->
-                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0" Visibility="Collapsed"/>
-                                        <Grid Padding="16,12" Visibility="Collapsed">
+                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
+                                        <Grid Padding="16,12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
@@ -1210,41 +1209,24 @@
                                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
                                         <StackPanel Padding="16,12" Spacing="8">
                                             <TextBlock Text="ショートカット一覧" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                            <Grid ColumnSpacing="16">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" Spacing="4">
-                                                    <TextBlock Text="ランチャー操作" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="C : 範囲指定"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="W : ウィンドウ"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="F : 全画面"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="E : テキスト抽出"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="P : ピン留め"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="L : ライブピン"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="R : 画面リワインド"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="A : 録音"/>
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="グローバル操作" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Alt + PrtSc : CaiqelleBarを開く"/>
+                                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Shift + PrtSc : リワインドプレビュー画面を開く"/>
+                                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Esc : 閉じる"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.RewindToggleShortcutText, Mode=OneWay}"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": リワインド開始/一時停止"/>
                                                 </StackPanel>
-                                                <StackPanel Grid.Column="1" Spacing="4">
-                                                    <TextBlock Text="グローバル操作" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Alt + PrtSc : CaiqelleBarを開く"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Shift + PrtSc : リワインドプレビュー画面を開く"/>
-                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="Esc : 閉じる"/>
-                                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.RewindToggleShortcutText, Mode=OneWay}"/>
-                                                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": リワインド開始/一時停止"/>
-                                                    </StackPanel>
-                                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}"/>
-                                                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動録音開始/一時停止"/>
-                                                    </StackPanel>
-                                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}"/>
-                                                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動コピー切替"/>
-                                                    </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AudioRewindToggleShortcutText, Mode=OneWay}"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動録音開始/一時停止"/>
                                                 </StackPanel>
-                                            </Grid>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text="{x:Bind ViewModel.AutoCopyToggleShortcutText, Mode=OneWay}"/>
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Text=": 自動コピー切替"/>
+                                                </StackPanel>
+                                            </StackPanel>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
