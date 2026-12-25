@@ -29,8 +29,8 @@ namespace Caiqelle
     {
         private const float LauncherWidthDip = 580f;
         private const float LauncherHeightDip = 412f;
-        private const float LauncherOneStatusRowExtraDip = 56f;
-        private const float LauncherTwoStatusRowsExtraDip = 104f;
+        private const float LauncherOneStatusRowExtraDip = 64f;
+        private const float LauncherTwoStatusRowsExtraDip = 116f;
         private const float ManagementWidthDip = 580f;
         private const float ManagementHeightDip = 670f;
         private const float FolderWidthDip = 406f;
@@ -186,12 +186,23 @@ namespace Caiqelle
 
             SetWindowRgn(_hwnd, IntPtr.Zero, false);
             _appWindow.MoveAndResize(new RectInt32(x, y, physW, physH));
+            // 移動先モニターの確定後 DPI を再取得し、異種 DPI 移動直後のリージョン見切れを防止する
+            uint actualDpi = NativeMethods.GetDpiForWindow(_hwnd);
+            if (actualDpi > 0)
+            {
+                _currentDpiScale = actualDpi / 96.0;
+            }
         }
 
         private void ApplyWindowRegion(Rect localRect, double cornerRadiusDip)
         {
             try
             {
+                uint actualDpi = NativeMethods.GetDpiForWindow(_hwnd);
+                if (actualDpi > 0)
+                {
+                    _currentDpiScale = actualDpi / 96.0;
+                }
                 double scale = _currentDpiScale > 0 ? _currentDpiScale : 1.0;
                 int left = Math.Max(0, (int)Math.Floor(localRect.X * scale) - 1);
                 int top = Math.Max(0, (int)Math.Floor(localRect.Y * scale) - 1);
