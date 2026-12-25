@@ -1156,7 +1156,7 @@ namespace Caiqelle.ViewModels
                         "上書きして開始",
                         "キャンセル",
                         confirmed => tcs.TrySetResult(confirmed));
-                    modal.Activate();
+                    modal.ShowCentered();
                 }
                 catch
                 {

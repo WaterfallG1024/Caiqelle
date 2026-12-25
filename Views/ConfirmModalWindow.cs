@@ -156,19 +156,25 @@ namespace Caiqelle.Views
 
             int wPx = (int)Math.Round(390 * dpiScale);
             int hPx = (int)Math.Round(182 * dpiScale);
-            _modalAppWindow.Resize(new Windows.Graphics.SizeInt32(wPx, hPx));
 
             var windowId = Win32Interop.GetWindowIdFromWindow(_modalHwnd);
-            var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
+            var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary) ?? DisplayArea.Primary;
+            int x = 100;
+            int y = 100;
             if (displayArea != null)
             {
                 var workArea = displayArea.WorkArea;
-                _modalAppWindow.Move(new Windows.Graphics.PointInt32(
-                    workArea.X + (workArea.Width - wPx) / 2,
-                    workArea.Y + (workArea.Height - hPx) / 2));
+                x = workArea.X + (workArea.Width - wPx) / 2;
+                y = workArea.Y + (workArea.Height - hPx) / 2;
             }
 
+            // フレームレス化直後に AppWindow.Resize が無視され巨大化するのを防ぐため MoveAndResize と SetWindowPos の両方でサイズを厳密固定する
+            _modalAppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, wPx, hPx));
+            const uint SWP_SHOWWINDOW = 0x0040;
+            NotificationNativeMethods.SetWindowPos(_modalHwnd, new IntPtr(-1), x, y, wPx, hPx, SWP_SHOWWINDOW);
+
             this.Activate();
+            NotificationNativeMethods.SetWindowPos(_modalHwnd, new IntPtr(-1), x, y, wPx, hPx, SWP_SHOWWINDOW);
             NativeMethods.SetForegroundWindow(_modalHwnd);
         }
 

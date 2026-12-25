@@ -82,6 +82,7 @@ namespace Caiqelle.Views.Capsule
             SetActivateable(true);
             EnsureTopMost();
             NativeMethods.SetForegroundWindow(_hwnd);
+            try { this.Activate(); } catch { }
         }
 
         private void SetActivateable(bool canActivate)
@@ -242,6 +243,12 @@ namespace Caiqelle.Views.Capsule
                     CapsuleScale.ScaleX = 1.0;
                     CapsuleScale.ScaleY = 1.0;
                     _appWindow.Hide();
+                    // 退場アニメーション完了後にのみ Action オーバーレイと通常カプセル表示を切り戻し、消去中の録音UIチラつきを防ぐ
+                    if (!_isActionOverlayVisible)
+                    {
+                        ActionOverlayRoot.Visibility = Visibility.Collapsed;
+                        CapsuleHost.Visibility = Visibility.Visible;
+                    }
                 }
             };
 
@@ -581,10 +588,13 @@ namespace Caiqelle.Views.Capsule
         /// <summary>
         /// ノッチ展開パネル内で音声保存先フォルダ選択をインライン実行する
         /// </summary>
+        private int _inlineFolderGeneration;
+
         public async Task<(bool Confirmed, string FolderPath, string BaseName)> ShowInlineAudioFolderSelectionAsync(Func<bool> hasPrimaryOwnerFunc)
         {
             if (_isClosed) return (false, string.Empty, string.Empty);
 
+            int gen = ++_inlineFolderGeneration;
             bool wasVisible = _isBarVisible && !_isHiding;
             bool wasExpanded = _isExpanded;
 
@@ -605,6 +615,15 @@ namespace Caiqelle.Views.Capsule
             ActivateForTextInput();
             RootGrid.Focus(FocusState.Programmatic);
             InlineFolderSelector.FocusInitial();
+            // 展開レイアウト確定後にも再度ウィンドウアクティブ化とフォーカス定着を行う
+            DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (!_isClosed && gen == _inlineFolderGeneration && InlineFolderSelector.IsSelectionActive)
+                {
+                    ActivateForTextInput();
+                    InlineFolderSelector.FocusInitial();
+                }
+            });
 
             try
             {
@@ -612,7 +631,7 @@ namespace Caiqelle.Views.Capsule
             }
             finally
             {
-                if (!_isClosed)
+                if (!_isClosed && gen == _inlineFolderGeneration)
                 {
                     InlineFolderSelector.Visibility = Visibility.Collapsed;
                     ExpandedHost.Visibility = Visibility.Visible;
@@ -691,9 +710,6 @@ namespace Caiqelle.Views.Capsule
             _isActionOverlayVisible = false;
             _currentActionContext = null;
 
-            ActionOverlayRoot.Visibility = Visibility.Collapsed;
-            CapsuleHost.Visibility = Visibility.Visible;
-
             if (!hasPrimaryOwner && !IsInlineFolderSelectionActive)
             {
                 if (immediate)
@@ -703,14 +719,19 @@ namespace Caiqelle.Views.Capsule
                     ShowCapsuleStoryboard.Stop();
                     HideCapsuleStoryboard.Stop();
                     _appWindow.Hide();
+                    ActionOverlayRoot.Visibility = Visibility.Collapsed;
+                    CapsuleHost.Visibility = Visibility.Visible;
                 }
                 else
                 {
+                    // 退場アニメーション完了後に切り戻すため、ここでは ActionOverlayRoot を表示したまま HideBar() する
                     HideBar();
                 }
             }
             else
             {
+                ActionOverlayRoot.Visibility = Visibility.Collapsed;
+                CapsuleHost.Visibility = Visibility.Visible;
                 UpdateWindowRegion();
             }
         }
