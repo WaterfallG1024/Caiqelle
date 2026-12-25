@@ -12,6 +12,45 @@ namespace Caiqelle.Services
     {
         private const string TaskName = "Caiqelle";
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string TaskSchemaVersion = "v2";
+
+        private static string GetRegisteredCachePath()
+        {
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Caiqelle",
+                "startup_registered_path.txt");
+        }
+
+        /// <summary>
+        /// 既に同一実行パス・最新スキーマで登録済みの場合は schtasks.exe 起動を省略し、
+        /// 未登録またはアップデートによるパス変更時のみタスクを再登録する
+        /// </summary>
+        public void EnsureRunAtStartupIfNeeded()
+        {
+            try
+            {
+                string? exePath = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName;
+                if (string.IsNullOrWhiteSpace(exePath)) return;
+
+                string expectedStamp = $"{TaskSchemaVersion}|{exePath}";
+                string cachePath = GetRegisteredCachePath();
+                if (File.Exists(cachePath))
+                {
+                    string cached = File.ReadAllText(cachePath, Encoding.UTF8).Trim();
+                    if (string.Equals(cached, expectedStamp, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+                }
+
+                SetRunAtStartup(true);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Failed to verify startup task: {ex.Message}");
+            }
+        }
 
         public void SetRunAtStartup(bool enable)
         {
@@ -39,6 +78,11 @@ namespace Caiqelle.Services
                         {
                             // タスクスケジューラ登録成功時は旧 Run レジストリキーを削除して二重起動を防止
                             DeleteLegacyRunKey();
+                            try
+                            {
+                                File.WriteAllText(GetRegisteredCachePath(), $"{TaskSchemaVersion}|{exePath}", Encoding.UTF8);
+                            }
+                            catch { }
                             return;
                         }
                     }
@@ -54,6 +98,12 @@ namespace Caiqelle.Services
                 {
                     RunSchtasks("/Delete", "/TN", TaskName, "/F");
                     DeleteLegacyRunKey();
+                    try
+                    {
+                        string cachePath = GetRegisteredCachePath();
+                        if (File.Exists(cachePath)) File.Delete(cachePath);
+                    }
+                    catch { }
                 }
             }
             catch (Exception ex)
@@ -118,11 +168,11 @@ namespace Caiqelle.Services
     <RunOnlyIfIdle>false</RunOnlyIfIdle>
     <WakeToRun>false</WakeToRun>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <Priority>5</Priority>
+    <Priority>4</Priority>
   </Settings>
   <Actions Context=""Author"">
     <Exec>
-      <Command>{escapedExe}</Command>
+      <Command>""{escapedExe}""</Command>
       <Arguments>--background</Arguments>
       <WorkingDirectory>{escapedWorkDir}</WorkingDirectory>
     </Exec>

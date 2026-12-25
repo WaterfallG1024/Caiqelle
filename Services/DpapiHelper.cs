@@ -184,13 +184,15 @@ namespace Caiqelle.Services
         }
 
         /// <summary>
-        /// ピル型 UI や一覧表示用に値をマスクする（先頭1文字＋伏せ字）
+        /// ピル型 UI や一覧表示用に値をマスクする（書記素クラスタ先頭1文字＋伏せ字）
         /// </summary>
         public static string MaskValue(string? plainText)
         {
             if (string.IsNullOrEmpty(plainText)) return string.Empty;
-            if (plainText.Length <= 2) return new string('•', plainText.Length);
-            return $"{plainText[0]}{new string('•', Math.Min(6, plainText.Length - 1))}";
+            var info = new System.Globalization.StringInfo(plainText);
+            if (info.LengthInTextElements <= 2) return new string('•', info.LengthInTextElements);
+            string first = System.Globalization.StringInfo.GetNextTextElement(plainText, 0);
+            return $"{first}{new string('•', Math.Min(6, info.LengthInTextElements - 1))}";
         }
     }
 }

@@ -54,6 +54,7 @@ namespace Caiqelle.Services
             lock (_syncLock)
             {
                 _isPaused = true;
+                ClearDiffCache();
             }
             NotifyStateChangedOnUi();
         }
@@ -98,12 +99,20 @@ namespace Caiqelle.Services
             NotifyStateChangedOnUi();
         }
 
-        public void Stop()
+        public void Stop(bool clearBuffer = true)
         {
             CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
-                if (!_isRunning) return;
+                if (clearBuffer)
+                {
+                    while (_frames.TryDequeue(out _)) { }
+                }
+                if (!_isRunning)
+                {
+                    ClearDiffCache();
+                    return;
+                }
                 _isRunning = false;
                 _isPaused = false;
 
@@ -175,8 +184,27 @@ namespace Caiqelle.Services
 
         public void Restart(bool clearBuffer = true)
         {
-            Stop();
-            Start(clearBuffer);
+            bool wasPaused;
+            lock (_syncLock)
+            {
+                wasPaused = _isPaused;
+            }
+            Stop(clearBuffer: clearBuffer);
+            if (!clearBuffer)
+            {
+                int maxFrames = CalculateMaxFrameCount(
+                    _settingsManager.RewindDurationSeconds,
+                    _settingsManager.RewindCaptureIntervalSeconds);
+                lock (_syncLock)
+                {
+                    while (_frames.Count > maxFrames && _frames.TryDequeue(out _)) { }
+                }
+            }
+            Start(clearBuffer: false);
+            if (!clearBuffer && wasPaused)
+            {
+                Pause();
+            }
         }
 
         private void ClearDiffCache()
@@ -220,6 +248,16 @@ namespace Caiqelle.Services
                 _timer?.Change(delayMs, Timeout.Infinite);
             }
             catch (ObjectDisposedException) { }
+        }
+
+        /// <summary>
+        /// 指定した保持秒数と記録間隔（1〜5秒）から保持する最大フレーム数を算出する
+        /// </summary>
+        public static int CalculateMaxFrameCount(int durationSeconds, int intervalSeconds)
+        {
+            int safeInterval = Math.Clamp(intervalSeconds, 1, 5);
+            int safeDuration = Math.Max(1, durationSeconds);
+            return Math.Max(1, (int)Math.Ceiling(safeDuration / (double)safeInterval));
         }
 
         private void CaptureTick(object? state)
@@ -351,8 +389,8 @@ namespace Caiqelle.Services
                 {
                     _frames.Enqueue(frame);
 
-                    // 最大フレーム数を超えたら古いフレームを削除
-                    int maxFrames = Math.Max(1, _settingsManager.RewindDurationSeconds);
+                    // 最大フレーム数を超えたら古いフレームを削除（記録間隔に応じて保持数を削減）
+                    int maxFrames = CalculateMaxFrameCount(_settingsManager.RewindDurationSeconds, _settingsManager.RewindCaptureIntervalSeconds);
 
                     while (_frames.Count > maxFrames)
                     {
@@ -371,8 +409,9 @@ namespace Caiqelle.Services
                 lock (_syncLock)
                 {
                     _isCapturing = false;
-                    // 処理時間分を差し引いて平均1000ms間隔を維持する
-                    int nextDelay = Math.Max(50, 1000 - (int)sw.ElapsedMilliseconds);
+                    // 処理時間分を差し引いて設定された記録間隔（1〜5秒）を維持する
+                    int intervalMs = Math.Clamp(_settingsManager.RewindCaptureIntervalSeconds, 1, 5) * 1000;
+                    int nextDelay = Math.Max(50, intervalMs - (int)sw.ElapsedMilliseconds);
                     ScheduleNextCapture(nextDelay);
                 }
             }

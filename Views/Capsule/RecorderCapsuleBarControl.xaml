@@ -43,9 +43,9 @@
                     Height="34"
                     CornerRadius="17"
                     Padding="0"
-                    Background="#E6FF3B30"
-                    BorderBrush="#44FFFFFF"
-                    BorderThickness="1"
+                    Background="{StaticResource CapsuleStopButtonBgBrush}"
+                    BorderBrush="Transparent"
+                    BorderThickness="0"
                     Click="StopButton_Click"
                     ToolTipService.ToolTip="録音を停止して保存">
                 <FontIcon Glyph="&#xE71A;" FontSize="12" Foreground="White"/>
@@ -92,9 +92,9 @@
                     CornerRadius="17"
                     Padding="0"
                     HorizontalAlignment="Center"
-                    Background="#E6FF3B30"
-                    BorderBrush="#44FFFFFF"
-                    BorderThickness="1"
+                    Background="{StaticResource CapsuleStopButtonBgBrush}"
+                    BorderBrush="Transparent"
+                    BorderThickness="0"
                     Click="StopButton_Click"
                     ToolTipService.ToolTip="録音を停止して保存">
                 <FontIcon Glyph="&#xE71A;" FontSize="12" Foreground="White"/>

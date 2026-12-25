@@ -57,6 +57,10 @@ namespace Caiqelle.Views
         // Step Numbering counter
         private int _stepNumber = 1;
 
+        // Crop preview state
+        private Microsoft.UI.Xaml.Shapes.Rectangle? _cropOverlayRect;
+        private Windows.Foundation.Rect _cropRect;
+
         public EditorWindow()
         {
             var app = (App)Application.Current;
@@ -67,10 +71,16 @@ namespace Caiqelle.Views
             ViewModel.RequestCopyAsync = PerformCopyAsync;
             ViewModel.RequestSaveAsync = PerformSaveAsync;
             ViewModel.RequestBackToRewind = PerformBackToRewind;
+            ViewModel.RequestApplyCropAsync = PerformApplyCropAsync;
+            ViewModel.RequestCancelCrop = ClearCropSelection;
             ViewModel.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(EditorViewModel.CurrentTool))
                 {
+                    if (ViewModel.CurrentTool != EditorTool.Crop)
+                    {
+                        ClearCropSelection();
+                    }
                     UpdateCanvasCursor();
                 }
             };
@@ -81,8 +91,11 @@ namespace Caiqelle.Views
             var hWndForIcon = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var windowIdForIcon = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hWndForIcon);
             var appWindowForIcon = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowIdForIcon);
-            // TODO: Caiqelle用アイコンを用意したら設定する
-            appWindowForIcon.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico"));
+            string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico");
+            if (System.IO.File.Exists(iconPath))
+            {
+                try { appWindowForIcon.SetIcon(iconPath); } catch { }
+            }
 
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(AppTitleBar);
@@ -149,6 +162,7 @@ namespace Caiqelle.Views
             DrawCanvas.Height = imgHeight;
 
             // Reset tools
+            ClearCropSelection();
             DrawCanvas.Children.Clear();
             _undoStack.Clear();
             _redoStack.Clear();
@@ -303,6 +317,40 @@ namespace Caiqelle.Views
                 return;
             }
 
+            if (currentTool == EditorTool.Crop)
+            {
+                ClearCropSelection();
+                var rawCropStart = ptr.Position;
+                double cropCanvasW = DrawCanvas.ActualWidth > 0 ? DrawCanvas.ActualWidth : DrawCanvas.Width;
+                double cropCanvasH = DrawCanvas.ActualHeight > 0 ? DrawCanvas.ActualHeight : DrawCanvas.Height;
+                _startPoint = new Windows.Foundation.Point(
+                    Math.Max(0, Math.Min(rawCropStart.X, cropCanvasW)),
+                    Math.Max(0, Math.Min(rawCropStart.Y, cropCanvasH))
+                );
+                _isDrawing = true;
+                var accentBrush = Application.Current.Resources.TryGetValue("FluentPrimaryBrush", out var fb) && fb is Brush b
+                    ? b
+                    : new SolidColorBrush(Microsoft.UI.Colors.Crimson);
+                _cropOverlayRect = new Microsoft.UI.Xaml.Shapes.Rectangle
+                {
+                    Tag = "CropPreview",
+                    Stroke = accentBrush,
+                    StrokeThickness = 2,
+                    StrokeDashArray = new DoubleCollection { 4, 3 },
+                    Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(0x22, 0xE1, 0x1D, 0x48)),
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(_cropOverlayRect, _startPoint.X);
+                Canvas.SetTop(_cropOverlayRect, _startPoint.Y);
+                _cropOverlayRect.Width = 0;
+                _cropOverlayRect.Height = 0;
+                _cropRect = new Windows.Foundation.Rect(_startPoint.X, _startPoint.Y, 0, 0);
+                DrawCanvas.Children.Add(_cropOverlayRect);
+                DrawCanvas.CapturePointer(e.Pointer);
+                e.Handled = true;
+                return;
+            }
+
             var rawStart = ptr.Position;
             double canvasW = DrawCanvas.ActualWidth > 0 ? DrawCanvas.ActualWidth : DrawCanvas.Width;
             double canvasH = DrawCanvas.ActualHeight > 0 ? DrawCanvas.ActualHeight : DrawCanvas.Height;
@@ -426,6 +474,20 @@ namespace Caiqelle.Views
             );
 
             var currentTool = ViewModel.CurrentTool;
+            if (currentTool == EditorTool.Crop && _cropOverlayRect != null)
+            {
+                double left = Math.Min(_startPoint.X, pos.X);
+                double top = Math.Min(_startPoint.Y, pos.Y);
+                double w = Math.Abs(pos.X - _startPoint.X);
+                double h = Math.Abs(pos.Y - _startPoint.Y);
+                Canvas.SetLeft(_cropOverlayRect, left);
+                Canvas.SetTop(_cropOverlayRect, top);
+                _cropOverlayRect.Width = w;
+                _cropOverlayRect.Height = h;
+                _cropRect = new Windows.Foundation.Rect(left, top, w, h);
+                ViewModel.CropSizeText = $"{(int)Math.Round(w)} × {(int)Math.Round(h)} px";
+                return;
+            }
             if (currentTool == EditorTool.Pen && _currentPolyline != null)
             {
                 _currentPolyline.Points.Add(pos);
@@ -474,14 +536,104 @@ namespace Caiqelle.Views
             _currentArrow = null;
             _currentRect = null;
             _currentEllipse = null;
+
+            if (ViewModel.CurrentTool == EditorTool.Crop && _cropOverlayRect != null)
+            {
+                if (_cropRect.Width >= 4 && _cropRect.Height >= 4)
+                {
+                    ViewModel.IsCropRectSelected = true;
+                    ViewModel.CropSizeText = $"{(int)Math.Round(_cropRect.Width)} × {(int)Math.Round(_cropRect.Height)} px";
+                }
+                else
+                {
+                    ClearCropSelection();
+                }
+            }
             e.Handled = true;
+        }
+
+        private void ClearCropSelection()
+        {
+            if (_cropOverlayRect != null)
+            {
+                DrawCanvas?.Children.Remove(_cropOverlayRect);
+                _cropOverlayRect = null;
+            }
+            _cropRect = default;
+            if (ViewModel != null)
+            {
+                ViewModel.IsCropRectSelected = false;
+                ViewModel.CropSizeText = "ドラッグして範囲を選択";
+            }
+        }
+
+        private bool _isApplyingCrop;
+
+        private async Task PerformApplyCropAsync()
+        {
+            if (_isApplyingCrop || !ViewModel.IsCropRectSelected || _currentImageBytes == null) return;
+            _isApplyingCrop = true;
+            try
+            {
+                var cropRect = _cropRect;
+                ClearCropSelection();
+
+                using var composited = GetCompositedBitmap();
+                int x = Math.Clamp((int)Math.Round(cropRect.X), 0, Math.Max(0, composited.Width - 1));
+                int y = Math.Clamp((int)Math.Round(cropRect.Y), 0, Math.Max(0, composited.Height - 1));
+                int w = Math.Clamp((int)Math.Round(cropRect.Width), 1, composited.Width - x);
+                int h = Math.Clamp((int)Math.Round(cropRect.Height), 1, composited.Height - y);
+
+                using var cropped = new System.Drawing.Bitmap(w, h);
+                using (var g = System.Drawing.Graphics.FromImage(cropped))
+                {
+                    g.DrawImage(composited,
+                        new System.Drawing.Rectangle(0, 0, w, h),
+                        new System.Drawing.Rectangle(x, y, w, h),
+                        System.Drawing.GraphicsUnit.Pixel);
+                }
+
+                byte[] croppedBytes = await Task.Run(() => EncodeBitmap(cropped, "PNG", 100));
+                _currentImageBytes = croppedBytes;
+
+                using var randomAccessStream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                await randomAccessStream.WriteAsync(croppedBytes.AsBuffer());
+                randomAccessStream.Seek(0);
+
+                var bitmap = new BitmapImage();
+                await bitmap.SetSourceAsync(randomAccessStream);
+                CapturedImage.Source = bitmap;
+                CapturedImage.Width = w;
+                CapturedImage.Height = h;
+                DrawCanvas.Width = w;
+                DrawCanvas.Height = h;
+                _loadedImgWidth = w;
+                _loadedImgHeight = h;
+
+                DrawCanvas.Children.Clear();
+                _undoStack.Clear();
+                _redoStack.Clear();
+                _stepNumber = 1;
+                UpdateUndoRedoButtons();
+
+                ViewModel.CurrentTool = EditorTool.Move;
+                FitImageToViewport(w, h);
+            }
+            finally
+            {
+                _isApplyingCrop = false;
+            }
         }
 
         private void DrawCanvas_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
         {
-            // ポインタキャプチャ喪失時にパン・描画状態やカーソルが固着するのを防ぐ
+            // ポインタキャプチャ喪失時にパン・描画状態や未確定の切り取り枠・カーソルが固着するのを防ぐ
             _isPanning = false;
             _isDrawing = false;
+            if (ViewModel.CurrentTool == EditorTool.Crop && !ViewModel.IsCropRectSelected)
+            {
+                ClearCropSelection();
+            }
             _currentPolyline = null;
             _currentLine = null;
             _currentArrow = null;
@@ -553,15 +705,7 @@ namespace Caiqelle.Views
             using var bmp = GetCompositedBitmap();
             byte[] finalBytes = await Task.Run(() => EncodeBitmap(bmp, format, quality));
 
-            if (app.CaptureManager != null)
-            {
-                await app.CaptureManager.ShowFolderSelectionAsync(finalBytes);
-            }
-            else
-            {
-                var folderWindow = new FolderSelectionWindow(app);
-                await folderWindow.ShowAsync(finalBytes);
-            }
+            await app.ShowImageFolderSelectionAsync(finalBytes);
         }
 
         private static System.Drawing.Color ToDrawingColor(Brush? brush, System.Drawing.Color fallback)
@@ -625,6 +769,7 @@ namespace Caiqelle.Views
                 }
                 else if (child is Microsoft.UI.Xaml.Shapes.Rectangle rect)
                 {
+                    if (rect.Tag?.ToString() == "CropPreview") continue;
                     if (rect.Fill is SolidColorBrush sb && sb.Color.A > 0)
                     {
                         using var b = new System.Drawing.SolidBrush(ToDrawingColor(sb, System.Drawing.Color.Red));
@@ -689,11 +834,18 @@ namespace Caiqelle.Views
             if (format.ToUpper() == "JPEG" || format.ToUpper() == "JPG")
             {
                 var encoder = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()
-                    .First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
-                using var encParams = new System.Drawing.Imaging.EncoderParameters(1);
-                using var qualityParam = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
-                encParams.Param[0] = qualityParam;
-                bmp.Save(ms, encoder, encParams);
+                    .FirstOrDefault(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+                if (encoder != null)
+                {
+                    using var encParams = new System.Drawing.Imaging.EncoderParameters(1);
+                    using var qualityParam = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, Math.Clamp(quality, 1, 100));
+                    encParams.Param[0] = qualityParam;
+                    bmp.Save(ms, encoder, encParams);
+                }
+                else
+                {
+                    bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                }
             }
             else if (format.ToUpper() == "WEBP")
             {
@@ -708,6 +860,22 @@ namespace Caiqelle.Views
 
         private void EditorWindow_KeyDown(object sender, KeyRoutedEventArgs e)
         {
+            if (ViewModel.IsCropSelected && ViewModel.IsCropRectSelected)
+            {
+                if (e.Key == Windows.System.VirtualKey.Enter)
+                {
+                    ViewModel.ApplyCropCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Windows.System.VirtualKey.Escape)
+                {
+                    ViewModel.CancelCropCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+            }
+
             var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
             bool isCtrlDown = (ctrlState & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
 

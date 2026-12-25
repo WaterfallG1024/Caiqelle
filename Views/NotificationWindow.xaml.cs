@@ -135,7 +135,7 @@ namespace Caiqelle.Views
                 _pendingOnClick = onClick;
 
                 _appWindow.Show(false);
-                NotificationNativeMethods.SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+                NotificationNativeMethods.SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
             }
             else
             {
@@ -250,7 +250,7 @@ namespace Caiqelle.Views
             _animGeneration++;
             ContentBorder.Opacity = 1;
             _appWindow.Show(false);
-            NotificationNativeMethods.SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+            NotificationNativeMethods.SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
 
             AnimateIn();
 

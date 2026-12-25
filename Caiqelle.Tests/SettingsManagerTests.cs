@@ -232,7 +232,7 @@ namespace Caiqelle.Tests
                 Assert.NotNull(mgr.ActionUrlWhitelist);
                 Assert.NotNull(mgr.ActionMappings);
                 Assert.Equal(100, mgr.JpegQuality);
-                Assert.Equal(10, mgr.RewindDurationSeconds);
+                Assert.Equal(3, mgr.RewindDurationSeconds);
                 Assert.NotNull(mgr.RewindToggleShortcut);
                 Assert.NotNull(mgr.AutoCopyToggleShortcut);
             }
@@ -249,6 +249,179 @@ namespace Caiqelle.Tests
             Assert.False(SettingsManager.IsSafeEntryName("nul.txt.bak"));
             Assert.False(SettingsManager.IsSafeEntryName("COM1.test.jpg"));
             Assert.True(SettingsManager.IsSafeEntryName("console_shots"));
+        }
+
+        [Fact]
+        public void RewindCaptureIntervalSeconds_ClampsAndPersists()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleInterval_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var mgr = new SettingsManager(tempDir);
+                Assert.Equal(1, mgr.RewindCaptureIntervalSeconds);
+
+                mgr.RewindCaptureIntervalSeconds = 0;
+                Assert.Equal(1, mgr.RewindCaptureIntervalSeconds);
+
+                mgr.RewindCaptureIntervalSeconds = 99;
+                Assert.Equal(5, mgr.RewindCaptureIntervalSeconds);
+
+                mgr.RewindCaptureIntervalSeconds = 3;
+                mgr.SaveSettings();
+
+                var reloaded = new SettingsManager(tempDir);
+                Assert.Equal(3, reloaded.RewindCaptureIntervalSeconds);
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void CalculateMaxFrameCount_ScalesWithInterval()
+        {
+            Assert.Equal(60, RewindService.CalculateMaxFrameCount(60, 1));
+            Assert.Equal(30, RewindService.CalculateMaxFrameCount(60, 2));
+            Assert.Equal(20, RewindService.CalculateMaxFrameCount(60, 3));
+            Assert.Equal(15, RewindService.CalculateMaxFrameCount(60, 4));
+            Assert.Equal(12, RewindService.CalculateMaxFrameCount(60, 5));
+            // 境界値・クランプ確認
+            Assert.Equal(60, RewindService.CalculateMaxFrameCount(60, 0));
+            Assert.Equal(12, RewindService.CalculateMaxFrameCount(60, 10));
+            Assert.Equal(1, RewindService.CalculateMaxFrameCount(1, 5));
+        }
+
+        [Fact]
+        public void CalculateScaledMaxDuration_RespectsIntervalAndCap()
+        {
+            Assert.Equal(60, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(60, 1));
+            Assert.Equal(120, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(60, 2));
+            Assert.Equal(300, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(60, 5));
+            Assert.Equal(1200, Caiqelle.ViewModels.MainViewModel.CalculateScaledMaxDuration(600, 5));
+        }
+
+        [Fact]
+        public void AccentThemes_IncludesFiveNewColorsAndPersists()
+        {
+            Assert.Equal(12, ThemeService.AvailableThemes.Count);
+            Assert.Equal(12, ThemeService.AvailableThemes.Select(t => t.Theme).Distinct().Count());
+
+            var removedThemes = new[]
+            {
+                AccentTheme.Emerald,
+                AccentTheme.Gold,
+                AccentTheme.Lime,
+                AccentTheme.White
+            };
+            foreach (var removed in removedThemes)
+            {
+                Assert.DoesNotContain(ThemeService.AvailableThemes, t => t.Theme == removed);
+                Assert.Equal(AccentTheme.Red, ThemeService.NormalizeTheme(removed));
+            }
+
+            var newThemes = new[]
+            {
+                AccentTheme.Indigo,
+                AccentTheme.Teal,
+                AccentTheme.Sakura,
+                AccentTheme.Coral,
+                AccentTheme.Slate
+            };
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleTheme_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                foreach (var theme in newThemes)
+                {
+                    Assert.Contains(ThemeService.AvailableThemes, t => t.Theme == theme);
+
+                    var mgr = new SettingsManager(tempDir);
+                    mgr.AccentTheme = theme;
+                    mgr.SaveSettings();
+
+                    var reloaded = new SettingsManager(tempDir);
+                    Assert.Equal(theme, reloaded.AccentTheme);
+                }
+
+                // 廃止テーマが保存されていた場合は既定の Red へフォールバックする
+                foreach (var removed in removedThemes)
+                {
+                    var mgr = new SettingsManager(tempDir);
+                    mgr.AccentTheme = removed;
+                    mgr.SaveSettings();
+
+                    var reloaded = new SettingsManager(tempDir);
+                    Assert.Equal(AccentTheme.Red, reloaded.AccentTheme);
+                }
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void SettingsManager_CorruptJson_DoesNotOverwriteAndRecoversFromBackup()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleCorrupt_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                // 初回保存 → 2回目保存で .bak を作成
+                var mgr = new SettingsManager(tempDir);
+                mgr.AccentTheme = AccentTheme.Blue;
+                mgr.SaveSettings();
+                mgr.AccentTheme = AccentTheme.Teal;
+                mgr.SaveSettings();
+
+                string settingsPath = Path.Combine(tempDir, "settings.json");
+                Assert.True(File.Exists(settingsPath + ".bak"));
+
+                // 主ファイルを破損させても .bak から復旧すること
+                File.WriteAllText(settingsPath, "{corrupt");
+                var recovered = new SettingsManager(tempDir);
+                Assert.Equal(AccentTheme.Blue, recovered.AccentTheme);
+
+                // .bak も破損させた場合は既存ファイルを初期値で上書きしないこと
+                File.WriteAllText(settingsPath + ".bak", "\0\0\0");
+                var failed = new SettingsManager(tempDir);
+                Assert.Equal("{corrupt", File.ReadAllText(settingsPath));
+                failed.AccentTheme = AccentTheme.Indigo;
+                failed.SaveSettings();
+                Assert.Equal("{corrupt", File.ReadAllText(settingsPath));
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void AutoExportTranscriptFolderPath_RejectsUncPath()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleUnc_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var mgr = new SettingsManager(tempDir);
+                mgr.AutoExportTranscriptFolderPath = @"\\attacker.example.com\share";
+                Assert.Equal(string.Empty, mgr.AutoExportTranscriptFolderPath);
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void DpapiHelper_MaskValue_HandlesSurrogatePairSafely()
+        {
+            string masked = DpapiHelper.MaskValue("𠮷田太郎");
+            Assert.StartsWith("𠮷", masked);
+            Assert.Equal("𠮷•••", masked);
         }
     }
 }

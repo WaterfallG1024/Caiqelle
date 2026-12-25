@@ -10,11 +10,12 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- アプリ標準フォント（英数字: Segoe UI Variable / 日本語: Yu Gothic UI） -->
-            <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Text, Yu Gothic UI</FontFamily>
-            <Style TargetType="TextBlock">
-                <Setter Property="FontFamily" Value="Segoe UI Variable Text, Yu Gothic UI" />
-            </Style>
+            <!-- Fluent 2 角丸トークン（一元定義） -->
+            <CornerRadius x:Key="RadiusNone">0</CornerRadius>
+            <CornerRadius x:Key="RadiusSmall">2</CornerRadius>
+            <CornerRadius x:Key="RadiusMedium">4</CornerRadius>
+            <CornerRadius x:Key="RadiusLarge">8</CornerRadius>
+            <CornerRadius x:Key="RadiusXLarge">12</CornerRadius>
 
             <!-- Pure Black / Neutral Dark Surface Hierarchy (ブラーが透ける半透明設計) -->
             <SolidColorBrush x:Key="FluentSurfaceBrush" Color="#9E0A0A0A" />
@@ -53,10 +54,7 @@
             <SolidColorBrush x:Key="HeroKeycapBackgroundBrush" Color="#2EFFFFFF" />
             <SolidColorBrush x:Key="HeroKeycapBorderBrush" Color="#44FFFFFF" />
 
-            <LinearGradientBrush x:Key="WindowTopGlowBrush" StartPoint="0,0" EndPoint="0.45,0.45">
-                <GradientStop Color="#36E11D48" Offset="0.0" />
-                <GradientStop Color="#00E11D48" Offset="1.0" />
-            </LinearGradientBrush>
+            <SolidColorBrush x:Key="WindowTopGlowBrush" Color="Transparent" />
 
             <LinearGradientBrush x:Key="RewindActiveBannerBrush" StartPoint="0,0.5" EndPoint="0.65,0.5">
                 <GradientStop Color="#3B121E" Offset="0.0" />
@@ -72,6 +70,18 @@
             <SolidColorBrush x:Key="KeycapBorderBrush" Color="#1FFFFFFF" />
             <SolidColorBrush x:Key="KeycapForegroundBrush" Color="#E0E0E8" />
             <SolidColorBrush x:Key="BentoWindowSurfaceBrush" Color="#E8121317" />
+
+            <!-- カプセル／ノッチ UI 専用ブラシ（ThemeService がライト / ダークで動的更新） -->
+            <SolidColorBrush x:Key="CapsuleTextPrimaryBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="CapsuleTextSecondaryBrush" Color="#CCFFFFFF" />
+            <SolidColorBrush x:Key="CapsuleTextTertiaryBrush" Color="#B3FFFFFF" />
+            <SolidColorBrush x:Key="CapsuleSurfaceBgBrush" Color="#1FFFFFFF" />
+            <SolidColorBrush x:Key="CapsuleSurfaceSubtleBgBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="CapsuleButtonBgBrush" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="CapsuleButtonStrongBgBrush" Color="#2EFFFFFF" />
+            <SolidColorBrush x:Key="CapsuleButtonBorderBrush" Color="#28FFFFFF" />
+            <SolidColorBrush x:Key="CapsuleAccentTextBrush" Color="#FFFF8CA3" />
+            <SolidColorBrush x:Key="CapsuleStopButtonBgBrush" Color="#E6FF3B30" />
 
             <!-- Base Colors (Crisp White Text & Pure Black Hierarchy) -->
             <SolidColorBrush x:Key="AfterGlowBackgroundBrush" Color="#0A0A0A" />
@@ -203,18 +213,91 @@
                 <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
             </Style>
 
+            <!-- 描画ツールバー共通 ToggleButton スタイル（選択中は背景透過＋テーマカラー枠線） -->
+            <Style x:Key="ToolbarToggleButtonStyle" TargetType="ToggleButton">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="1.5" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border x:Name="RootBorder"
+                                    Background="Transparent"
+                                    BorderBrush="Transparent"
+                                    BorderThickness="1.5"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter x:Name="ContentPresenter"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Opacity" Value="0.4" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Background" Value="Transparent" />
+                                                <Setter Target="RootBorder.BorderBrush" Value="{StaticResource FluentPrimaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter Target="RootBorder.BorderBrush" Value="{StaticResource FluentPrimaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                                <Setter Target="RootBorder.BorderBrush" Value="{StaticResource FluentPrimaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedDisabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Background" Value="Transparent" />
+                                                <Setter Target="RootBorder.BorderBrush" Value="{StaticResource FluentPrimaryBrush}" />
+                                                <Setter Target="RootBorder.Opacity" Value="0.4" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- Bento UI ボタン共通スタイル（カスタムテンプレートでライト/ダーク双方のホバー視認性を維持） -->
             <Style x:Key="BentoTileButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{StaticResource BentoCardBackgroundBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource BentoCardBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="CornerRadius" Value="{StaticResource RadiusLarge}" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="VerticalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 <Setter Property="VerticalContentAlignment" Value="Stretch" />
-                <Setter Property="Padding" Value="12,10" />
-                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Padding" Value="12,8" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -263,13 +346,13 @@
             <Style x:Key="BentoListRowButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="CornerRadius" Value="{StaticResource RadiusLarge}" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="VerticalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
-                <Setter Property="Padding" Value="10,0" />
-                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Padding" Value="12,0" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -316,16 +399,16 @@
             </Style>
 
             <Style x:Key="BentoHeroButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="{StaticResource HeroCardGradientBrush}" />
-                <Setter Property="BorderBrush" Value="{StaticResource HeroCardBorderBrush}" />
+                <Setter Property="Background" Value="{StaticResource BentoCardBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource BentoCardBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="CornerRadius" Value="{StaticResource RadiusLarge}" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="VerticalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 <Setter Property="VerticalContentAlignment" Value="Stretch" />
-                <Setter Property="Padding" Value="16,14" />
-                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Padding" Value="16,12" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">

@@ -1,953 +1,813 @@
 using Caiqelle.Services;
 using Caiqelle.ViewModels;
 using Caiqelle.Views;
+using Caiqelle.Views.Controls;
+using Caiqelle.Views.Motion;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using System;
-using System.Numerics;
-using Windows.System;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using Windows.Foundation;
+using Windows.Graphics;
+using WinRT.Interop;
+using WinUIEx;
 
 namespace Caiqelle
 {
-    public sealed partial class MainWindow : Window
+    public enum MainHubMode
     {
-        public MainViewModel ViewModel { get; }
-        private bool _isSyncingNav = false;
-        private bool _isModalDialogOpen = false;
+        Launcher,
+        Management,
+        FolderSelection
+    }
+
+    public sealed partial class MainWindow : WindowEx
+    {
+        private const float LauncherWidthDip = 580f;
+        private const float LauncherHeightDip = 412f;
+        private const float LauncherOneStatusRowExtraDip = 56f;
+        private const float LauncherTwoStatusRowsExtraDip = 104f;
+        private const float ManagementWidthDip = 580f;
+        private const float ManagementHeightDip = 670f;
+        private const float FolderWidthDip = 406f;
+        private const float FolderHeightDip = 472f;
+        private const float DefaultCornerRadiusDip = 18f;
+
+        public FloatingViewModel ViewModel { get; }
+        public MainHubMode CurrentMode { get; private set; } = MainHubMode.Launcher;
+
+        private readonly IntPtr _hwnd;
+        private readonly AppWindow _appWindow;
+        private readonly MorphShellController _morphController;
+        private readonly ThemeService? _themeService;
+
+        private FolderSelectionControl? _hubFolderSelector;
+        private ManagementHubControl? _hubManagementView;
+
+        private bool _isSyncingTabBar = false;
+        private bool _isSwitchingMode = false;
+        private bool _isHidingAnimated = false;
+        private int _folderSelectionGeneration = 0;
+        private double _currentDpiScale = 1.0;
+
+        public bool IsWindowVisible => _appWindow.IsVisible && !_isHidingAnimated;
 
         public MainWindow()
         {
             var app = (App)Application.Current;
-            ViewModel = app.Services.GetRequiredService<MainViewModel>();
-            ViewModel.RequestHideWindow = () => this.Hide();
+            ViewModel = app.Services.GetRequiredService<FloatingViewModel>();
+            ViewModel.RequestHideWindow = HideWindow;
             ViewModel.GetCaptureManager = () => ((App)Application.Current).CaptureManager;
-            ViewModel.TabChanged += ViewModel_TabChanged;
 
             this.InitializeComponent();
+            this.SystemBackdrop = new WinUIEx.TransparentTintBackdrop(Colors.Transparent);
 
-            // Fluent 2 準拠の Mica Backdrop（BaseAlt）を適用
-            this.SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
-            app.Services.GetRequiredService<ThemeService>().RegisterWindow(this, RootGrid);
+            if (app.Services.GetService(typeof(ThemeService)) is ThemeService themeService)
+            {
+                _themeService = themeService;
+                themeService.RegisterWindow(this, RootGrid);
+            }
 
-            ExtendsContentIntoTitleBar = true;
-            SetTitleBar(AppTitleBar);
+            _hwnd = WindowNative.GetWindowHandle(this);
+            WindowId windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
+            _appWindow = AppWindow.GetFromWindowId(windowId);
+            _appWindow.IsShownInSwitchers = false;
 
-            ConfigureWindowChrome();
-
-            this.Closed += MainWindow_Closed;
-            this.Activated += MainWindow_Activated;
-
-            SyncTopNavSelection();
-        }
-
-        private void ConfigureWindowChrome()
-        {
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
-            var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowId);
             string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico");
             if (System.IO.File.Exists(iconPath))
             {
-                try { appWindow.SetIcon(iconPath); } catch { }
+                try { _appWindow.SetIcon(iconPath); } catch { }
             }
 
-            if (appWindow.Presenter is OverlappedPresenter presenter)
+            if (_appWindow.Presenter is OverlappedPresenter presenter)
             {
+                presenter.SetBorderAndTitleBar(false, false);
                 presenter.IsMaximizable = false;
                 presenter.IsMinimizable = false;
                 presenter.IsResizable = false;
                 presenter.IsAlwaysOnTop = true;
-                presenter.SetBorderAndTitleBar(false, false);
             }
-            Views.NativeMethods.GetCursorPos(out var cursorPos);
-            double dpiScale = Views.NativeMethods.GetDpiScaleForPoint(cursorPos.X, cursorPos.Y, hwnd);
-            var displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(
-                windowId, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
-            int targetW = (int)Math.Round(840 * dpiScale);
-            int targetH = (int)Math.Round(640 * dpiScale);
-            if (displayArea != null)
-            {
-                targetW = Math.Min(targetW, (int)(displayArea.WorkArea.Width * 0.90));
-                targetH = Math.Min(targetH, (int)(displayArea.WorkArea.Height * 0.85));
-            }
-            appWindow.Resize(new Windows.Graphics.SizeInt32(targetW, targetH));
+            this.IsAlwaysOnTop = true;
 
-            // Windows 11 標準の角丸を適用
+            ConfigureFramelessTransparentHost();
+
+            _morphController = new MorphShellController(ShellRoot, NotchBackdropHost, ContentClipHost);
+            _morphController.GeometrySettled += (rect, cornerRadius) => ApplyWindowRegion(rect, cornerRadius);
+
+            var pos = app.Services.GetRequiredService<SettingsManager>().QuickAccessPosition;
+            _morphController.SetTheme(
+                _themeService?.IsDarkActive ?? true,
+                _themeService != null ? ThemeService.GetAccentColor(_themeService.CurrentTheme) : null);
+            _morphController.SetPosition(pos, immediate: true);
+            _morphController.ApplyGeometryImmediate(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip);
+
+            if (_themeService != null)
+            {
+                _themeService.AppThemeChanged += OnAppThemeChanged;
+                _themeService.ThemeChanged += OnAccentThemeChanged;
+            }
+            ViewModel.StatusLayoutChanged += OnLauncherStatusLayoutChanged;
+            this.Closed += MainWindow_Closed;
+            this.Activated += MainWindow_Activated;
+
+            PositionHostWindow(useCursorMonitor: true);
+        }
+
+        private void ConfigureFramelessTransparentHost()
+        {
+            // 外側の透明ウィンドウ枠・影・DWM非クライアント領域を完全に除去
+            int DWMWA_NCRENDERING_POLICY = 2;
+            int DWMNCRP_DISABLED = 1;
+            NativeMethods.DwmSetWindowAttribute(_hwnd, DWMWA_NCRENDERING_POLICY, ref DWMNCRP_DISABLED, sizeof(int));
+
             int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-            int DWMWCP_ROUND = 2;
-            Views.NativeMethods.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref DWMWCP_ROUND, sizeof(int));
+            int DWMWCP_DONOTROUND = 1;
+            NativeMethods.DwmSetWindowAttribute(_hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref DWMWCP_DONOTROUND, sizeof(int));
 
-            // フレームをクライアント領域に拡張して MicaBackdrop をウィンドウ全面へ表示
-            var margins = new Views.NativeMethods.MARGINS { cxLeftWidth = -1, cxRightWidth = -1, cyTopHeight = -1, cyBottomHeight = -1 };
-            Views.NativeMethods.DwmExtendFrameIntoClientArea(hwnd, ref margins);
-            Views.NativeMethods.RemoveWindowBorder(hwnd);
+            int DWMWA_BORDER_COLOR = 34;
+            int DWM_BORDER_COLOR_NONE = -2;
+            NativeMethods.DwmSetWindowAttribute(_hwnd, DWMWA_BORDER_COLOR, ref DWM_BORDER_COLOR_NONE, sizeof(int));
+
+            NativeMethods.RemoveWindowBorder(_hwnd);
+
+            const int GWL_EXSTYLE = -20;
+            const long WS_EX_TOOLWINDOW = 0x00000080L;
+            IntPtr exStyle = NativeMethods.GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
+            NativeMethods.SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(exStyle.ToInt64() | WS_EX_TOOLWINDOW));
+
+            // OS レベルでキャプチャ対象から除外
+            const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+            SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE);
         }
 
-        private void ViewModel_TabChanged(object? sender, EventArgs e)
+        private void PositionHostWindow(bool useCursorMonitor)
         {
-            SyncTopNavSelection();
-            if (ViewModel.CurrentTab == MainTab.Rewind || ViewModel.CurrentTab == MainTab.Audio)
+            DisplayArea? displayArea;
+            if (useCursorMonitor)
             {
-                ViewModel.RefreshTranscriptionModelStatus();
+                NativeMethods.GetCursorPos(out var cursorPos);
+                _currentDpiScale = NativeMethods.GetDpiScaleForPoint(cursorPos.X, cursorPos.Y, _hwnd);
+                displayArea = DisplayArea.GetFromPoint(
+                    new PointInt32(cursorPos.X, cursorPos.Y),
+                    DisplayAreaFallback.Primary);
             }
-            ContentScrollViewer?.ChangeView(null, 0, null, true);
+            else
+            {
+                uint dpi = NativeMethods.GetDpiForWindow(_hwnd);
+                _currentDpiScale = dpi > 0 ? dpi / 96.0 : 1.0;
+                displayArea = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
+            }
+
+            displayArea ??= DisplayArea.Primary;
+            if (displayArea == null) return;
+
+            var workArea = displayArea.WorkArea;
+            int physW = (int)Math.Round(MorphShellController.HostWidthDip * _currentDpiScale);
+            int physH = (int)Math.Round(MorphShellController.HostHeightDip * _currentDpiScale);
+
+            var pos = ((App)Application.Current).Services.GetRequiredService<SettingsManager>().QuickAccessPosition;
+            _morphController.SetPosition(pos, immediate: true);
+
+            int centerX = workArea.X + (workArea.Width - physW) / 2;
+            int centerY = workArea.Y + (workArea.Height - physH) / 2;
+
+            (int x, int y) = pos switch
+            {
+                QuickAccessWindowPosition.Top => (centerX, workArea.Y),
+                QuickAccessWindowPosition.Bottom => (centerX, workArea.Y + workArea.Height - physH),
+                QuickAccessWindowPosition.Left => (workArea.X, centerY),
+                QuickAccessWindowPosition.Right => (workArea.X + workArea.Width - physW, centerY),
+                _ => (centerX, centerY)
+            };
+
+            SetWindowRgn(_hwnd, IntPtr.Zero, false);
+            _appWindow.MoveAndResize(new RectInt32(x, y, physW, physH));
         }
 
-        private void SyncTopNavSelection()
+        private void ApplyWindowRegion(Rect localRect, double cornerRadiusDip)
         {
-            if (TopNavView == null) return;
-            _isSyncingNav = true;
             try
             {
-                TopNavView.SelectedItem = ViewModel.CurrentTab switch
+                double scale = _currentDpiScale > 0 ? _currentDpiScale : 1.0;
+                int left = Math.Max(0, (int)Math.Floor(localRect.X * scale) - 1);
+                int top = Math.Max(0, (int)Math.Floor(localRect.Y * scale) - 1);
+                int right = (int)Math.Ceiling((localRect.X + localRect.Width) * scale) + 1;
+                int bottom = (int)Math.Ceiling((localRect.Y + localRect.Height) * scale) + 1;
+                int diameter = Math.Max(2, (int)Math.Round(cornerRadiusDip * 2.0 * scale));
+
+                IntPtr rgn = CreateRoundRectRgn(left, top, right, bottom, diameter, diameter);
+                if (rgn != IntPtr.Zero)
                 {
-                    MainTab.Home => NavHomeItem,
-                    MainTab.Folder => NavFolderItem,
-                    MainTab.Rewind => NavRewindItem,
-                    MainTab.Audio => NavAudioItem,
-                    MainTab.Action => NavActionItem,
-                    MainTab.Settings => NavSettingsItem,
-                    _ => NavHomeItem
+                    if (SetWindowRgn(_hwnd, rgn, true) == 0)
+                    {
+                        DeleteObject(rgn);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void ClearWindowRegionForAnimation()
+        {
+            try { SetWindowRgn(_hwnd, IntPtr.Zero, false); } catch { }
+        }
+
+        private FolderSelectionControl EnsureFolderSelectorRealized()
+        {
+            if (_hubFolderSelector == null)
+            {
+                _hubFolderSelector = new FolderSelectionControl();
+                FolderSelectionLayer.Content = _hubFolderSelector;
+            }
+            return _hubFolderSelector;
+        }
+
+        private ManagementHubControl EnsureManagementViewRealized()
+        {
+            if (_hubManagementView == null)
+            {
+                _hubManagementView = new ManagementHubControl
+                {
+                    GetHostHwnd = () => _hwnd,
+                    RequestHideHost = CloseWithAnimation,
+                    RequestActivateHost = () =>
+                    {
+                        ForceForegroundWindow();
+                        this.Activate();
+                    }
                 };
+                _hubManagementView.TabSynchronized += OnManagementTabSynchronized;
+                ManagementLayer.Content = _hubManagementView;
+            }
+            return _hubManagementView;
+        }
+
+        private void OnManagementTabSynchronized(MainTab tab)
+        {
+            if (CurrentMode != MainHubMode.Management) return;
+            SyncTabBarSelection(MainHubMode.Management, tab);
+        }
+
+        private void SyncTabBarSelection(MainHubMode mode, MainTab? tab = null)
+        {
+            if (MainTabBar == null) return;
+            _isSyncingTabBar = true;
+            try
+            {
+                if (mode == MainHubMode.Launcher)
+                {
+                    MainTabBar.SelectedItem = TabLauncher;
+                }
+                else if (mode == MainHubMode.Management)
+                {
+                    MainTab effectiveTab = tab ?? _hubManagementView?.ViewModel.CurrentTab ?? MainTab.Folder;
+                    MainTabBar.SelectedItem = effectiveTab switch
+                    {
+                        MainTab.Folder => TabFolder,
+                        MainTab.Rewind => TabRewind,
+                        MainTab.Audio => TabAudio,
+                        MainTab.Action => TabAction,
+                        MainTab.Settings => TabSettings,
+                        _ => TabFolder
+                    };
+                }
             }
             finally
             {
-                _isSyncingNav = false;
+                _isSyncingTabBar = false;
             }
         }
 
-        private void TopNavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+        private void SwitchVisualLayers(MainHubMode mode, bool immediate)
         {
-            if (_isSyncingNav) return;
-            if (args.SelectedItem is NavigationViewItem item && item.Tag is string tag)
+            CurrentMode = mode;
+            TopTabBarGrid.Visibility = mode == MainHubMode.FolderSelection ? Visibility.Collapsed : Visibility.Visible;
+
+            _morphController.AnimateLayerVisibility(LauncherLayer, mode == MainHubMode.Launcher, immediate);
+            _morphController.AnimateLayerVisibility(ManagementLayer, mode == MainHubMode.Management, immediate);
+            _morphController.AnimateLayerVisibility(FolderSelectionLayer, mode == MainHubMode.FolderSelection, immediate);
+
+            var hook = ((App)Application.Current).Services.GetRequiredService<HookService>();
+            hook.IsFloatingUiActive = _appWindow.IsVisible && mode == MainHubMode.Launcher;
+        }
+
+        private void MainTabBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+        {
+            if (_isSyncingTabBar || sender.SelectedItem is not SelectorBarItem item || item.Tag is not string tag) return;
+
+            ((App)Application.Current).CaptureManager?.ClearPrefrozenSnapshot();
+
+            if (tag == "Launcher")
             {
-                switch (tag)
+                TransitionToLauncherInPlace();
+                return;
+            }
+
+            MainTab targetTab = tag switch
+            {
+                "Folder" => MainTab.Folder,
+                "Rewind" => MainTab.Rewind,
+                "Audio" => MainTab.Audio,
+                "Action" => MainTab.Action,
+                "Settings" => MainTab.Settings,
+                _ => MainTab.Folder
+            };
+            TransitionToManagementInPlace(targetTab);
+        }
+
+        private float GetLauncherTargetHeight()
+        {
+            return ViewModel.VisibleStatusRowCount switch
+            {
+                >= 2 => LauncherHeightDip + LauncherTwoStatusRowsExtraDip,
+                1 => LauncherHeightDip + LauncherOneStatusRowExtraDip,
+                _ => LauncherHeightDip
+            };
+        }
+
+        private void OnLauncherStatusLayoutChanged(int rowCount)
+        {
+            if (CurrentMode == MainHubMode.Launcher && _appWindow.IsVisible)
+            {
+                ClearWindowRegionForAnimation();
+                _morphController.TransitionTo(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip, immediate: false);
+            }
+        }
+
+        private void TransitionToLauncherInPlace()
+        {
+            _isHidingAnimated = false;
+            _morphController.CancelAppearHide();
+            _hubFolderSelector?.CancelActiveSelection();
+            ViewModel.RefreshStatusCards();
+            ClearWindowRegionForAnimation();
+            SwitchVisualLayers(MainHubMode.Launcher, immediate: false);
+            _morphController.TransitionTo(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip, immediate: false);
+            RootGrid.Focus(FocusState.Programmatic);
+        }
+
+        private void TransitionToManagementInPlace(MainTab tab)
+        {
+            _isHidingAnimated = false;
+            _morphController.CancelAppearHide();
+            _hubFolderSelector?.CancelActiveSelection();
+            var mgmt = EnsureManagementViewRealized();
+            mgmt.NavigateToTab(tab);
+
+            ClearWindowRegionForAnimation();
+            SwitchVisualLayers(MainHubMode.Management, immediate: false);
+            _morphController.TransitionTo(ManagementWidthDip, ManagementHeightDip, DefaultCornerRadiusDip, immediate: false);
+            mgmt.FocusRoot();
+        }
+
+        public void ShowLauncherAnimated()
+        {
+            _isHidingAnimated = false;
+            _morphController.CancelAppearHide();
+            _hubFolderSelector?.CancelActiveSelection();
+
+            if (_appWindow.IsVisible && CurrentMode == MainHubMode.Launcher)
+            {
+                ForceForegroundWindow();
+                this.Activate();
+                return;
+            }
+
+            if (_appWindow.IsVisible)
+            {
+                SyncTabBarSelection(MainHubMode.Launcher);
+                TransitionToLauncherInPlace();
+                ForceForegroundWindow();
+                this.Activate();
+                return;
+            }
+
+            _isSwitchingMode = true;
+            try
+            {
+                PositionHostWindow(useCursorMonitor: true);
+                SyncTabBarSelection(MainHubMode.Launcher);
+                ViewModel.RefreshStatusCards();
+                ViewModel.RefreshShortcutTexts();
+                _morphController.ApplyGeometryImmediate(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip);
+                ClearWindowRegionForAnimation();
+
+                ShellRoot.Opacity = 1;
+                _appWindow.Show();
+                SwitchVisualLayers(MainHubMode.Launcher, immediate: true);
+                ForceForegroundWindow();
+                this.Activate();
+                RootGrid.Focus(FocusState.Programmatic);
+            }
+            finally
+            {
+                _isSwitchingMode = false;
+            }
+
+            _morphController.PlayAppear(() =>
+            {
+                if (_appWindow.IsVisible)
                 {
-                    case "Home":
-                        ViewModel.NavigateToHomeCommand.Execute(null);
-                        break;
-                    case "Folder":
-                        ViewModel.NavigateToFolderCommand.Execute(null);
-                        break;
-                    case "Rewind":
-                        ViewModel.NavigateToRewindCommand.Execute(null);
-                        break;
-                    case "Audio":
-                        ViewModel.NavigateToAudioCommand.Execute(null);
-                        break;
-                    case "Action":
-                        ViewModel.NavigateToActionCommand.Execute(null);
-                        break;
-                    case "Settings":
-                        ViewModel.NavigateToSettingsCommand.Execute(null);
-                        break;
+                    ApplyWindowRegion(_morphController.CurrentVisualLocalRect, _morphController.CurrentCornerRadius);
+                }
+            });
+        }
+
+        public void ShowManagementTab(MainTab? tab = null)
+        {
+            _isHidingAnimated = false;
+            _morphController.CancelAppearHide();
+            _hubFolderSelector?.CancelActiveSelection();
+            var mgmt = EnsureManagementViewRealized();
+
+            MainTab targetTab = (tab == null || tab == MainTab.Home) ? MainTab.Folder : tab.Value;
+            mgmt.NavigateToTab(targetTab);
+            SyncTabBarSelection(MainHubMode.Management, targetTab);
+
+            // すでに管理モードで表示中の場合は再配置・再アニメーションせず前面化とタブ切替のみ行う
+            if (_appWindow.IsVisible && CurrentMode == MainHubMode.Management)
+            {
+                ForceForegroundWindow();
+                this.Activate();
+                mgmt.FocusRoot();
+                return;
+            }
+
+            if (_appWindow.IsVisible)
+            {
+                TransitionToManagementInPlace(targetTab);
+                ForceForegroundWindow();
+                this.Activate();
+                return;
+            }
+
+            _isSwitchingMode = true;
+            try
+            {
+                PositionHostWindow(useCursorMonitor: true);
+                _morphController.ApplyGeometryImmediate(ManagementWidthDip, ManagementHeightDip, DefaultCornerRadiusDip);
+                ClearWindowRegionForAnimation();
+
+                ShellRoot.Opacity = 1;
+                _appWindow.Show();
+                SwitchVisualLayers(MainHubMode.Management, immediate: true);
+                ForceForegroundWindow();
+                this.Activate();
+                mgmt.FocusRoot();
+            }
+            finally
+            {
+                _isSwitchingMode = false;
+            }
+
+            _morphController.PlayAppear(() =>
+            {
+                if (_appWindow.IsVisible)
+                {
+                    ApplyWindowRegion(_morphController.CurrentVisualLocalRect, _morphController.CurrentCornerRadius);
+                }
+            });
+        }
+
+        public async Task<bool> ShowImageFolderSelectionAsync(byte[] imageBytes)
+        {
+            _morphController.CancelAppearHide();
+            var selector = EnsureFolderSelectorRealized();
+            selector.ReloadMappings();
+
+            bool wasVisible = _appWindow.IsVisible;
+            _isSwitchingMode = true;
+            try
+            {
+                if (!wasVisible)
+                {
+                    PositionHostWindow(useCursorMonitor: true);
+                    _morphController.ApplyGeometryImmediate(FolderWidthDip, FolderHeightDip, DefaultCornerRadiusDip);
+                    ClearWindowRegionForAnimation();
+                    ShellRoot.Opacity = 1;
+                    _appWindow.Show();
+                    SwitchVisualLayers(MainHubMode.FolderSelection, immediate: true);
+                }
+                else
+                {
+                    ClearWindowRegionForAnimation();
+                    SwitchVisualLayers(MainHubMode.FolderSelection, immediate: false);
+                    _morphController.TransitionTo(FolderWidthDip, FolderHeightDip, DefaultCornerRadiusDip, immediate: false);
+                }
+
+                ForceForegroundWindow();
+                this.Activate();
+                RootGrid.Focus(FocusState.Programmatic);
+            }
+            finally
+            {
+                _isSwitchingMode = false;
+            }
+
+            if (!wasVisible)
+            {
+                _morphController.PlayAppear(() =>
+                {
+                    if (_appWindow.IsVisible)
+                    {
+                        ApplyWindowRegion(_morphController.CurrentVisualLocalRect, _morphController.CurrentCornerRadius);
+                    }
+                });
+            }
+
+            int selectionGen = ++_folderSelectionGeneration;
+            try
+            {
+                return await selector.BeginImageSelectionAsync(imageBytes);
+            }
+            finally
+            {
+                if (selectionGen == _folderSelectionGeneration && CurrentMode == MainHubMode.FolderSelection)
+                {
+                    HideWindow();
                 }
             }
+        }
+
+        public void ApplyPositionSetting()
+        {
+            PositionHostWindow(useCursorMonitor: false);
+            if (_appWindow.IsVisible)
+            {
+                ApplyWindowRegion(_morphController.CurrentVisualLocalRect, _morphController.CurrentCornerRadius);
+            }
+        }
+
+        public void CloseWithAnimation()
+        {
+            if (!_appWindow.IsVisible) return;
+            _isHidingAnimated = true;
+            _hubFolderSelector?.CancelActiveSelection();
+            ClearWindowRegionForAnimation();
+            _morphController.PlayHide(HideWindow);
+        }
+
+        public void HideInstantlyAndClose()
+        {
+            _isHidingAnimated = false;
+            _morphController.CancelAppearHide();
+            HideWindow();
+        }
+
+        public void HideWindow()
+        {
+            _isHidingAnimated = false;
+            _morphController.StopMorphLoop();
+            _hubFolderSelector?.CancelActiveSelection();
+            _appWindow.Hide();
+
+            var hook = ((App)Application.Current).Services.GetRequiredService<HookService>();
+            hook.IsFloatingUiActive = false;
+        }
+
+        private void RootGrid_Loaded(object sender, RoutedEventArgs e)
+        {
+            ShellRoot.Opacity = 1;
+        }
+
+        private void OnAppThemeChanged(ElementTheme theme)
+        {
+            _morphController.SetTheme(
+                _themeService?.IsDarkActive ?? true,
+                _themeService != null ? ThemeService.GetAccentColor(_themeService.CurrentTheme) : null);
+        }
+
+        private void OnAccentThemeChanged(AccentTheme accent)
+        {
+            _morphController.SetTheme(
+                _themeService?.IsDarkActive ?? true,
+                ThemeService.GetAccentColor(accent));
         }
 
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
+            if (((App)Application.Current).IsShuttingDown)
+            {
+                if (_themeService != null)
+                {
+                    _themeService.AppThemeChanged -= OnAppThemeChanged;
+                    _themeService.ThemeChanged -= OnAccentThemeChanged;
+                }
+                ViewModel.StatusLayoutChanged -= OnLauncherStatusLayoutChanged;
+                ViewModel.Dispose();
+                return;
+            }
             args.Handled = true;
-            this.Hide();
+            HideWindow();
         }
 
         private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
         {
+            if (_isSwitchingMode) return;
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
-                if (!_isModalDialogOpen)
+                if (CurrentMode == MainHubMode.Launcher)
                 {
-                    this.Hide();
+                    ((App)Application.Current).CaptureManager?.ClearPrefrozenSnapshot();
+                    CloseWithAnimation();
+                }
+                else if (CurrentMode == MainHubMode.Management)
+                {
+                    if (_hubManagementView == null || !_hubManagementView.IsModalDialogOpen)
+                    {
+                        CloseWithAnimation();
+                    }
                 }
             }
-            else
-            {
-                // ナビゲーションタブへの白枠フォーカスを防ぎ、ショートカットキーを即座に有効化する
-                RootGrid.Focus(FocusState.Programmatic);
-            }
         }
 
-        private void FolderInput_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+        private void CloseWindowButton_Click(object sender, RoutedEventArgs e)
         {
-            if (e.Key == VirtualKey.Enter && ViewModel.CanAddFolderMapping)
-            {
-                ViewModel.AddMappingCommand.Execute(null);
-                e.Handled = true;
-            }
+            ((App)Application.Current).CaptureManager?.ClearPrefrozenSnapshot();
+            CloseWithAnimation();
         }
 
-        private void ActionInput_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+        private void ForceForegroundWindow()
         {
-            if (e.Key == VirtualKey.Enter && ViewModel.CanAddActionMapping)
-            {
-                ViewModel.AddActionMappingCommand.Execute(null);
-                e.Handled = true;
-            }
-        }
+            IntPtr fgHwnd = GetForegroundWindow();
+            uint curThreadId = GetCurrentThreadId();
+            uint fgThreadId = fgHwnd != IntPtr.Zero ? GetWindowThreadProcessId(fgHwnd, IntPtr.Zero) : 0;
 
-        private void ActionUrlInput_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
-        {
-            if (e.Key == VirtualKey.Enter && ViewModel.IsActionUrlWhitelistEnabled)
+            bool attached = false;
+            if (fgThreadId != 0 && fgThreadId != curThreadId && !IsHungAppWindow(fgHwnd))
             {
-                ViewModel.AddActionUrlWhitelistCommand.Execute(null);
-                e.Handled = true;
+                attached = AttachThreadInput(curThreadId, fgThreadId, true);
             }
-        }
 
-        private void RemoveActionUrlWhitelistBtn_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is FrameworkElement fe && fe.Tag is string pattern)
-            {
-                ViewModel.RemoveActionUrlWhitelistCommand.Execute(pattern);
-            }
-        }
-
-        private async void PickAutoSaveFolderBtn_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isModalDialogOpen) return;
-            _isModalDialogOpen = true;
             try
             {
-                if (sender is not FrameworkElement fe || fe.Tag is not string kind) return;
-                var picker = new Windows.Storage.Pickers.FolderPicker
-                {
-                    SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary
-                };
-                picker.FileTypeFilter.Add("*");
-
-                IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-
-                var folder = await picker.PickSingleFolderAsync();
-                if (folder != null)
-                {
-                    ViewModel.SetAutoSaveFolder(kind, folder.Path);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] PickAutoSaveFolder error: {ex.Message}");
+                ShowWindow(_hwnd, 5 /* SW_SHOW */);
+                SetWindowPos(_hwnd, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
+                    0x0001 /* SWP_NOMOVE */ | 0x0002 /* SWP_NOSIZE */ | 0x0040 /* SWP_SHOWWINDOW */);
+                BringWindowToTop(_hwnd);
+                SetForegroundWindow(_hwnd);
             }
             finally
             {
-                _isModalDialogOpen = false;
-                this.Activate();
+                if (attached)
+                {
+                    AttachThreadInput(curThreadId, fgThreadId, false);
+                }
             }
         }
 
-        private void ClearAutoSaveFolderBtn_Click(object sender, RoutedEventArgs e)
+        private void RootGrid_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
         {
-            if (sender is FrameworkElement fe && fe.Tag is string kind)
+            if (CurrentMode == MainHubMode.FolderSelection)
             {
-                ViewModel.SetAutoSaveFolder(kind, string.Empty);
+                if (_hubFolderSelector != null && _hubFolderSelector.HandleHostKeyDown(e.Key, e.OriginalSource))
+                {
+                    e.Handled = true;
+                }
+                return;
+            }
+
+            if (CurrentMode != MainHubMode.Launcher) return;
+
+            bool hasModifier =
+                IsVirtualKeyDown(Windows.System.VirtualKey.Control) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.Shift) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.Menu) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.LeftWindows) ||
+                IsVirtualKeyDown(Windows.System.VirtualKey.RightWindows);
+            if (hasModifier) return;
+
+            switch (e.Key)
+            {
+                case Windows.System.VirtualKey.Tab:
+                    ((App)Application.Current).CaptureManager?.ClearPrefrozenSnapshot();
+                    SyncTabBarSelection(MainHubMode.Management, MainTab.Settings);
+                    TransitionToManagementInPlace(MainTab.Settings);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.C:
+                    ViewModel.CaptureRegionCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.W:
+                    ViewModel.CaptureWindowCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.F:
+                    ViewModel.CaptureFullscreenCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.P:
+                    ViewModel.CapturePinCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.L:
+                    ViewModel.CaptureLivePinCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.E:
+                    ViewModel.CaptureOcrCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.R:
+                    ViewModel.OpenRewindCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.A:
+                    ViewModel.OpenAudioRewindCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.T:
+                    ViewModel.OpenTranslationCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.V:
+                    ViewModel.OpenScreenRecordingCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.Escape:
+                    CloseWithAnimation();
+                    e.Handled = true;
+                    break;
             }
         }
 
-        private async void EditRewindShortcutBtn_Click(object sender, RoutedEventArgs e)
+        private void RootGrid_CharacterReceived(UIElement sender, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs e)
         {
-            try
+            if (CurrentMode == MainHubMode.FolderSelection && _hubFolderSelector != null)
             {
-                var captured = await ShowShortcutCaptureDialogAsync(
-                    "リワインド停止 / 再開のショートカット変更",
-                    ViewModel.GetAutoCopyToggleShortcut());
-                if (captured != null)
+                if (_hubFolderSelector.HandleHostCharacterReceived((char)e.Character, e.OriginalSource))
                 {
-                    ViewModel.SetRewindToggleShortcut(captured);
+                    e.Handled = true;
                 }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] EditRewindShortcut error: {ex.Message}");
             }
         }
 
-        private async void EditAudioRewindShortcutBtn_Click(object sender, RoutedEventArgs e)
+        private static bool IsVirtualKeyDown(Windows.System.VirtualKey key)
         {
-            try
-            {
-                var captured = await ShowShortcutCaptureDialogAsync(
-                    "音声リワインド停止 / 再開のショートカット変更",
-                    ViewModel.GetRewindToggleShortcut());
-                if (captured != null)
-                {
-                    ViewModel.SetAudioRewindToggleShortcut(captured);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] EditAudioRewindShortcut error: {ex.Message}");
-            }
-        }
-
-        private async void EditCaiqelleBarShortcutBtn_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var captured = await ShowShortcutCaptureDialogAsync(
-                    "CaiqelleBar を開く / 閉じるのショートカット変更",
-                    ViewModel.GetCaiqelleBarToggleShortcut());
-                if (captured != null)
-                {
-                    ViewModel.SetCaiqelleBarToggleShortcut(captured);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] EditCaiqelleBarShortcut error: {ex.Message}");
-            }
-        }
-
-        private async void EditAutoCopyShortcutBtn_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var captured = await ShowShortcutCaptureDialogAsync(
-                    "自動クリップボードコピー切替のショートカット変更",
-                    ViewModel.GetRewindToggleShortcut());
-                if (captured != null)
-                {
-                    ViewModel.SetAutoCopyToggleShortcut(captured);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] EditAutoCopyShortcut error: {ex.Message}");
-            }
-        }
-
-        private async System.Threading.Tasks.Task<ShortcutBinding?> ShowShortcutCaptureDialogAsync(string title, ShortcutBinding? otherShortcut = null)
-        {
-            if (_isModalDialogOpen || RootGrid.XamlRoot == null) return null;
-            _isModalDialogOpen = true;
-            try
-            {
-                ShortcutBinding? captured = null;
-
-                var previewText = new TextBlock
-                {
-                    Text = "キーを押してください (1〜3キー)",
-                    FontSize = 16,
-                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                    HorizontalAlignment = HorizontalAlignment.Center
-                };
-                var errorText = new TextBlock
-                {
-                    Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
-                    FontSize = 12,
-                    TextWrapping = TextWrapping.Wrap,
-                    Visibility = Visibility.Collapsed
-                };
-
-                var captureBorder = new Border
-                {
-                    Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
-                    CornerRadius = new CornerRadius(8),
-                    Padding = new Thickness(16, 20, 16, 20),
-                    Child = previewText
-                };
-
-                var panel = new StackPanel { Spacing = 12, MinWidth = 320 };
-                panel.Children.Add(new TextBlock
-                {
-                    Text = "割り当てたいキー（1キー、または Ctrl/Shift/Alt/Win を含む 2〜3キー）を押してから「保存」をクリックしてください。",
-                    TextWrapping = TextWrapping.Wrap,
-                    FontSize = 12,
-                    Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
-                });
-                panel.Children.Add(captureBorder);
-                panel.Children.Add(errorText);
-
-                var dialog = new ContentDialog
-                {
-                    Title = title,
-                    Content = panel,
-                    PrimaryButtonText = "保存",
-                    CloseButtonText = "キャンセル",
-                    DefaultButton = ContentDialogButton.None,
-                    IsPrimaryButtonEnabled = false,
-                    XamlRoot = RootGrid.XamlRoot,
-                    RequestedTheme = RootGrid.ActualTheme
-                };
-
-                var hookService = ((App)Application.Current).Services.GetRequiredService<HookService>();
-
-                void HandleCapturedKey(bool isCtrl, bool isShift, bool isAlt, bool isWin, int vk)
-                {
-                    var key = (VirtualKey)vk;
-                    var candidate = new ShortcutBinding
-                    {
-                        Ctrl = isCtrl,
-                        Shift = isShift,
-                        Alt = isAlt,
-                        Win = isWin,
-                        VirtualKey = vk
-                    };
-
-                    bool isModifierKey = vk is 0x10 or 0xA0 or 0xA1 // Shift
-                                            or 0x11 or 0xA2 or 0xA3 // Ctrl
-                                            or 0x12 or 0xA4 or 0xA5 // Alt
-                                            or 0x5B or 0x5C;        // Win
-                    bool hasModifier = isCtrl || isShift || isAlt || isWin;
-                    bool isTypingOrNavSingleKey =
-                        isModifierKey
-                        || (vk >= 0x30 && vk <= 0x39) // 0-9
-                        || (vk >= 0x41 && vk <= 0x5A) // A-Z
-                        || (vk >= 0x60 && vk <= 0x6F) // Numpad
-                        || (vk >= 0xBA && vk <= 0xE2) // OEM 記号
-                        || key is VirtualKey.Space or VirtualKey.Enter or VirtualKey.Tab
-                            or VirtualKey.Back or VirtualKey.Delete or VirtualKey.Escape
-                            or VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down
-                            or VirtualKey.Home or VirtualKey.End or VirtualKey.PageUp or VirtualKey.PageDown;
-                    bool isSafeSingleKey = !isTypingOrNavSingleKey;
-
-                    if (candidate.KeyCount > 3)
-                    {
-                        errorText.Text = "ショートカットは 1〜3 キーの組み合わせで指定してください。";
-                        errorText.Visibility = Visibility.Visible;
-                        dialog.IsPrimaryButtonEnabled = false;
-                        captured = null;
-                    }
-                    else if (!hasModifier && !isSafeSingleKey)
-                    {
-                        errorText.Text = "通常の文字・操作キー単体は入力できなくなるため使用できません。Ctrl/Shift/Alt/Win と組み合わせるか、F1〜F24・CapsLock・Copilot などの専用キーを指定してください。";
-                        errorText.Visibility = Visibility.Visible;
-                        dialog.IsPrimaryButtonEnabled = false;
-                        captured = null;
-                    }
-                    else if (key == VirtualKey.Snapshot || (isWin && isShift && key == VirtualKey.S))
-                    {
-                        errorText.Text = "PrintScreen および Win + Shift + S はキャプチャ用に予約されているため割り当てできません。";
-                        errorText.Visibility = Visibility.Visible;
-                        dialog.IsPrimaryButtonEnabled = false;
-                        captured = null;
-                    }
-                    else if (otherShortcut != null && otherShortcut.Matches(isCtrl, isShift, isAlt, isWin, vk))
-                    {
-                        errorText.Text = $"この組み合わせはすでに別のショートカット（{otherShortcut.DisplayText}）で使用されています。";
-                        errorText.Visibility = Visibility.Visible;
-                        dialog.IsPrimaryButtonEnabled = false;
-                        captured = null;
-                    }
-                    else
-                    {
-                        errorText.Visibility = Visibility.Collapsed;
-                        captured = candidate;
-                        previewText.Text = candidate.DisplayText;
-                        dialog.IsPrimaryButtonEnabled = true;
-                    }
-                }
-
-                hookService.KeyCaptureCallback = (isCtrl, isShift, isAlt, isWin, vk) =>
-                {
-                    DispatcherQueue?.TryEnqueue(() => HandleCapturedKey(isCtrl, isShift, isAlt, isWin, vk));
-                };
-
-                try
-                {
-                    var result = await dialog.ShowAsync();
-                    return result == ContentDialogResult.Primary ? captured : null;
-                }
-                finally
-                {
-                    hookService.KeyCaptureCallback = null;
-                }
-            }
-            finally
-            {
-                _isModalDialogOpen = false;
-            }
-        }
-
-        private void Grid_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
-        {
-            // テキストボックス等の入力中またはモーダルダイアログ表示中は無視する
-            if (_isModalDialogOpen || e.OriginalSource is TextBox || e.OriginalSource is PasswordBox) return;
-
-            if (ViewModel.CurrentTab == MainTab.Home)
-            {
-                switch (e.Key)
-                {
-                    case VirtualKey.C:
-                        ViewModel.CaptureRegionCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.W:
-                        ViewModel.CaptureWindowCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.F:
-                        ViewModel.CaptureFullscreenCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.P:
-                        ViewModel.CapturePinCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.L:
-                        ViewModel.CaptureLivePinCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.E:
-                        ViewModel.CaptureOcrCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.R:
-                        ViewModel.OpenScreenRewindWindowCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.A:
-                        ViewModel.OpenAudioRewindWindowCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.S:
-                        ViewModel.OpenStickyTextCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.V:
-                        ViewModel.OpenStickyTextListCommand.Execute(null);
-                        e.Handled = true;
-                        break;
-                    case VirtualKey.Escape:
-                        this.Hide();
-                        e.Handled = true;
-                        break;
-                }
-            }
-            else if (e.Key == VirtualKey.Escape)
-            {
-                this.Hide();
-                e.Handled = true;
-            }
+            var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key);
+            return (state & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
         }
 
         private void Card_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-        {
-            if (sender is Button btn)
-            {
-                btn.CenterPoint = new Vector3((float)(btn.ActualWidth / 2), (float)(btn.ActualHeight / 2), 0f);
-                btn.Scale = new Vector3(1.015f, 1.015f, 1.0f);
-            }
-        }
+            => AnimationHelper.OnPointerEnteredScale(sender, e);
 
         private void Card_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-        {
-            if (sender is Button btn)
-            {
-                btn.Scale = new Vector3(1.0f, 1.0f, 1.0f);
-            }
-        }
+            => AnimationHelper.OnPointerExitedScale(sender, e);
 
-        private bool _isHandlingAudioQualityChange = false;
+        private void Card_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+            => AnimationHelper.OnPointerPressedScale(sender, e);
 
-        private async void AudioRewindQualityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_isHandlingAudioQualityChange || _isModalDialogOpen || RootGrid.XamlRoot == null || sender is not ComboBox combo) return;
-            int newIndex = combo.SelectedIndex;
-            int currentIndex = ViewModel.SelectedAudioRewindQualityIndex;
-            if (newIndex < 0 || newIndex == currentIndex) return;
+        private void Card_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+            => AnimationHelper.OnPointerReleasedScale(sender, e);
 
-            _isHandlingAudioQualityChange = true;
-            _isModalDialogOpen = true;
-            try
-            {
-                var dialog = new ContentDialog
-                {
-                    Title = "記録音質の変更",
-                    Content = "音質を変更すると、録音データがリセットされます。",
-                    PrimaryButtonText = "変更する",
-                    CloseButtonText = "キャンセル",
-                    DefaultButton = ContentDialogButton.Close,
-                    XamlRoot = RootGrid.XamlRoot
-                };
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
 
-                var result = await dialog.ShowAsync();
-                if (result == ContentDialogResult.Primary)
-                {
-                    ViewModel.ApplyAudioRewindQualityIndex(newIndex);
-                }
-                else
-                {
-                    combo.SelectedIndex = currentIndex;
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] AudioRewindQualityCombo error: {ex.Message}");
-                combo.SelectedIndex = currentIndex;
-            }
-            finally
-            {
-                _isModalDialogOpen = false;
-                _isHandlingAudioQualityChange = false;
-            }
-        }
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsHungAppWindow(IntPtr hWnd);
 
-        private void RewindSubTabBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-        {
-            if (sender.SelectedItem == RewindSubTabAudio)
-            {
-                ViewModel.SelectedRewindSubTabIndex = 1;
-            }
-            else
-            {
-                ViewModel.SelectedRewindSubTabIndex = 0;
-            }
-        }
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
 
-        /// <summary>
-        /// クイックアクセスウィンドウのリワインド＞音声リワインド設定タブへ直接遷移する
-        /// </summary>
-        public void NavigateToAudioRewindSettingsTab()
-        {
-            void ApplySelection()
-            {
-                ViewModel.NavigateToRewindCommand.Execute(null);
-                ViewModel.SelectedRewindSubTabIndex = 1;
-                if (RewindSubTabBar != null && RewindSubTabAudio != null)
-                {
-                    RewindSubTabBar.SelectedItem = RewindSubTabAudio;
-                }
-            }
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr lpdwProcessId);
 
-            ApplySelection();
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ApplySelection);
-        }
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
 
-        private void RewindCombo_DropDownOpened(object? sender, object e)
-        {
-            if (sender is not ComboBox combo) return;
-            ApplyComboItemEnabledState(combo);
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
 
-            // 初回ドロップダウン展開時は ComboBoxItem コンテナが未生成の場合があるため、レイアウト確定後にも再適用する
-            combo.DispatcherQueue?.TryEnqueue(() =>
-            {
-                combo.UpdateLayout();
-                ApplyComboItemEnabledState(combo);
-            });
-        }
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
 
-        private static void ApplyComboItemEnabledState(ComboBox combo)
-        {
-            foreach (var item in combo.Items)
-            {
-                if (item is SelectableOption option && combo.ContainerFromItem(item) is ComboBoxItem container)
-                {
-                    container.IsEnabled = option.IsEnabled;
-                }
-            }
-        }
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
-        private async void EditFolderMappingBtn_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is FrameworkElement fe && fe.Tag is FolderMapping mapping)
-            {
-                if (_isModalDialogOpen || RootGrid.XamlRoot == null) return;
-                _isModalDialogOpen = true;
-                try
-                {
-                    var folderBox = new TextBox
-                    {
-                        Header = "フォルダ名",
-                        Text = mapping.FolderName,
-                        PlaceholderText = "フォルダ名"
-                    };
-                    var keyBox = new TextBox
-                    {
-                        Header = "ショートカットキー (1文字)",
-                        Text = mapping.Key,
-                        PlaceholderText = "キー",
-                        MaxLength = 1,
-                        Width = 120,
-                        HorizontalAlignment = HorizontalAlignment.Left
-                    };
-                    var errorText = new TextBlock
-                    {
-                        Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
-                        FontSize = 12,
-                        TextWrapping = TextWrapping.Wrap,
-                        Visibility = Visibility.Collapsed
-                    };
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-                    var panel = new StackPanel { Spacing = 12, MinWidth = 320 };
-                    panel.Children.Add(folderBox);
-                    panel.Children.Add(keyBox);
-                    panel.Children.Add(errorText);
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 
-                    var dialog = new ContentDialog
-                    {
-                        Title = "フォルダの編集",
-                        Content = panel,
-                        PrimaryButtonText = "保存",
-                        CloseButtonText = "キャンセル",
-                        DefaultButton = ContentDialogButton.Primary,
-                        XamlRoot = RootGrid.XamlRoot,
-                        RequestedTheme = RootGrid.ActualTheme
-                    };
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateRoundRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect, int nWidthEllipse, int nHeightEllipse);
 
-                    dialog.PrimaryButtonClick += (_, args) =>
-                    {
-                        if (!ViewModel.TryUpdateFolderMappingDirect(mapping, folderBox.Text, keyBox.Text, out string err))
-                        {
-                            errorText.Text = err;
-                            errorText.Visibility = Visibility.Visible;
-                            args.Cancel = true;
-                        }
-                    };
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
 
-                    await dialog.ShowAsync();
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[MainWindow] EditFolderMapping error: {ex.Message}");
-                }
-                finally
-                {
-                    _isModalDialogOpen = false;
-                }
-            }
-        }
-
-        private async void EditActionMappingBtn_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is FrameworkElement fe && fe.Tag is ActionFieldMapping mapping)
-            {
-                if (_isModalDialogOpen || RootGrid.XamlRoot == null) return;
-                _isModalDialogOpen = true;
-                try
-                {
-                    var keywordsBox = new TextBox
-                    {
-                        Header = $"ラベルキーワード（, または ， で複数指定 / 最大{SettingsManager.MaxActionKeywordsLength}文字）",
-                        Text = mapping.Keywords,
-                        MaxLength = SettingsManager.MaxActionKeywordsLength,
-                        PlaceholderText = "例: 名前,氏名,お名前"
-                    };
-                    var valueBox = new TextBox
-                    {
-                        Header = $"入力値（最大{SettingsManager.MaxActionValueLength}文字）",
-                        Text = mapping.PlainValue,
-                        MaxLength = SettingsManager.MaxActionValueLength,
-                        PlaceholderText = "入力値"
-                    };
-                    var siteBox = new TextBox
-                    {
-                        Header = "対象サイト（任意: 空欄で全サイト共通）",
-                        Text = mapping.SitePattern,
-                        MaxLength = 2048,
-                        PlaceholderText = "例: docs.google.com"
-                    };
-                    var errorText = new TextBlock
-                    {
-                        Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
-                        FontSize = 12,
-                        TextWrapping = TextWrapping.Wrap,
-                        Visibility = Visibility.Collapsed
-                    };
-
-                    var panel = new StackPanel { Spacing = 12, MinWidth = 340 };
-                    panel.Children.Add(keywordsBox);
-                    panel.Children.Add(valueBox);
-                    panel.Children.Add(siteBox);
-                    panel.Children.Add(errorText);
-
-                    var dialog = new ContentDialog
-                    {
-                        Title = "登録項目の編集",
-                        Content = panel,
-                        PrimaryButtonText = "保存",
-                        CloseButtonText = "キャンセル",
-                        DefaultButton = ContentDialogButton.Primary,
-                        XamlRoot = RootGrid.XamlRoot,
-                        RequestedTheme = RootGrid.ActualTheme
-                    };
-
-                    dialog.PrimaryButtonClick += (_, args) =>
-                    {
-                        if (!ViewModel.TryUpdateActionMappingDirect(mapping, keywordsBox.Text, valueBox.Text, siteBox.Text, out string err))
-                        {
-                            errorText.Text = err;
-                            errorText.Visibility = Visibility.Visible;
-                            args.Cancel = true;
-                        }
-                    };
-
-                    await dialog.ShowAsync();
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[MainWindow] EditActionMapping error: {ex.Message}");
-                }
-                finally
-                {
-                    _isModalDialogOpen = false;
-                }
-            }
-        }
-
-        private void FolderSubTabBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-        {
-            if (sender.SelectedItem == null) return;
-            ViewModel.SelectedFolderSubTabIndex = sender.SelectedItem == FolderSubTabAudio ? 1 : 0;
-        }
-
-        private async void RemoveFolderMappingBtn_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                if (sender is FrameworkElement fe && fe.Tag is FolderMapping mapping)
-                {
-                    bool confirmed = await ShowConfirmDialogAsync(
-                        "フォルダの登録を解除しますか？",
-                        "この操作では Caiqelle からのリンク（登録）のみが解除され、PC 上のフォルダやファイル自体は削除されません。");
-                    if (confirmed)
-                    {
-                        ViewModel.RemoveMappingCommand.Execute(mapping);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] RemoveFolderMapping error: {ex.Message}");
-            }
-        }
-
-        private async void DeleteTranscriptionModelBtn_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                bool confirmed = await ShowConfirmDialogAsync(
-                    "文字起こしモデルを削除しますか？",
-                    "ダウンロード済みの日本語音声認識・話者識別モデル（ReazonSpeech + 3D-Speaker / 約 198 MB）を PC から削除します。次回文字起こし実行時に再度ダウンロードが必要になります。");
-                if (confirmed)
-                {
-                    ViewModel.DeleteTranscriptionModel();
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] DeleteTranscriptionModelBtn_Click error: {ex.Message}");
-            }
-        }
-
-        private async void DeleteActionMappingBtn_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                if (sender is FrameworkElement fe && fe.Tag is ActionFieldMapping mapping)
-                {
-                    bool confirmed = await ShowConfirmDialogAsync(
-                        "登録項目を削除しますか？",
-                        "このキーワードと登録された入力値を削除します。この操作は元に戻せません。");
-                    if (confirmed)
-                    {
-                        ViewModel.DeleteActionMappingCommand.Execute(mapping);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] DeleteActionMapping error: {ex.Message}");
-            }
-        }
-
-        private async System.Threading.Tasks.Task<bool> ShowConfirmDialogAsync(string title, string message)
-        {
-            if (_isModalDialogOpen || RootGrid.XamlRoot == null) return false;
-            _isModalDialogOpen = true;
-            try
-            {
-                var dialog = new ContentDialog
-                {
-                    Title = title,
-                    Content = new TextBlock
-                    {
-                        Text = message,
-                        TextWrapping = TextWrapping.Wrap,
-                        FontSize = 13,
-                        LineHeight = 20
-                    },
-                    PrimaryButtonText = "はい",
-                    CloseButtonText = "いいえ",
-                    DefaultButton = ContentDialogButton.Close,
-                    XamlRoot = RootGrid.XamlRoot,
-                    RequestedTheme = RootGrid.ActualTheme
-                };
-
-                var result = await dialog.ShowAsync();
-                return result == ContentDialogResult.Primary;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] ShowConfirmDialog error: {ex.Message}");
-                return false;
-            }
-            finally
-            {
-                _isModalDialogOpen = false;
-            }
-        }
-
-        private async void ShowTermsDialogBtn_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isModalDialogOpen || RootGrid.XamlRoot == null) return;
-            _isModalDialogOpen = true;
-            try
-            {
-                var contentText = new TextBlock
-                {
-                    Text = LegalNoticeText,
-                    TextWrapping = TextWrapping.Wrap,
-                    FontSize = 13,
-                    LineHeight = 20,
-                    IsTextSelectionEnabled = true
-                };
-
-                var scrollViewer = new ScrollViewer
-                {
-                    Content = contentText,
-                    MaxHeight = 360,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    Padding = new Thickness(0, 4, 12, 4)
-                };
-
-                var dialog = new ContentDialog
-                {
-                    Title = "利用規約・免責事項",
-                    Content = scrollViewer,
-                    CloseButtonText = "閉じる",
-                    DefaultButton = ContentDialogButton.Close,
-                    XamlRoot = RootGrid.XamlRoot,
-                    RequestedTheme = RootGrid.ActualTheme
-                };
-
-                await dialog.ShowAsync();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[MainWindow] ShowTermsDialog error: {ex.Message}");
-            }
-            finally
-            {
-                _isModalDialogOpen = false;
-            }
-        }
-
-        private const string LegalNoticeText =
-@"【利用規約】
-1. ユーザーは、法令および関係各所・各サービスの規約を遵守したうえで、本ソフトウェア（Caiqelle）を利用するものとします。
-2. 本ソフトウェアを不正な目的（第三者の権利侵害、スパム行為、不正アクセス、アクセス制御の回避、その他法令または公序良俗に反する行為等）で利用することを禁止します。
-3. 本ソフトウェアの利用に際して発生するデータおよび環境・設定の管理は、ユーザー自身の責任で行うものとします。
-
-【免責事項】
-1. 本ソフトウェアは現状有姿（AS-IS）で提供され、動作の完全性、正確性、安全性、特定目的への適合性についていかなる保証も行いません。
-2. 本ソフトウェアの利用または利用不能によって生じたいかなる損害（直接的・間接的損害、データ損失、誤動作、第三者との紛争等を含むがこれに限らない）についても、開発者は一切の責任を負いません。
-3. 本ソフトウェアの内容・仕様および本規約は、予告なく変更または提供を終了する場合があります。
-
-【商標・権利表記】
-本ソフトウェアおよび関連資料に記載されている会社名・製品名・サービス名は、各社の商標または登録商標です。本ソフトウェアはこれら各社と提携、協賛、または承認されたものではありません。";
+        [DllImport("user32.dll")]
+        private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
     }
 }

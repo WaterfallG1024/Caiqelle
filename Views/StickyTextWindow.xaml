@@ -20,7 +20,7 @@
         <!-- Card Surface (Background toggles between dark card and transparent overlay) -->
         <Border x:Name="CardBackgroundBorder"
                 Background="{StaticResource FluentSurfaceContainerBrush}"
-                BorderBrush="#33FFFFFF"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
                 CornerRadius="16" />
 
@@ -31,7 +31,7 @@
                          AcceptsReturn="True"
                          TextWrapping="Wrap"
                          FontSize="24"
-                         Foreground="White"
+                         Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                          Background="{StaticResource FluentSurfaceContainerLowestBrush}"
                          BorderThickness="0"
                          CornerRadius="10"
@@ -46,7 +46,7 @@
             <TextBlock x:Name="EmptyDisplayHint"
                        Text="（ダブルクリックでテキスト編集）"
                        FontSize="16"
-                       Foreground="#88FFFFFF"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Padding="12,10"
                        VerticalAlignment="Top"
                        HorizontalAlignment="Left"

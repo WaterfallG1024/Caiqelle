@@ -14,6 +14,7 @@ namespace Caiqelle.ViewModels
     public enum EditorTool
     {
         Move,
+        Crop,
         Pen,
         Line,
         DashedLine,
@@ -35,12 +36,15 @@ namespace Caiqelle.ViewModels
         public Func<Task>? RequestCopyAsync { get; set; }
         public Func<Task>? RequestSaveAsync { get; set; }
         public Action? RequestBackToRewind { get; set; }
+        public Func<Task>? RequestApplyCropAsync { get; set; }
+        public Action? RequestCancelCrop { get; set; }
 
         [ObservableProperty]
         public partial bool CanBackToRewind { get; set; }
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsMoveSelected))]
+        [NotifyPropertyChangedFor(nameof(IsCropSelected))]
         [NotifyPropertyChangedFor(nameof(IsPenSelected))]
         [NotifyPropertyChangedFor(nameof(IsLineSelected))]
         [NotifyPropertyChangedFor(nameof(IsDashedLineSelected))]
@@ -56,7 +60,15 @@ namespace Caiqelle.ViewModels
         private EditorTool _lastShapeTool = EditorTool.Rect;
 
         public bool IsMoveSelected => CurrentTool == EditorTool.Move;
+        public bool IsCropSelected => CurrentTool == EditorTool.Crop;
         public bool IsPenSelected => CurrentTool == EditorTool.Pen;
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(ApplyCropCommand))]
+        public partial bool IsCropRectSelected { get; set; }
+
+        [ObservableProperty]
+        public partial string CropSizeText { get; set; } = "ドラッグして範囲を選択";
         public bool IsLineSelected => CurrentTool == EditorTool.Line;
         public bool IsDashedLineSelected => CurrentTool == EditorTool.DashedLine;
         public bool IsArrowSelected => CurrentTool == EditorTool.Arrow;
@@ -126,5 +138,11 @@ namespace Caiqelle.ViewModels
 
         [RelayCommand]
         private void BackToRewind() => RequestBackToRewind?.Invoke();
+
+        [RelayCommand(CanExecute = nameof(IsCropRectSelected))]
+        private Task ApplyCropAsync() => RequestApplyCropAsync?.Invoke() ?? Task.CompletedTask;
+
+        [RelayCommand]
+        private void CancelCrop() => RequestCancelCrop?.Invoke();
     }
 }

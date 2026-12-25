@@ -11,10 +11,14 @@ namespace Caiqelle.Services
         private readonly SettingsManager _settings;
         private readonly NotificationService _notificationService;
         private const string RepoUrl = "https://github.com/WaterfallG1024/Caiqelle";
+        private const string ReleasesFeedUrl = "https://github.com/WaterfallG1024/Caiqelle/releases/latest/download";
         private Timer? _periodicTimer;
         private readonly object _timerLock = new();
         private int _isChecking = 0;
+        private bool _appliedOnExit = false;
         private DateTime _lastManualCheckUtc = DateTime.MinValue;
+
+        private static IUpdateSource CreateUpdateSource() => new SimpleWebSource(ReleasesFeedUrl);
 
         public UpdateInfo? PendingUpdate { get; private set; }
         public bool HasPendingUpdate => PendingUpdate != null;
@@ -43,6 +47,37 @@ namespace Caiqelle.Services
             }
         }
 
+        /// <summary>
+        /// 自動更新ループを停止する
+        /// </summary>
+        public void StopAutoUpdateLoop()
+        {
+            lock (_timerLock)
+            {
+                _periodicTimer?.Dispose();
+                _periodicTimer = null;
+            }
+        }
+
+        /// <summary>
+        /// 終了時に保留中の更新があれば一度だけ適用予約を行う（再起動との競合防止）
+        /// </summary>
+        public void SchedulePendingUpdateOnExitIfNeeded()
+        {
+            var update = PendingUpdate;
+            if (update == null || _appliedOnExit) return;
+            _appliedOnExit = true;
+            try
+            {
+                var mgr = new UpdateManager(CreateUpdateSource());
+                mgr.WaitExitThenApplyUpdates(update, silent: true, restart: false);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[UpdateService] SchedulePendingUpdateOnExit failed: {ex.Message}");
+            }
+        }
+
         private async Task RunSilentUpdateCheckSafeAsync()
         {
             try
@@ -62,7 +97,7 @@ namespace Caiqelle.Services
 
             try
             {
-                var mgr = new UpdateManager(new GithubSource(RepoUrl, null, false));
+                var mgr = new UpdateManager(CreateUpdateSource());
                 if (!mgr.IsInstalled)
                 {
 #if DEBUG
@@ -77,11 +112,8 @@ namespace Caiqelle.Services
                 var updateInfo = await mgr.CheckForUpdatesAsync();
                 if (updateInfo != null)
                 {
-                    // バックグラウンドで更新パッケージを静かにダウンロード
+                    // バックグラウンドで更新パッケージを静かにダウンロード（適用予約は終了時に 1 回だけ行う）
                     await mgr.DownloadUpdatesAsync(updateInfo);
-
-                    // アプリ終了後に Update.exe を裏で走らせて更新を適用する（自動再起動はしない）
-                    mgr.WaitExitThenApplyUpdates(updateInfo, silent: true, restart: false);
 
                     string version = updateInfo.TargetFullRelease.Version.ToString();
                     PendingUpdate = updateInfo;
@@ -126,7 +158,7 @@ namespace Caiqelle.Services
 
             try
             {
-                var mgr = new UpdateManager(new GithubSource(RepoUrl, null, false));
+                var mgr = new UpdateManager(CreateUpdateSource());
                 if (!mgr.IsInstalled)
                 {
 #if DEBUG
@@ -145,10 +177,13 @@ namespace Caiqelle.Services
                 }
 
                 string version = updateInfo.TargetFullRelease.Version.ToString();
+                if (!_settings.IsAutoUpdateEnabled)
+                {
+                    return (true, $"新バージョン ({version}) が利用可能です（自動更新が OFF のためダウンロードを保留しました）。");
+                }
                 onProgress?.Invoke($"新バージョン {version} をダウンロード中...");
                 await mgr.DownloadUpdatesAsync(updateInfo);
 
-                mgr.WaitExitThenApplyUpdates(updateInfo, silent: true, restart: false);
                 PendingUpdate = updateInfo;
                 UpdateDownloaded?.Invoke(version);
 
@@ -175,7 +210,7 @@ namespace Caiqelle.Services
 
             try
             {
-                var mgr = new UpdateManager(new GithubSource(RepoUrl, null, false));
+                var mgr = new UpdateManager(CreateUpdateSource());
                 mgr.ApplyUpdatesAndRestart(update);
             }
             catch (Exception ex)
@@ -197,9 +232,10 @@ namespace Caiqelle.Services
                 // 親プロセス終了後に単一インスタンス Mutex が確実に解放された状態で起動するよう約2秒待ってから起動
                 // パスをコマンド文字列へ直接展開せず環境変数経由で渡すことで、メタ文字によるコマンドインジェクションを防止する
                 string powershellPath = System.IO.Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+                if (!System.IO.File.Exists(powershellPath)) return;
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
-                    FileName = System.IO.File.Exists(powershellPath) ? powershellPath : "powershell.exe",
+                    FileName = powershellPath,
                     CreateNoWindow = true,
                     UseShellExecute = false
                 };

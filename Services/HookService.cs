@@ -19,6 +19,7 @@ namespace Caiqelle.Services
         A,
         L,
         S,
+        T,
         V,
         Esc,
         OpenDashboard,
@@ -99,6 +100,7 @@ namespace Caiqelle.Services
         private const uint SC_R = 0x13;
         private const uint SC_A = 0x1E;
         private const uint SC_L = 0x26;
+        private const uint SC_T = 0x14;
         private const uint SC_V = 0x2F;
         private const uint SC_ESC = 0x01;
 
@@ -309,7 +311,7 @@ namespace Caiqelle.Services
                         else if (scanCode == SC_R) capturedKey = CapturedKey.R;
                         else if (scanCode == SC_A) capturedKey = CapturedKey.A;
                         else if (scanCode == SC_L) capturedKey = CapturedKey.L;
-                        else if (scanCode == SC_S) capturedKey = CapturedKey.S;
+                        else if (scanCode == SC_T) capturedKey = CapturedKey.T;
                         else if (scanCode == SC_V) capturedKey = CapturedKey.V;
                         else if (scanCode == SC_ESC) capturedKey = CapturedKey.Esc;
 
@@ -329,7 +331,7 @@ namespace Caiqelle.Services
                             return (IntPtr)1;
                         }
                     }
-                    else if (IsActionPillActive && !isCtrl && !isShift && !isAlt && !isWin)
+                    else if (IsActionPillActive && isAlt && !isCtrl && !isShift && !isWin)
                     {
                         const int VK_RETURN = 0x0D;
                         const int VK_ESCAPE = 0x1B;
@@ -343,16 +345,6 @@ namespace Caiqelle.Services
                         {
                             lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                             DispatchKeyPressed(CapturedKey.ActionDismiss);
-                            return (IntPtr)1;
-                        }
-                    }
-                    else if (IsCaiqelleBarActive && !isCtrl && !isShift && !isAlt && !isWin)
-                    {
-                        const int VK_ESCAPE = 0x1B;
-                        if (vkCode == VK_ESCAPE || scanCode == SC_ESC)
-                        {
-                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
-                            DispatchKeyPressed(CapturedKey.DismissCaiqelleBar);
                             return (IntPtr)1;
                         }
                     }

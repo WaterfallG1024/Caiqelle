@@ -305,7 +305,19 @@ namespace Caiqelle.Views
                     if (_currentTool == EditorTool.Erase)
                     {
                         var hostPos = e.GetCurrentPoint(null).Position;
-                        AnnotationHelper.TryEraseAtPoint(AnnotationCanvas, hostPos);
+                        if (AnnotationHelper.TryEraseAtPoint(AnnotationCanvas, hostPos))
+                        {
+                            // 削除済み要素を _undoStack から除去し、Undo 空振りと再復活を防ぐ
+                            var remaining = new System.Collections.Generic.List<UIElement>();
+                            foreach (var el in _undoStack)
+                            {
+                                if (AnnotationCanvas.Children.Contains(el)) remaining.Add(el);
+                            }
+                            remaining.Reverse();
+                            _undoStack.Clear();
+                            foreach (var el in remaining) _undoStack.Push(el);
+                            UpdateUndoRedoButtons();
+                        }
                     }
                     else
                     {
@@ -949,6 +961,8 @@ namespace Caiqelle.Views
         {
             _isDrawing = true;
             _startPoint = p;
+            _redoStack.Clear();
+            UpdateUndoRedoButtons();
             
             if (_currentTool == EditorTool.Pen)
             {

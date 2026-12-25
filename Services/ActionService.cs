@@ -1778,6 +1778,24 @@ namespace Caiqelle.Services
         private const uint GMEM_MOVEABLE = 0x0002;
         private static readonly uint CF_CAN_INCLUDE_IN_HISTORY = RegisterClipboardFormat("CanIncludeInClipboardHistory");
         private static readonly uint CF_CAN_UPLOAD_TO_CLOUD = RegisterClipboardFormat("CanUploadToCloudClipboard");
+        private static readonly uint CF_EXCLUDE_FROM_MONITOR = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+
+        private static bool IsClipboardDwordZero(uint format)
+        {
+            if (format == 0 || !IsClipboardFormatAvailable(format)) return false;
+            IntPtr hData = GetClipboardData(format);
+            if (hData == IntPtr.Zero) return false;
+            IntPtr ptr = GlobalLock(hData);
+            if (ptr == IntPtr.Zero) return false;
+            try
+            {
+                return Marshal.ReadInt32(ptr) == 0;
+            }
+            finally
+            {
+                GlobalUnlock(hData);
+            }
+        }
 
         private static (bool hasText, string? text) TryGetClipboardText(IntPtr ownerHwnd)
         {
@@ -1787,6 +1805,14 @@ namespace Caiqelle.Services
                 if (!OpenClipboard(ownerHwnd)) return (false, null);
                 try
                 {
+                    // パスワードマネージャー等が保護フラグを付与している内容は読み出し（退避）せず保護する
+                    if ((CF_EXCLUDE_FROM_MONITOR != 0 && IsClipboardFormatAvailable(CF_EXCLUDE_FROM_MONITOR))
+                        || IsClipboardDwordZero(CF_CAN_INCLUDE_IN_HISTORY)
+                        || IsClipboardDwordZero(CF_CAN_UPLOAD_TO_CLOUD))
+                    {
+                        return (false, null);
+                    }
+
                     IntPtr hData = GetClipboardData(CF_UNICODETEXT);
                     if (hData == IntPtr.Zero) return (false, null);
                     IntPtr ptr = GlobalLock(hData);
@@ -1828,6 +1854,7 @@ namespace Caiqelle.Services
                             byte[] zeroDword = BitConverter.GetBytes(0);
                             if (CF_CAN_INCLUDE_IN_HISTORY != 0) SetClipboardBytes(CF_CAN_INCLUDE_IN_HISTORY, zeroDword);
                             if (CF_CAN_UPLOAD_TO_CLOUD != 0) SetClipboardBytes(CF_CAN_UPLOAD_TO_CLOUD, zeroDword);
+                            if (CF_EXCLUDE_FROM_MONITOR != 0) SetClipboardBytes(CF_EXCLUDE_FROM_MONITOR, zeroDword);
                         }
                         return true;
                     }

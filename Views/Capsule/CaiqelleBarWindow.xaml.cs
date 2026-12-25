@@ -1,16 +1,20 @@
 using Caiqelle.Services;
+using Caiqelle.Views.Rendering;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.Storage;
+using Windows.UI;
 using WinRT.Interop;
 using WinUIEx;
 
@@ -36,21 +40,34 @@ namespace Caiqelle.Views.Capsule
         private const double VerticalExpandedWidthDip = 500;
         private const double VerticalExpandedHeightDip = 560;
 
-        private const double EdgeGapDip = 8;
-        private const double PanelGapDip = 8;
+        private const double EdgeGapDip = 0;
+        private const double PanelGapDip = 6;
+        private const double NotchRadiusDip = 20;
+        private const double NotchEarRadiusDip = 14;
 
         private readonly IntPtr _hwnd;
         private readonly AppWindow _appWindow;
+        private readonly DispatcherQueueTimer _actionAutoHideTimer;
+        private readonly NotchShapeRenderer _notchRenderer;
+        private ThemeService? _themeService;
         private CaiqelleBarPosition _position = CaiqelleBarPosition.Top;
         private bool _isExpanded;
         private bool _isBarVisible;
         private bool _isHiding;
         private bool _isClosed;
+        private bool _isPointerInsideCapsule;
+        private bool _isActionOverlayVisible;
+        private ActionDetectionContext? _currentActionContext;
+        private ActionService? _actionService;
+        private HookService? _actionHookService;
+        private Func<bool>? _hasPrimaryOwnerFunc;
 
         public IntPtr WindowHandle => _hwnd;
         public bool IsExpanded => _isExpanded;
-        public bool IsBarVisible => _isBarVisible && !_isClosed;
+        public bool IsBarVisible => _isBarVisible && !_isHiding && !_isClosed;
         public bool IsVerticalLayout => _position == CaiqelleBarPosition.Left || _position == CaiqelleBarPosition.Right;
+        public bool IsActionOverlayVisible => _isActionOverlayVisible && !_isClosed;
+        public bool IsInlineFolderSelectionActive => !_isClosed && InlineFolderSelector.IsSelectionActive;
 
         public void BringToForegroundForPicker()
         {
@@ -65,6 +82,7 @@ namespace Caiqelle.Views.Capsule
             SetActivateable(true);
             EnsureTopMost();
             NativeMethods.SetForegroundWindow(_hwnd);
+            try { this.Activate(); } catch { }
         }
 
         private void SetActivateable(bool canActivate)
@@ -89,6 +107,62 @@ namespace Caiqelle.Views.Capsule
                 SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             }
+        }
+
+        private void OnAppThemeChanged(ElementTheme theme)
+        {
+            bool isDark = _themeService?.IsDarkActive ?? true;
+            var accent = _themeService != null ? ThemeService.GetAccentColor(_themeService.CurrentTheme) : Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
+            _notchRenderer.SetTheme(isDark, accent);
+            ApplyExpandedPanelTheme(isDark, accent);
+        }
+
+        private void OnAccentThemeChanged(AccentTheme accentTheme)
+        {
+            bool isDark = _themeService?.IsDarkActive ?? true;
+            var accent = ThemeService.GetAccentColor(accentTheme);
+            _notchRenderer.SetTheme(isDark, accent);
+            ApplyExpandedPanelTheme(isDark, accent);
+        }
+
+        private static Color BlendAccent(Color baseColor, Color accent, double ratio, byte alpha)
+        {
+            byte r = (byte)Math.Clamp(baseColor.R * (1.0 - ratio) + accent.R * ratio, 0, 255);
+            byte g = (byte)Math.Clamp(baseColor.G * (1.0 - ratio) + accent.G * ratio, 0, 255);
+            byte b = (byte)Math.Clamp(baseColor.B * (1.0 - ratio) + accent.B * ratio, 0, 255);
+            return Color.FromArgb(alpha, r, g, b);
+        }
+
+        private void ApplyExpandedPanelTheme(bool isDark, Color accent)
+        {
+            var bg = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1)
+            };
+            var border = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1)
+            };
+
+            if (isDark)
+            {
+                bg.GradientStops.Add(new GradientStop { Offset = 0.0, Color = BlendAccent(Color.FromArgb(0xFF, 0x0E, 0x0E, 0x12), accent, 0.08, 0xF6) });
+                bg.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0xF5, 0x14, 0x14, 0x19) });
+                border.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF) });
+                border.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) });
+            }
+            else
+            {
+                bg.GradientStops.Add(new GradientStop { Offset = 0.0, Color = BlendAccent(Color.FromArgb(0xFF, 0xFC, 0xFC, 0xFE), accent, 0.07, 0xFC) });
+                bg.GradientStops.Add(new GradientStop { Offset = 1.0, Color = BlendAccent(Color.FromArgb(0xFF, 0xF3, 0xF4, 0xF7), accent, 0.03, 0xFA) });
+                border.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x1E, 0x00, 0x00, 0x00) });
+                border.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x24, 0x00, 0x00, 0x00) });
+            }
+
+            ExpandedBorder.Background = bg;
+            ExpandedBorder.BorderBrush = border;
         }
 
         public event Action<bool>? ExpandedStateChanged;
@@ -117,6 +191,28 @@ namespace Caiqelle.Views.Capsule
 
             ConfigureFramelessWindow();
 
+            _notchRenderer = new NotchShapeRenderer(NotchBackdropHost);
+
+            if (Application.Current is App app && app.Services.GetService(typeof(ThemeService)) is ThemeService themeService)
+            {
+                _themeService = themeService;
+                themeService.RegisterWindow(this, RootGrid);
+                bool isDark = themeService.IsDarkActive;
+                var accent = ThemeService.GetAccentColor(themeService.CurrentTheme);
+                _notchRenderer.SetTheme(isDark, accent);
+                ApplyExpandedPanelTheme(isDark, accent);
+                themeService.AppThemeChanged += OnAppThemeChanged;
+                themeService.ThemeChanged += OnAccentThemeChanged;
+                this.Closed += (_, _) =>
+                {
+                    if (_themeService != null)
+                    {
+                        _themeService.AppThemeChanged -= OnAppThemeChanged;
+                        _themeService.ThemeChanged -= OnAccentThemeChanged;
+                    }
+                };
+            }
+
             ExpandStoryboard.Completed += (_, _) =>
             {
                 if (_isExpanded && !_isClosed)
@@ -141,15 +237,32 @@ namespace Caiqelle.Views.Capsule
                 {
                     _isHiding = false;
                     _isBarVisible = false;
+                    CapsuleBorder.Opacity = 0;
+                    CapsuleTranslate.X = 0;
+                    CapsuleTranslate.Y = 0;
+                    CapsuleScale.ScaleX = 1.0;
+                    CapsuleScale.ScaleY = 1.0;
                     _appWindow.Hide();
+                    // 退場アニメーション完了後にのみ Action オーバーレイと通常カプセル表示を切り戻し、消去中の録音UIチラつきを防ぐ
+                    if (!_isActionOverlayVisible)
+                    {
+                        ActionOverlayRoot.Visibility = Visibility.Collapsed;
+                        CapsuleHost.Visibility = Visibility.Visible;
+                    }
                 }
             };
 
             ShowCapsuleStoryboard.Completed += (_, _) =>
             {
-                if (!_isClosed)
+                if (!_isClosed && !_isHiding)
                 {
+                    CapsuleTranslate.X = 0;
+                    CapsuleTranslate.Y = 0;
+                    CapsuleScale.ScaleX = 1.0;
+                    CapsuleScale.ScaleY = 1.0;
+                    CapsuleBorder.Opacity = 1.0;
                     UpdateWindowRegion();
+                    EnsureTopMost();
                 }
             };
 
@@ -157,6 +270,21 @@ namespace Caiqelle.Views.Capsule
             {
                 _isClosed = true;
                 _isBarVisible = false;
+                _isActionOverlayVisible = false;
+                _actionAutoHideTimer?.Stop();
+                InlineFolderSelector.CancelActiveSelection();
+            };
+
+            _actionAutoHideTimer = DispatcherQueue.CreateTimer();
+            _actionAutoHideTimer.Interval = TimeSpan.FromSeconds(5);
+            _actionAutoHideTimer.Tick += (_, _) =>
+            {
+                _actionAutoHideTimer.Stop();
+                if (!_isPointerInsideCapsule && _isActionOverlayVisible)
+                {
+                    _actionService?.NotifyPillTimedOut();
+                    HideActionOverlay(immediate: false, _hasPrimaryOwnerFunc?.Invoke() == true);
+                }
             };
 
             ApplyPosition(_position);
@@ -185,14 +313,43 @@ namespace Caiqelle.Views.Capsule
             // アニメーション競合を防ぐため一時停止
             ExpandStoryboard.Stop();
             CollapseStoryboard.Stop();
+            ShowCapsuleStoryboard.Stop();
+            HideCapsuleStoryboard.Stop();
+            CapsuleTranslate.X = 0;
+            CapsuleTranslate.Y = 0;
+            CapsuleScale.ScaleX = 1.0;
+            CapsuleScale.ScaleY = 1.0;
 
             double scale = GetDpiScale();
             int winW = isVertical ? VerticalModeWindowWidthDip : HorizontalModeWindowWidthDip;
             int winH = isVertical ? VerticalModeWindowHeightDip : HorizontalModeWindowHeightDip;
 
-            // カプセル本体の縦横サイズ切替
-            CapsuleBorder.Width = isVertical ? CapsuleShortDip : CapsuleLongDip;
-            CapsuleBorder.Height = isVertical ? CapsuleLongDip : CapsuleShortDip;
+            // ノッチ本体の縦横サイズ切替（両端の凹カーブ耳分を含めた外形サイズ）
+            double outerW = isVertical ? CapsuleShortDip : (CapsuleLongDip + NotchEarRadiusDip * 2.0);
+            double outerH = isVertical ? (CapsuleLongDip + NotchEarRadiusDip * 2.0) : CapsuleShortDip;
+            CapsuleBorder.Width = outerW;
+            CapsuleBorder.Height = outerH;
+            CapsuleInnerContent.Width = isVertical ? CapsuleShortDip : CapsuleLongDip;
+            CapsuleInnerContent.Height = isVertical ? CapsuleLongDip : CapsuleShortDip;
+
+            var notchPos = position switch
+            {
+                CaiqelleBarPosition.Bottom => QuickAccessWindowPosition.Bottom,
+                CaiqelleBarPosition.Left => QuickAccessWindowPosition.Left,
+                CaiqelleBarPosition.Right => QuickAccessWindowPosition.Right,
+                _ => QuickAccessWindowPosition.Top
+            };
+            _notchRenderer.SetHostSize(outerW, outerH);
+            _notchRenderer.UpdateOrientation(notchPos, isNotch: true);
+            _notchRenderer.UpdateGeometry(
+                notchPos,
+                isNotch: true,
+                offsetX: isVertical ? 0.0 : NotchEarRadiusDip,
+                offsetY: isVertical ? NotchEarRadiusDip : 0.0,
+                width: isVertical ? CapsuleShortDip : CapsuleLongDip,
+                height: isVertical ? CapsuleLongDip : CapsuleShortDip,
+                cornerRadius: NotchRadiusDip,
+                earRadius: NotchEarRadiusDip);
 
             double targetExpW = isVertical ? VerticalExpandedWidthDip : HorizontalExpandedWidthDip;
             double targetExpH = isVertical ? VerticalExpandedHeightDip : HorizontalExpandedHeightDip;
@@ -203,42 +360,77 @@ namespace Caiqelle.Views.Capsule
                     CapsuleBorder.HorizontalAlignment = HorizontalAlignment.Center;
                     CapsuleBorder.VerticalAlignment = VerticalAlignment.Top;
                     CapsuleBorder.Margin = new Thickness(0, EdgeGapDip, 0, 0);
+                    CapsuleBorder.RenderTransformOrigin = new Point(0.5, 0.0);
 
                     ExpandedBorder.HorizontalAlignment = HorizontalAlignment.Center;
                     ExpandedBorder.VerticalAlignment = VerticalAlignment.Top;
                     ExpandedBorder.Margin = new Thickness(0, EdgeGapDip + CapsuleShortDip + PanelGapDip, 0, 0);
+
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(ShowTranslateAnim, "Y");
+                    ShowTranslateAnim.From = -60;
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(HideTranslateAnim, "Y");
+                    HideTranslateAnim.To = -60;
                     break;
 
                 case CaiqelleBarPosition.Bottom:
                     CapsuleBorder.HorizontalAlignment = HorizontalAlignment.Center;
                     CapsuleBorder.VerticalAlignment = VerticalAlignment.Bottom;
                     CapsuleBorder.Margin = new Thickness(0, 0, 0, EdgeGapDip);
+                    CapsuleBorder.RenderTransformOrigin = new Point(0.5, 1.0);
 
                     ExpandedBorder.HorizontalAlignment = HorizontalAlignment.Center;
                     ExpandedBorder.VerticalAlignment = VerticalAlignment.Bottom;
                     ExpandedBorder.Margin = new Thickness(0, 0, 0, EdgeGapDip + CapsuleShortDip + PanelGapDip);
+
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(ShowTranslateAnim, "Y");
+                    ShowTranslateAnim.From = 60;
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(HideTranslateAnim, "Y");
+                    HideTranslateAnim.To = 60;
                     break;
 
                 case CaiqelleBarPosition.Left:
                     CapsuleBorder.HorizontalAlignment = HorizontalAlignment.Left;
                     CapsuleBorder.VerticalAlignment = VerticalAlignment.Center;
                     CapsuleBorder.Margin = new Thickness(EdgeGapDip, 0, 0, 0);
+                    CapsuleBorder.RenderTransformOrigin = new Point(0.0, 0.5);
 
                     ExpandedBorder.HorizontalAlignment = HorizontalAlignment.Left;
                     ExpandedBorder.VerticalAlignment = VerticalAlignment.Center;
                     ExpandedBorder.Margin = new Thickness(EdgeGapDip + CapsuleShortDip + PanelGapDip, 0, 0, 0);
+
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(ShowTranslateAnim, "X");
+                    ShowTranslateAnim.From = -60;
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(HideTranslateAnim, "X");
+                    HideTranslateAnim.To = -60;
                     break;
 
                 case CaiqelleBarPosition.Right:
                     CapsuleBorder.HorizontalAlignment = HorizontalAlignment.Right;
                     CapsuleBorder.VerticalAlignment = VerticalAlignment.Center;
                     CapsuleBorder.Margin = new Thickness(0, 0, EdgeGapDip, 0);
+                    CapsuleBorder.RenderTransformOrigin = new Point(1.0, 0.5);
 
                     ExpandedBorder.HorizontalAlignment = HorizontalAlignment.Right;
                     ExpandedBorder.VerticalAlignment = VerticalAlignment.Center;
                     ExpandedBorder.Margin = new Thickness(0, 0, EdgeGapDip + CapsuleShortDip + PanelGapDip, 0);
+
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(ShowTranslateAnim, "X");
+                    ShowTranslateAnim.From = 60;
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(HideTranslateAnim, "X");
+                    HideTranslateAnim.To = 60;
                     break;
             }
+
+            ActionHorizontalGrid.Visibility = isVertical ? Visibility.Collapsed : Visibility.Visible;
+            ActionVerticalGrid.Visibility = isVertical ? Visibility.Visible : Visibility.Collapsed;
+
+            // 縦横配置に応じた異方性スケール比率を設定
+            double animScaleX = isVertical ? 0.05 : 0.3;
+            double animScaleY = isVertical ? 0.4 : 0.1;
+            ShowScaleXAnim.From = animScaleX;
+            ShowScaleYAnim.From = animScaleY;
+            HideScaleXAnim.To = animScaleX;
+            HideScaleYAnim.To = animScaleY;
 
             // 展開中・折りたたみ中の現在サイズを新しい向きへ即時反映
             if (_isExpanded)
@@ -266,7 +458,9 @@ namespace Caiqelle.Views.Capsule
             int physW = (int)Math.Round(winW * scale);
             int physH = (int)Math.Round(winH * scale);
 
-            var workArea = DisplayArea.Primary.WorkArea;
+            var primaryDisplay = DisplayArea.Primary;
+            if (primaryDisplay == null) return;
+            var workArea = primaryDisplay.WorkArea;
             int x = workArea.X + (workArea.Width - physW) / 2;
             int y = workArea.Y + (workArea.Height - physH) / 2;
 
@@ -309,6 +503,9 @@ namespace Caiqelle.Views.Capsule
             _isHiding = false;
             ApplyPosition(_position);
 
+            // スライド・バウンド中のクリップ欠けを防ぐため、アニメーション完了までリージョンを一時解除する
+            SetWindowRgn(_hwnd, IntPtr.Zero, false);
+
             if (!_isBarVisible)
             {
                 _isBarVisible = true;
@@ -325,8 +522,6 @@ namespace Caiqelle.Views.Capsule
                 ShowCapsuleStoryboard.Stop();
                 ShowCapsuleStoryboard.Begin();
             }
-
-            UpdateWindowRegion();
         }
 
         public void HideBar()
@@ -343,9 +538,11 @@ namespace Caiqelle.Views.Capsule
                 ExpandedHost.Opacity = 0;
                 ExpandedBorder.IsHitTestVisible = false;
                 ExpandedBorder.Visibility = Visibility.Collapsed;
-                UpdateWindowRegion();
                 ExpandedStateChanged?.Invoke(false);
             }
+
+            // 画面端への吸い込みアニメーションがクリップされないようリージョンを解除する
+            SetWindowRgn(_hwnd, IntPtr.Zero, false);
 
             _isHiding = true;
             ShowCapsuleStoryboard.Stop();
@@ -388,14 +585,232 @@ namespace Caiqelle.Views.Capsule
             ExpandedStateChanged?.Invoke(_isExpanded);
         }
 
+        /// <summary>
+        /// ノッチ展開パネル内で音声保存先フォルダ選択をインライン実行する
+        /// </summary>
+        private int _inlineFolderGeneration;
+
+        public async Task<(bool Confirmed, string FolderPath, string BaseName)> ShowInlineAudioFolderSelectionAsync(Func<bool> hasPrimaryOwnerFunc)
+        {
+            if (_isClosed) return (false, string.Empty, string.Empty);
+
+            int gen = ++_inlineFolderGeneration;
+            bool wasVisible = _isBarVisible && !_isHiding;
+            bool wasExpanded = _isExpanded;
+
+            if (!wasVisible)
+            {
+                ShowBar();
+            }
+
+            InlineFolderSelector.ReloadMappings();
+            ExpandedHost.Visibility = Visibility.Collapsed;
+            InlineFolderSelector.Visibility = Visibility.Visible;
+
+            if (!_isExpanded)
+            {
+                SetExpanded(true);
+            }
+
+            ActivateForTextInput();
+            RootGrid.Focus(FocusState.Programmatic);
+            InlineFolderSelector.FocusInitial();
+            // 展開レイアウト確定後にも再度ウィンドウアクティブ化とフォーカス定着を行う
+            DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (!_isClosed && gen == _inlineFolderGeneration && InlineFolderSelector.IsSelectionActive)
+                {
+                    ActivateForTextInput();
+                    InlineFolderSelector.FocusInitial();
+                }
+            });
+
+            try
+            {
+                return await InlineFolderSelector.BeginAudioSelectionAsync();
+            }
+            finally
+            {
+                if (!_isClosed && gen == _inlineFolderGeneration)
+                {
+                    InlineFolderSelector.Visibility = Visibility.Collapsed;
+                    ExpandedHost.Visibility = Visibility.Visible;
+
+                    bool stillHasOwner = hasPrimaryOwnerFunc();
+                    if (!stillHasOwner && !_isActionOverlayVisible)
+                    {
+                        HideBar();
+                    }
+                    else if (!wasExpanded)
+                    {
+                        SetExpanded(false);
+                    }
+                }
+            }
+        }
+
+        public bool CancelInlineFolderSelection()
+        {
+            if (_isClosed || !InlineFolderSelector.IsSelectionActive) return false;
+            InlineFolderSelector.CancelActiveSelection();
+            return true;
+        }
+
+        /// <summary>
+        /// Action 自動入力の確認オーバーレイをノッチ上に表示する（対象アプリのフォーカスは奪わない）
+        /// </summary>
+        public void ShowActionOverlay(
+            ActionDetectionContext context,
+            ActionService actionService,
+            HookService? hookService,
+            Func<bool> hasPrimaryOwnerFunc)
+        {
+            if (_isClosed) return;
+
+            _currentActionContext = context;
+            _actionService = actionService;
+            _actionHookService = hookService;
+            _hasPrimaryOwnerFunc = hasPrimaryOwnerFunc;
+
+            ActionSummaryTextH.Text = $"Action検知：{context.Fields.Count}件";
+            ActionSummaryTextV.Text = $"{context.Fields.Count}件";
+
+            _isActionOverlayVisible = true;
+            CapsuleHost.Visibility = Visibility.Collapsed;
+            ActionOverlayRoot.Visibility = Visibility.Visible;
+
+            if (_actionHookService != null) _actionHookService.IsActionPillActive = true;
+
+            if (!_isExpanded)
+            {
+                SetActivateable(false);
+            }
+
+            if (!_isBarVisible || _isHiding)
+            {
+                ShowBar();
+            }
+            else
+            {
+                EnsureTopMost();
+                UpdateWindowRegion();
+            }
+
+            _actionAutoHideTimer.Stop();
+            _actionAutoHideTimer.Start();
+        }
+
+        public void HideActionOverlay(bool immediate, bool hasPrimaryOwner)
+        {
+            if (_isClosed) return;
+            if (_actionHookService != null) _actionHookService.IsActionPillActive = false;
+            _actionAutoHideTimer.Stop();
+
+            if (!_isActionOverlayVisible) return;
+            _isActionOverlayVisible = false;
+            _currentActionContext = null;
+
+            if (!hasPrimaryOwner && !IsInlineFolderSelectionActive)
+            {
+                if (immediate)
+                {
+                    _isHiding = false;
+                    _isBarVisible = false;
+                    ShowCapsuleStoryboard.Stop();
+                    HideCapsuleStoryboard.Stop();
+                    _appWindow.Hide();
+                    ActionOverlayRoot.Visibility = Visibility.Collapsed;
+                    CapsuleHost.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    // 退場アニメーション完了後に切り戻すため、ここでは ActionOverlayRoot を表示したまま HideBar() する
+                    HideBar();
+                }
+            }
+            else
+            {
+                ActionOverlayRoot.Visibility = Visibility.Collapsed;
+                CapsuleHost.Visibility = Visibility.Visible;
+                UpdateWindowRegion();
+            }
+        }
+
+        public void TriggerActionApply()
+        {
+            if (_isClosed || !_isActionOverlayVisible || _currentActionContext == null) return;
+            ActionApplyButton_Click(this, new RoutedEventArgs());
+        }
+
+        public void TriggerActionDismiss()
+        {
+            if (_isClosed || !_isActionOverlayVisible) return;
+            ActionDismissButton_Click(this, new RoutedEventArgs());
+        }
+
+        private async void ActionApplyButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var ctx = _currentActionContext;
+                var svc = _actionService;
+                bool hasOwner = _hasPrimaryOwnerFunc?.Invoke() == true;
+                HideActionOverlay(immediate: true, hasPrimaryOwner: hasOwner);
+                if (ctx != null && svc != null)
+                {
+                    await svc.ExecuteFillAsync(ctx);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CaiqelleBarWindow] ActionApply error: {ex.Message}");
+            }
+        }
+
+        private void ActionDismissButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_currentActionContext != null)
+            {
+                _actionService?.MarkContextCompleted(_currentActionContext.WindowHwnd, _currentActionContext.WindowTitle);
+            }
+            bool hasOwner = _hasPrimaryOwnerFunc?.Invoke() == true;
+            HideActionOverlay(immediate: false, hasPrimaryOwner: hasOwner);
+        }
+
+        private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (InlineFolderSelector.IsSelectionActive && InlineFolderSelector.HandleHostKeyDown(e.Key, e.OriginalSource))
+            {
+                e.Handled = true;
+            }
+        }
+
+        private void RootGrid_CharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs e)
+        {
+            if (InlineFolderSelector.IsSelectionActive && InlineFolderSelector.HandleHostCharacterReceived((char)e.Character, e.OriginalSource))
+            {
+                e.Handled = true;
+            }
+        }
+
         private void CapsuleBorder_PointerEntered(object sender, PointerRoutedEventArgs e)
         {
+            _isPointerInsideCapsule = true;
+            if (_isActionOverlayVisible)
+            {
+                _actionAutoHideTimer.Stop();
+            }
             HoverOffStoryboard.Stop();
             HoverOnStoryboard.Begin();
         }
 
         private void CapsuleBorder_PointerExited(object sender, PointerRoutedEventArgs e)
         {
+            _isPointerInsideCapsule = false;
+            if (_isActionOverlayVisible && _isBarVisible && !_isHiding)
+            {
+                _actionAutoHideTimer.Start();
+            }
             HoverOnStoryboard.Stop();
             HoverOffStoryboard.Begin();
         }
