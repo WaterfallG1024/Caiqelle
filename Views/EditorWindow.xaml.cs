@@ -529,13 +529,6 @@ namespace Caiqelle.Views
             }
             if (!_isDrawing) return;
             _isDrawing = false;
-            DrawCanvas.ReleasePointerCapture(e.Pointer);
-
-            _currentPolyline = null;
-            _currentLine = null;
-            _currentArrow = null;
-            _currentRect = null;
-            _currentEllipse = null;
 
             if (ViewModel.CurrentTool == EditorTool.Crop && _cropOverlayRect != null)
             {
@@ -549,6 +542,15 @@ namespace Caiqelle.Views
                     ClearCropSelection();
                 }
             }
+
+            // IsCropRectSelected 確定後にキャプチャ解放することで、同期発火する PointerCaptureLost による枠消去を防ぐ
+            DrawCanvas.ReleasePointerCapture(e.Pointer);
+
+            _currentPolyline = null;
+            _currentLine = null;
+            _currentArrow = null;
+            _currentRect = null;
+            _currentEllipse = null;
             e.Handled = true;
         }
 

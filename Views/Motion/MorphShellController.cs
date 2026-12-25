@@ -95,7 +95,8 @@ namespace Caiqelle.Views.Motion
             _contentClipVisual = ElementCompositionPreview.GetElementVisual(_contentHost);
             _clipGeometry = _compositor.CreateRoundedRectangleGeometry();
             _contentClip = _compositor.CreateGeometricClip(_clipGeometry);
-            _contentClipVisual.Clip = _contentClip;
+            // 静止時は Clip を外してオフスクリーン合成によるテキストのにじみを防ぎ、モーフィング中のみ適用する
+            _contentClipVisual.Clip = null;
         }
 
         public void SetTheme(bool isDark, Windows.UI.Color? accentColor = null)
@@ -163,6 +164,7 @@ namespace Caiqelle.Views.Motion
             _velEar = 0f;
 
             RenderCurrentGeometry();
+            _contentClipVisual.Clip = null;
             GeometrySettled?.Invoke(CurrentVisualLocalRect, _curCornerRadius);
         }
 
@@ -179,62 +181,34 @@ namespace Caiqelle.Views.Motion
             }
             UpdateShellCenterPoint();
 
-            Vector3 startTrans;
-            Vector3 startScale;
-            switch (_position)
-            {
-                case QuickAccessWindowPosition.Top:
-                    startTrans = new Vector3(0f, -46f, 0f);
-                    startScale = new Vector3(0.88f, 0.72f, 1f);
-                    break;
-                case QuickAccessWindowPosition.Bottom:
-                    startTrans = new Vector3(0f, 46f, 0f);
-                    startScale = new Vector3(0.88f, 0.72f, 1f);
-                    break;
-                case QuickAccessWindowPosition.Left:
-                    startTrans = new Vector3(-46f, 0f, 0f);
-                    startScale = new Vector3(0.72f, 0.88f, 1f);
-                    break;
-                case QuickAccessWindowPosition.Right:
-                    startTrans = new Vector3(46f, 0f, 0f);
-                    startScale = new Vector3(0.72f, 0.88f, 1f);
-                    break;
-                default:
-                    startTrans = new Vector3(0f, 14f, 0f);
-                    startScale = new Vector3(0.90f, 0.90f, 1f);
-                    break;
-            }
+            // Top/Bottom 等の画面端配置で Translation すると反対側の辺だけが伸びるように見えるため、
+            // 出現は位置・サイズを完全に固定したクリーンなフェードインのみで行う
+            _shellVisual.StopAnimation("Scale");
+            _shellVisual.StopAnimation("Translation");
+            _shellVisual.Scale = Vector3.One;
+            _shellVisual.Properties.InsertVector3("Translation", Vector3.Zero);
 
-            var transSpring = _compositor.CreateSpringVector3Animation();
-            transSpring.InitialValue = startTrans;
-            transSpring.FinalValue = Vector3.Zero;
-            transSpring.DampingRatio = 0.74f;
-            transSpring.Period = TimeSpan.FromMilliseconds(42);
-
-            var scaleSpring = _compositor.CreateSpringVector3Animation();
-            scaleSpring.InitialValue = startScale;
-            scaleSpring.FinalValue = Vector3.One;
-            scaleSpring.DampingRatio = 0.76f;
-            scaleSpring.Period = TimeSpan.FromMilliseconds(40);
+            var appearEase = _compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
 
             var opAnim = _compositor.CreateScalarKeyFrameAnimation();
             opAnim.InsertKeyFrame(0f, 0f);
-            opAnim.InsertKeyFrame(1f, 1f);
-            opAnim.Duration = TimeSpan.FromMilliseconds(150);
+            opAnim.InsertKeyFrame(1f, 1f, appearEase);
+            opAnim.Duration = TimeSpan.FromMilliseconds(140);
 
             var batch = _compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            if (onCompleted != null)
+            batch.Completed += (_, _) =>
             {
-                batch.Completed += (_, _) =>
+                if (_appearHideGen == gen)
                 {
-                    if (_appearHideGen == gen)
-                    {
-                        onCompleted();
-                    }
-                };
-            }
-            _shellVisual.StartAnimation("Translation", transSpring);
-            _shellVisual.StartAnimation("Scale", scaleSpring);
+                    _shellVisual.StopAnimation("Translation");
+                    _shellVisual.StopAnimation("Scale");
+                    _shellVisual.StopAnimation("Opacity");
+                    _shellVisual.Properties.InsertVector3("Translation", Vector3.Zero);
+                    _shellVisual.Scale = Vector3.One;
+                    _shellVisual.Opacity = 1f;
+                    onCompleted?.Invoke();
+                }
+            };
             _shellVisual.StartAnimation("Opacity", opAnim);
             batch.End();
         }
@@ -248,47 +222,17 @@ namespace Caiqelle.Views.Motion
                 onCompleted();
                 return;
             }
-            UpdateShellCenterPoint();
 
-            Vector3 endTrans;
-            Vector3 endScale;
-            switch (_position)
-            {
-                case QuickAccessWindowPosition.Top:
-                    endTrans = new Vector3(0f, -44f, 0f);
-                    endScale = new Vector3(0.88f, 0.72f, 1f);
-                    break;
-                case QuickAccessWindowPosition.Bottom:
-                    endTrans = new Vector3(0f, 44f, 0f);
-                    endScale = new Vector3(0.88f, 0.72f, 1f);
-                    break;
-                case QuickAccessWindowPosition.Left:
-                    endTrans = new Vector3(-44f, 0f, 0f);
-                    endScale = new Vector3(0.72f, 0.88f, 1f);
-                    break;
-                case QuickAccessWindowPosition.Right:
-                    endTrans = new Vector3(44f, 0f, 0f);
-                    endScale = new Vector3(0.72f, 0.88f, 1f);
-                    break;
-                default:
-                    endTrans = new Vector3(0f, 12f, 0f);
-                    endScale = new Vector3(0.90f, 0.90f, 1f);
-                    break;
-            }
+            _shellVisual.StopAnimation("Scale");
+            _shellVisual.StopAnimation("Translation");
+            _shellVisual.Scale = Vector3.One;
+            _shellVisual.Properties.InsertVector3("Translation", Vector3.Zero);
 
             var hideEase = _compositor.CreateCubicBezierEasingFunction(new Vector2(0.55f, 0f), new Vector2(1f, 0.45f));
 
-            var transAnim = _compositor.CreateVector3KeyFrameAnimation();
-            transAnim.InsertKeyFrame(1f, endTrans, hideEase);
-            transAnim.Duration = TimeSpan.FromMilliseconds(175);
-
-            var scaleAnim = _compositor.CreateVector3KeyFrameAnimation();
-            scaleAnim.InsertKeyFrame(1f, endScale, hideEase);
-            scaleAnim.Duration = TimeSpan.FromMilliseconds(175);
-
             var opAnim = _compositor.CreateScalarKeyFrameAnimation();
             opAnim.InsertKeyFrame(1f, 0f, hideEase);
-            opAnim.Duration = TimeSpan.FromMilliseconds(145);
+            opAnim.Duration = TimeSpan.FromMilliseconds(120);
 
             var batch = _compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
             batch.Completed += (_, _) =>
@@ -298,8 +242,6 @@ namespace Caiqelle.Views.Motion
                     onCompleted();
                 }
             };
-            _shellVisual.StartAnimation("Translation", transAnim);
-            _shellVisual.StartAnimation("Scale", scaleAnim);
             _shellVisual.StartAnimation("Opacity", opAnim);
             batch.End();
         }
@@ -337,20 +279,18 @@ namespace Caiqelle.Views.Motion
                 visual.StopAnimation("Opacity");
                 visual.StopAnimation("Scale");
                 visual.Opacity = visible ? 1f : 0f;
-                visual.Scale = visible ? Vector3.One : new Vector3(0.96f, 0.96f, 1f);
+                visual.Scale = Vector3.One;
                 if (!visible) layer.Visibility = Visibility.Collapsed;
                 return;
             }
 
-            var opAnim = _compositor.CreateScalarKeyFrameAnimation();
-            opAnim.Duration = TimeSpan.FromMilliseconds(visible ? 200 : 115);
-            if (visible) opAnim.DelayTime = TimeSpan.FromMilliseconds(35);
-            opAnim.InsertKeyFrame(1f, visible ? 1f : 0f);
+            visual.StopAnimation("Scale");
+            visual.Scale = Vector3.One;
 
-            var scaleSpring = _compositor.CreateSpringVector3Animation();
-            scaleSpring.FinalValue = visible ? Vector3.One : new Vector3(0.96f, 0.96f, 1f);
-            scaleSpring.DampingRatio = 0.82f;
-            scaleSpring.Period = TimeSpan.FromMilliseconds(46);
+            var opAnim = _compositor.CreateScalarKeyFrameAnimation();
+            opAnim.Duration = TimeSpan.FromMilliseconds(visible ? 160 : 100);
+            if (visible) opAnim.DelayTime = TimeSpan.FromMilliseconds(25);
+            opAnim.InsertKeyFrame(1f, visible ? 1f : 0f);
 
             if (!visible)
             {
@@ -363,13 +303,11 @@ namespace Caiqelle.Views.Motion
                     }
                 };
                 visual.StartAnimation("Opacity", opAnim);
-                visual.StartAnimation("Scale", scaleSpring);
                 batch.End();
             }
             else
             {
                 visual.StartAnimation("Opacity", opAnim);
-                visual.StartAnimation("Scale", scaleSpring);
             }
         }
 
@@ -384,6 +322,7 @@ namespace Caiqelle.Views.Motion
         {
             if (_isMorphLoopActive) return;
             _isMorphLoopActive = true;
+            _contentClipVisual.Clip = _contentClip;
             _lastTickTimestamp = Stopwatch.GetTimestamp();
             CompositionTarget.Rendering += OnMorphRendering;
         }
@@ -422,6 +361,7 @@ namespace Caiqelle.Views.Motion
                 _velEar = 0f;
                 RenderCurrentGeometry();
                 StopMorphLoop();
+                _contentClipVisual.Clip = null;
                 GeometrySettled?.Invoke(CurrentVisualLocalRect, _curCornerRadius);
                 return;
             }
@@ -446,12 +386,16 @@ namespace Caiqelle.Views.Motion
             float e = isNotch ? Math.Clamp(_curEarRadius, 0f, MathF.Min(w, h) * 0.40f) : 0f;
 
             var offset = ComputeAnchorOffset(w, h);
-            _notchRenderer.UpdateGeometry(_position, isNotch, offset.X, offset.Y, w, h, r, e);
+            float roundedX = MathF.Round(offset.X);
+            float roundedY = MathF.Round(offset.Y);
+            float roundedW = MathF.Round(w);
+            float roundedH = MathF.Round(h);
+            _notchRenderer.UpdateGeometry(_position, isNotch, roundedX, roundedY, roundedW, roundedH, r, e);
 
-            _contentHost.Width = w;
-            _contentHost.Height = h;
-            Canvas.SetLeft(_contentHost, offset.X);
-            Canvas.SetTop(_contentHost, offset.Y);
+            _contentHost.Width = roundedW;
+            _contentHost.Height = roundedH;
+            Canvas.SetLeft(_contentHost, roundedX);
+            Canvas.SetTop(_contentHost, roundedY);
 
             if (!isNotch)
             {
