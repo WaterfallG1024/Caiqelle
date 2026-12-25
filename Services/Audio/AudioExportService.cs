@@ -71,6 +71,8 @@ namespace Caiqelle.Services.Audio
                 return new AudioExportResult(false, outputPath, format, false, "保存先パスが無効です。");
             }
 
+            string activeOutputPath = outputPath;
+            EnterExport();
             try
             {
                 string? dir = Path.GetDirectoryName(outputPath);
@@ -139,6 +141,7 @@ namespace Caiqelle.Services.Audio
                     System.Diagnostics.Debug.WriteLine($"[AudioExportService] MediaFoundation chunked encode failed ({format}), falling back to WAV: {mfEx.Message}");
                     TryDeletePartialFile(outputPath);
                     string fallbackPath = Path.ChangeExtension(outputPath, ".wav");
+                    activeOutputPath = fallbackPath;
                     WriteChunkedWav(snapshot, waveFormat, fallbackPath, cancellationToken, progress);
                     progress?.Report(1.0);
                     return new AudioExportResult(true, fallbackPath, AudioExportFormat.Wav, true, "指定形式への変換に失敗したため、WAV形式で保存しました。");
@@ -147,13 +150,25 @@ namespace Caiqelle.Services.Audio
             catch (OperationCanceledException)
             {
                 TryDeletePartialFile(outputPath);
-                return new AudioExportResult(false, outputPath, format, false, "書き出しがキャンセルされました。");
+                if (!string.Equals(activeOutputPath, outputPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeletePartialFile(activeOutputPath);
+                }
+                return new AudioExportResult(false, activeOutputPath, format, false, "書き出しがキャンセルされました。");
             }
             catch (Exception ex)
             {
                 TryDeletePartialFile(outputPath);
+                if (!string.Equals(activeOutputPath, outputPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeletePartialFile(activeOutputPath);
+                }
                 System.Diagnostics.Debug.WriteLine($"[AudioExportService] ExportChunked failed: {ex.Message}");
-                return new AudioExportResult(false, outputPath, format, false, "音声ファイルの保存に失敗しました。");
+                return new AudioExportResult(false, activeOutputPath, format, false, "音声ファイルの保存に失敗しました。");
+            }
+            finally
+            {
+                ExitExport();
             }
         }
 
@@ -174,6 +189,8 @@ namespace Caiqelle.Services.Audio
                 return new AudioExportResult(false, outputPath, format, false, "保存先パスが無効です。");
             }
 
+            string activeOutputPath = outputPath;
+            EnterExport();
             try
             {
                 string? dir = Path.GetDirectoryName(outputPath);
@@ -245,6 +262,7 @@ namespace Caiqelle.Services.Audio
                     System.Diagnostics.Debug.WriteLine($"[AudioExportService] MediaFoundation encode failed ({format}), falling back to WAV: {mfEx.Message}");
                     TryDeletePartialFile(outputPath);
                     string fallbackPath = Path.ChangeExtension(outputPath, ".wav");
+                    activeOutputPath = fallbackPath;
                     WriteWav(clip.PcmBytes, waveFormat, fallbackPath, cancellationToken, progress);
                     progress?.Report(1.0);
                     return new AudioExportResult(true, fallbackPath, AudioExportFormat.Wav, true, "指定形式への変換に失敗したため、WAV形式で保存しました。");
@@ -253,13 +271,25 @@ namespace Caiqelle.Services.Audio
             catch (OperationCanceledException)
             {
                 TryDeletePartialFile(outputPath);
-                return new AudioExportResult(false, outputPath, format, false, "書き出しがキャンセルされました。");
+                if (!string.Equals(activeOutputPath, outputPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeletePartialFile(activeOutputPath);
+                }
+                return new AudioExportResult(false, activeOutputPath, format, false, "書き出しがキャンセルされました。");
             }
             catch (Exception ex)
             {
                 TryDeletePartialFile(outputPath);
+                if (!string.Equals(activeOutputPath, outputPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeletePartialFile(activeOutputPath);
+                }
                 System.Diagnostics.Debug.WriteLine($"[AudioExportService] Export failed: {ex.Message}");
-                return new AudioExportResult(false, outputPath, format, false, "音声ファイルの保存に失敗しました。");
+                return new AudioExportResult(false, activeOutputPath, format, false, "音声ファイルの保存に失敗しました。");
+            }
+            finally
+            {
+                ExitExport();
             }
         }
 
@@ -509,27 +539,62 @@ namespace Caiqelle.Services.Audio
         {
             lock (_mfLock)
             {
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_mfInitialized) return;
                 MediaFoundationApi.Startup();
                 _mfInitialized = true;
             }
         }
 
+        private int _activeExportCount;
+
+        private void EnterExport()
+        {
+            lock (_mfLock)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _activeExportCount++;
+            }
+        }
+
+        private void ExitExport()
+        {
+            bool shouldShutdown = false;
+            lock (_mfLock)
+            {
+                if (_activeExportCount > 0) _activeExportCount--;
+                if (_disposed && _activeExportCount == 0 && _mfInitialized)
+                {
+                    shouldShutdown = true;
+                    _mfInitialized = false;
+                }
+            }
+            if (shouldShutdown)
+            {
+                try { MediaFoundationApi.Shutdown(); } catch { }
+            }
+        }
+
         public void Dispose()
         {
+            bool shouldShutdown = false;
             lock (_mfLock)
             {
                 if (_disposed) return;
                 _disposed = true;
-                if (_mfInitialized)
+                if (_activeExportCount == 0 && _mfInitialized)
                 {
-                    try
-                    {
-                        MediaFoundationApi.Shutdown();
-                    }
-                    catch { }
+                    shouldShutdown = true;
                     _mfInitialized = false;
                 }
+            }
+            if (shouldShutdown)
+            {
+                try
+                {
+                    MediaFoundationApi.Shutdown();
+                }
+                catch { }
             }
         }
     }

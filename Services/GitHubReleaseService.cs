@@ -21,7 +21,7 @@ namespace Caiqelle.Services
         public string HtmlUrl { get; set; } = string.Empty;
 
         [JsonPropertyName("published_at")]
-        public DateTime PublishedAt { get; set; }
+        public DateTime? PublishedAt { get; set; }
     }
 
     public class GitHubReleaseService
@@ -29,6 +29,11 @@ namespace Caiqelle.Services
         private static readonly HttpClient _httpClient = CreateHttpClient();
         private const string RepoOwner = "WaterfallG1024";
         private const string RepoName = "Caiqelle";
+        private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(10);
+
+        private ReleaseInfo? _cachedRelease;
+        private string? _cachedETag;
+        private DateTime _lastFetchedUtc = DateTime.MinValue;
 
         private static HttpClient CreateHttpClient()
         {
@@ -43,13 +48,30 @@ namespace Caiqelle.Services
 
         public async Task<ReleaseInfo?> GetLatestReleaseAsync()
         {
+            if (_cachedRelease != null && (DateTime.UtcNow - _lastFetchedUtc) < CacheDuration)
+            {
+                return _cachedRelease;
+            }
+
             try
             {
                 string url = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
-                using var response = await _httpClient.GetAsync(url);
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                if (!string.IsNullOrWhiteSpace(_cachedETag))
+                {
+                    request.Headers.TryAddWithoutValidation("If-None-Match", _cachedETag);
+                }
+
+                using var response = await _httpClient.SendAsync(request);
+                _lastFetchedUtc = DateTime.UtcNow;
+
+                if (response.StatusCode == System.Net.HttpStatusCode.NotModified && _cachedRelease != null)
+                {
+                    return _cachedRelease;
+                }
                 if (!response.IsSuccessStatusCode)
                 {
-                    return null;
+                    return _cachedRelease;
                 }
 
                 string json = await response.Content.ReadAsStringAsync();
@@ -64,12 +86,17 @@ namespace Caiqelle.Services
                         release.HtmlUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases";
                     }
                 }
+                if (release != null)
+                {
+                    _cachedRelease = release;
+                    _cachedETag = response.Headers.ETag?.Tag;
+                }
                 return release;
             }
             catch
             {
-                // オフラインや接続タイムアウト時は静かに null を返却
-                return null;
+                // オフラインや接続タイムアウト時は静かにキャッシュまたは null を返却
+                return _cachedRelease;
             }
         }
     }

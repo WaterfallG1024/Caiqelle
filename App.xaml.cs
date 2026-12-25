@@ -126,6 +126,15 @@ namespace Caiqelle
             {
                 WriteSanitizedCrashLog("UnhandledException", e.Exception);
             };
+            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+            {
+                WriteSanitizedCrashLog("AppDomainUnhandled", e.ExceptionObject as Exception);
+            };
+            TaskScheduler.UnobservedTaskException += (s, e) =>
+            {
+                WriteSanitizedCrashLog("UnobservedTaskException", e.Exception);
+                e.SetObserved();
+            };
 
             Services = ConfigureServices();
             InitializeComponent();
@@ -695,8 +704,16 @@ namespace Caiqelle
             else if (cmd == IDM_RESTART)
             {
                 var updateService = Services.GetService<UpdateService>();
-                CleanupBeforeExit();
-                updateService?.RestartApplication();
+                if (updateService != null && updateService.HasPendingUpdate)
+                {
+                    CleanupBeforeExit(schedulePendingUpdate: false);
+                    updateService.ApplyUpdateAndRestart();
+                }
+                else
+                {
+                    CleanupBeforeExit();
+                    updateService?.RestartApplication();
+                }
             }
             else if (cmd == IDM_EXIT)
             {
@@ -708,20 +725,30 @@ namespace Caiqelle
         /// <summary>
         /// 終了・再起動前に常駐サービスやトレイアイコン・未保存付箋を安全に保存・解放する
         /// </summary>
-        public void CleanupBeforeExit()
+        public void CleanupBeforeExit(bool schedulePendingUpdate = true)
         {
             IsShuttingDown = true;
             try { Services.GetService<StickyTextService>()?.SaveAllStates(); } catch { }
             try { _trayIcon?.Dispose(); } catch { }
             try { Services.GetService<HookService>()?.Stop(); } catch { }
-            try { Services.GetService<RewindService>()?.Stop(); } catch { }
+            try { Services.GetService<RewindService>()?.Stop(clearBuffer: false); } catch { }
+            try { Services.GetService<CaiqelleBarManager>()?.Dispose(); } catch { }
             try { Services.GetService<ViewModels.AudioRewindViewModel>()?.Dispose(); } catch { }
             try { Services.GetService<Services.Audio.AudioRewindService>()?.Dispose(); } catch { }
             try { Services.GetService<Services.Audio.AudioExportService>()?.Dispose(); } catch { }
             try { Services.GetService<ActionService>()?.Dispose(); } catch { }
             try { Services.GetService<OcrService>()?.Dispose(); } catch { }
             try { Services.GetService<ScreenshotService>()?.Dispose(); } catch { }
-            try { Services.GetService<UpdateService>()?.Dispose(); } catch { }
+            try
+            {
+                var updateService = Services.GetService<UpdateService>();
+                if (schedulePendingUpdate)
+                {
+                    updateService?.SchedulePendingUpdateOnExitIfNeeded();
+                }
+                updateService?.Dispose();
+            }
+            catch { }
         }
 
         public void OpenScreenRewindWindow()
@@ -736,23 +763,33 @@ namespace Caiqelle
                 return;
             }
 
-            rewindService.Pause();
-
+            // 一時停止・再開のライフサイクルは RewindWindow 側で一元管理するため、ここでは先に Pause() しない
             if (_editorWindow == null) _editorWindow = new Views.EditorWindow();
 
             if (_rewindWindow != null)
             {
-                try { _rewindWindow.Close(); } catch { }
+                var old = _rewindWindow;
                 _rewindWindow = null;
+                try { old.Close(); } catch { }
             }
 
-            _rewindWindow = new Views.RewindWindow(rewindService, _editorWindow);
-            _rewindWindow.Closed += (s, e) => _rewindWindow = null;
-            _rewindWindow.Activate();
+            var win = new Views.RewindWindow(rewindService, _editorWindow);
+            _rewindWindow = win;
+            win.Closed += (s, e) =>
+            {
+                if (ReferenceEquals(_rewindWindow, win))
+                {
+                    _rewindWindow = null;
+                }
+            };
+            win.Activate();
         }
 
         public void OpenAudioRewindWindow()
         {
+            // 起動直後の遅延初期化完了前に呼ばれても確実に CaiqelleBar を表示・展開する
+            InitializeRecorderCaiqelleBarBridge();
+
             // すべての音声リワインド・録音・文字起こし導線を CaiqelleBar へ完全統合
             _isCaiqelleBarManuallyShown = true;
             _syncCaiqelleBarVisibilityAction?.Invoke();

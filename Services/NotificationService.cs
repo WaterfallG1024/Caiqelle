@@ -20,7 +20,7 @@ namespace Caiqelle.Services
         public void Prewarm()
         {
             _uiDispatcher ??= DispatcherQueue.GetForCurrentThread();
-            _notificationWindow ??= new Views.NotificationWindow();
+            _ = GetOrCreateNotificationWindow();
         }
 
         private DispatcherQueue? ResolveDispatcher()

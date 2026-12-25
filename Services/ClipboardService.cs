@@ -459,6 +459,12 @@ namespace Caiqelle.Services
                     bool pngSet = pngBytes != null && CF_PNG != 0 && SetClipboardBytes(CF_PNG, pngBytes);
                     bool dibSet = dibBytes != null && SetClipboardBytes(CF_DIB, dibBytes);
 
+                    uint cfCloud = RegisterClipboardFormat("CanUploadToCloudClipboard");
+                    uint cfHistory = RegisterClipboardFormat("CanIncludeInClipboardHistory");
+                    byte[] zeroDword = BitConverter.GetBytes(0);
+                    if (cfCloud != 0) SetClipboardBytes(cfCloud, zeroDword);
+                    if (cfHistory != 0) SetClipboardBytes(cfHistory, zeroDword);
+
                     return pngSet || dibSet;
                 }
                 finally

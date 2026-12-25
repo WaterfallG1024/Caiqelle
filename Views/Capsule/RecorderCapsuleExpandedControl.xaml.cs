@@ -588,47 +588,88 @@ namespace Caiqelle.Views.Capsule
             _closePanelAction?.Invoke();
         }
 
+        private bool _isStartingRecorder;
+
         private async void StartKeepRewindButton_Click(object sender, RoutedEventArgs e)
         {
-            await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.KeepRewindAndMerge, IntPtr.Zero);
-            SyncFromViewModel();
+            if (_isStartingRecorder) return;
+            _isStartingRecorder = true;
+            try
+            {
+                await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.KeepRewindAndMerge, IntPtr.Zero);
+                SyncFromViewModel();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[RecorderCapsuleExpandedControl] StartKeepRewind error: {ex.Message}");
+            }
+            finally
+            {
+                _isStartingRecorder = false;
+            }
         }
 
         private async void StartResetRewindButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_settings.IsAudioRewindEnabled && _viewModel.HasBufferedAudio && this.XamlRoot != null)
+            if (_isStartingRecorder) return;
+            _isStartingRecorder = true;
+            try
             {
-                var dialog = new ContentDialog
+                if (_settings.IsAudioRewindEnabled && _viewModel.HasBufferedAudio && this.XamlRoot != null)
                 {
-                    Title = "自動録音データを保存しますか？",
-                    Content = "現在バックグラウンドで自動録音中のデータがあります。保存または破棄してから、00:00 から通常録音を開始します。",
-                    PrimaryButtonText = "保存して開始",
-                    SecondaryButtonText = "破棄して開始",
-                    CloseButtonText = "キャンセル",
-                    DefaultButton = ContentDialogButton.Primary,
-                    XamlRoot = this.XamlRoot
-                };
-                var res = await dialog.ShowAsync();
-                if (res == ContentDialogResult.Primary)
-                {
-                    await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.SplitAndSaveRewind, IntPtr.Zero);
-                    SyncFromViewModel();
-                    return;
+                    var dialog = new ContentDialog
+                    {
+                        Title = "自動録音データを保存しますか？",
+                        Content = "現在バックグラウンドで自動録音中のデータがあります。保存または破棄してから、00:00 から通常録音を開始します。",
+                        PrimaryButtonText = "保存して開始",
+                        SecondaryButtonText = "破棄して開始",
+                        CloseButtonText = "キャンセル",
+                        DefaultButton = ContentDialogButton.Primary,
+                        XamlRoot = this.XamlRoot
+                    };
+                    var res = await dialog.ShowAsync();
+                    if (res == ContentDialogResult.Primary)
+                    {
+                        await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.SplitAndSaveRewind, IntPtr.Zero);
+                        SyncFromViewModel();
+                        return;
+                    }
+                    if (res != ContentDialogResult.Secondary)
+                    {
+                        return;
+                    }
                 }
-                if (res != ContentDialogResult.Secondary)
-                {
-                    return;
-                }
-            }
 
-            await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.ResetRewind, IntPtr.Zero);
-            SyncFromViewModel();
+                await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.ResetRewind, IntPtr.Zero);
+                SyncFromViewModel();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[RecorderCapsuleExpandedControl] StartResetRewind error: {ex.Message}");
+            }
+            finally
+            {
+                _isStartingRecorder = false;
+            }
         }
 
         private async void StartSplitRewindButton_Click(object sender, RoutedEventArgs e)
         {
-            await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.SplitAndSaveRewind, IntPtr.Zero);
-            SyncFromViewModel();
+            if (_isStartingRecorder) return;
+            _isStartingRecorder = true;
+            try
+            {
+                await _viewModel.StartRecorderWithModeAsync(RecorderStartMode.SplitAndSaveRewind, IntPtr.Zero);
+                SyncFromViewModel();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[RecorderCapsuleExpandedControl] StartSplitRewind error: {ex.Message}");
+            }
+            finally
+            {
+                _isStartingRecorder = false;
+            }
         }
 
         private void SearchToggleButton_Click(object sender, RoutedEventArgs e)

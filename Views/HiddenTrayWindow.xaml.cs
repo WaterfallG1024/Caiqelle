@@ -10,8 +10,12 @@ namespace Caiqelle.Views
             var hWndForIcon = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var windowIdForIcon = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hWndForIcon);
             var appWindowForIcon = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowIdForIcon);
-            // TODO: Caiqelle用アイコンを用意したら設定する
-            appWindowForIcon.SetIcon(System.IO.Path.Combine(System.AppContext.BaseDirectory, "Assets", "Caiqelle.ico"));
+            appWindowForIcon.IsShownInSwitchers = false;
+            string iconPath = System.IO.Path.Combine(System.AppContext.BaseDirectory, "Assets", "Caiqelle.ico");
+            if (System.IO.File.Exists(iconPath))
+            {
+                try { appWindowForIcon.SetIcon(iconPath); } catch { }
+            }
 
             var presenter = this.AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter;
             if (presenter != null)

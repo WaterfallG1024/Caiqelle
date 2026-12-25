@@ -419,9 +419,10 @@ namespace Caiqelle.Services
                 if (hBitmap == IntPtr.Zero || pBits == IntPtr.Zero) return null;
 
                 hOldBitmap = SelectObject(hdcMem, hBitmap);
-                BitBlt(hdcMem, 0, 0, bounds.Width, bounds.Height, hdcScreen, bounds.X, bounds.Y, SRCCOPY | CAPTUREBLT);
+                bool bitBltOk = BitBlt(hdcMem, 0, 0, bounds.Width, bounds.Height, hdcScreen, bounds.X, bounds.Y, SRCCOPY | CAPTUREBLT);
                 SelectObject(hdcMem, hOldBitmap);
                 hOldBitmap = IntPtr.Zero;
+                if (!bitBltOk) return null;
 
                 var softwareBitmap = (reuseBitmap != null && reuseBitmap.PixelWidth == bounds.Width && reuseBitmap.PixelHeight == bounds.Height)
                     ? reuseBitmap
@@ -497,13 +498,14 @@ namespace Caiqelle.Services
 
                 IntPtr hdcDest = IntPtr.Zero;
                 IntPtr hdcSrc = IntPtr.Zero;
+                bool bitBltOk = false;
                 try
                 {
                     hdcDest = graphics.GetHdc();
                     hdcSrc = CreateDC("DISPLAY", null!, null!, IntPtr.Zero);
                     if (hdcSrc != IntPtr.Zero)
                     {
-                        BitBlt(hdcDest, 0, 0, bounds.Width, bounds.Height, hdcSrc, bounds.X, bounds.Y, SRCCOPY | CAPTUREBLT);
+                        bitBltOk = BitBlt(hdcDest, 0, 0, bounds.Width, bounds.Height, hdcSrc, bounds.X, bounds.Y, SRCCOPY | CAPTUREBLT);
                     }
                 }
                 finally
@@ -512,6 +514,7 @@ namespace Caiqelle.Services
                     if (hdcDest != IntPtr.Zero) graphics.ReleaseHdc(hdcDest);
                 }
 
+                if (!bitBltOk) return Array.Empty<byte>();
                 if (format == "JPEG")
                 {
                     return SaveJpeg(bitmap, jpegQuality);
@@ -532,13 +535,14 @@ namespace Caiqelle.Services
             
             IntPtr hdcDest = IntPtr.Zero;
             IntPtr hdcSrc = IntPtr.Zero;
+            bool bitBltOk = false;
             try
             {
                 hdcDest = graphics.GetHdc();
                 hdcSrc = CreateDC("DISPLAY", null!, null!, IntPtr.Zero);
                 if (hdcSrc != IntPtr.Zero)
                 {
-                    BitBlt(hdcDest, 0, 0, bounds.Width, bounds.Height, hdcSrc, bounds.X, bounds.Y, SRCCOPY);
+                    bitBltOk = BitBlt(hdcDest, 0, 0, bounds.Width, bounds.Height, hdcSrc, bounds.X, bounds.Y, SRCCOPY);
                 }
             }
             finally
@@ -546,6 +550,7 @@ namespace Caiqelle.Services
                 if (hdcSrc != IntPtr.Zero) DeleteDC(hdcSrc);
                 if (hdcDest != IntPtr.Zero) graphics.ReleaseHdc(hdcDest);
             }
+            if (!bitBltOk) return Array.Empty<byte>();
 
             int currentHeight = bounds.Height;
             long qualityParam = Math.Clamp(quality, 1L, 100L);
@@ -614,13 +619,14 @@ namespace Caiqelle.Services
             {
                 IntPtr hdcDest = IntPtr.Zero;
                 IntPtr hdcSrc = IntPtr.Zero;
+                bool bitBltOk = false;
                 try
                 {
                     hdcDest = graphics.GetHdc();
                     hdcSrc = CreateDC("DISPLAY", null!, null!, IntPtr.Zero);
                     if (hdcSrc != IntPtr.Zero)
                     {
-                        BitBlt(hdcDest, 0, 0, bounds.Width, bounds.Height, hdcSrc, bounds.X, bounds.Y, SRCCOPY);
+                        bitBltOk = BitBlt(hdcDest, 0, 0, bounds.Width, bounds.Height, hdcSrc, bounds.X, bounds.Y, SRCCOPY);
                     }
                 }
                 finally
@@ -628,6 +634,7 @@ namespace Caiqelle.Services
                     if (hdcSrc != IntPtr.Zero) DeleteDC(hdcSrc);
                     if (hdcDest != IntPtr.Zero) graphics.ReleaseHdc(hdcDest);
                 }
+                if (!bitBltOk) return Array.Empty<byte[]?>();
             }
 
             long qualityParam = Math.Clamp(quality, 1L, 100L);

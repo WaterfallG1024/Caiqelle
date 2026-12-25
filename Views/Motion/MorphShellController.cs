@@ -223,11 +223,6 @@ namespace Caiqelle.Views.Motion
             opAnim.Duration = TimeSpan.FromMilliseconds(150);
 
             var batch = _compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            _shellVisual.StartAnimation("Translation", transSpring);
-            _shellVisual.StartAnimation("Scale", scaleSpring);
-            _shellVisual.StartAnimation("Opacity", opAnim);
-            batch.End();
-
             if (onCompleted != null)
             {
                 batch.Completed += (_, _) =>
@@ -238,11 +233,21 @@ namespace Caiqelle.Views.Motion
                     }
                 };
             }
+            _shellVisual.StartAnimation("Translation", transSpring);
+            _shellVisual.StartAnimation("Scale", scaleSpring);
+            _shellVisual.StartAnimation("Opacity", opAnim);
+            batch.End();
         }
 
         public void PlayHide(Action onCompleted)
         {
             int gen = ++_appearHideGen;
+            if (!IsOsAnimationsEnabled())
+            {
+                _shellVisual.Opacity = 0f;
+                onCompleted();
+                return;
+            }
             UpdateShellCenterPoint();
 
             Vector3 endTrans;
@@ -286,11 +291,6 @@ namespace Caiqelle.Views.Motion
             opAnim.Duration = TimeSpan.FromMilliseconds(145);
 
             var batch = _compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            _shellVisual.StartAnimation("Translation", transAnim);
-            _shellVisual.StartAnimation("Scale", scaleAnim);
-            _shellVisual.StartAnimation("Opacity", opAnim);
-            batch.End();
-
             batch.Completed += (_, _) =>
             {
                 if (_appearHideGen == gen)
@@ -298,6 +298,10 @@ namespace Caiqelle.Views.Motion
                     onCompleted();
                 }
             };
+            _shellVisual.StartAnimation("Translation", transAnim);
+            _shellVisual.StartAnimation("Scale", scaleAnim);
+            _shellVisual.StartAnimation("Opacity", opAnim);
+            batch.End();
         }
 
         public void CancelAppearHide()
@@ -351,9 +355,6 @@ namespace Caiqelle.Views.Motion
             if (!visible)
             {
                 var batch = _compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-                visual.StartAnimation("Opacity", opAnim);
-                visual.StartAnimation("Scale", scaleSpring);
-                batch.End();
                 batch.Completed += (_, _) =>
                 {
                     if (!layer.IsHitTestVisible)
@@ -361,6 +362,9 @@ namespace Caiqelle.Views.Motion
                         layer.Visibility = Visibility.Collapsed;
                     }
                 };
+                visual.StartAnimation("Opacity", opAnim);
+                visual.StartAnimation("Scale", scaleSpring);
+                batch.End();
             }
             else
             {

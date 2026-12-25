@@ -362,5 +362,66 @@ namespace Caiqelle.Tests
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
             }
         }
+
+        [Fact]
+        public void SettingsManager_CorruptJson_DoesNotOverwriteAndRecoversFromBackup()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleCorrupt_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                // 初回保存 → 2回目保存で .bak を作成
+                var mgr = new SettingsManager(tempDir);
+                mgr.AccentTheme = AccentTheme.Blue;
+                mgr.SaveSettings();
+                mgr.AccentTheme = AccentTheme.Teal;
+                mgr.SaveSettings();
+
+                string settingsPath = Path.Combine(tempDir, "settings.json");
+                Assert.True(File.Exists(settingsPath + ".bak"));
+
+                // 主ファイルを破損させても .bak から復旧すること
+                File.WriteAllText(settingsPath, "{corrupt");
+                var recovered = new SettingsManager(tempDir);
+                Assert.Equal(AccentTheme.Blue, recovered.AccentTheme);
+
+                // .bak も破損させた場合は既存ファイルを初期値で上書きしないこと
+                File.WriteAllText(settingsPath + ".bak", "\0\0\0");
+                var failed = new SettingsManager(tempDir);
+                Assert.Equal("{corrupt", File.ReadAllText(settingsPath));
+                failed.AccentTheme = AccentTheme.Indigo;
+                failed.SaveSettings();
+                Assert.Equal("{corrupt", File.ReadAllText(settingsPath));
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void AutoExportTranscriptFolderPath_RejectsUncPath()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleUnc_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var mgr = new SettingsManager(tempDir);
+                mgr.AutoExportTranscriptFolderPath = @"\\attacker.example.com\share";
+                Assert.Equal(string.Empty, mgr.AutoExportTranscriptFolderPath);
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void DpapiHelper_MaskValue_HandlesSurrogatePairSafely()
+        {
+            string masked = DpapiHelper.MaskValue("𠮷田太郎");
+            Assert.StartsWith("𠮷", masked);
+            Assert.Equal("𠮷•••", masked);
+        }
     }
 }

@@ -271,6 +271,7 @@ namespace Caiqelle.ViewModels
             MainTab.Home => "クイック アクセス",
             MainTab.Folder => "フォルダ管理",
             MainTab.Rewind => "リワインド",
+            MainTab.Audio => "録音・文字起こし",
             MainTab.Action => "アクション",
             MainTab.Settings => "設定",
             _ => "クイック アクセス"
@@ -2165,6 +2166,7 @@ namespace Caiqelle.ViewModels
             if (_isInitializing) return;
             _settings.IsAutoCopyToClipboard = value;
             _settings.SaveSettings();
+            _settings.NotifyAutoCopyChanged();
         }
 
         partial void OnIsAutoSaveAfterCopyEnabledChanged(bool value)
@@ -2209,6 +2211,14 @@ namespace Caiqelle.ViewModels
             if (_isInitializing) return;
             _settings.IsAutoUpdateEnabled = value;
             _settings.SaveSettings();
+            if (value)
+            {
+                _updateService?.StartAutoUpdateLoop();
+            }
+            else
+            {
+                _updateService?.StopAutoUpdateLoop();
+            }
         }
 
         partial void OnIsUpdateNotificationEnabledChanged(bool value)

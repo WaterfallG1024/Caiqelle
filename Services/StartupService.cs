@@ -172,7 +172,7 @@ namespace Caiqelle.Services
   </Settings>
   <Actions Context=""Author"">
     <Exec>
-      <Command>{escapedExe}</Command>
+      <Command>""{escapedExe}""</Command>
       <Arguments>--background</Arguments>
       <WorkingDirectory>{escapedWorkDir}</WorkingDirectory>
     </Exec>

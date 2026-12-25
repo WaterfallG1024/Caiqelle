@@ -243,8 +243,20 @@ namespace Caiqelle.Views
 
             if (!_isAnimating && _needsRender)
             {
+                StartAnimation();
                 _canvas.Invalidate();
             }
+        }
+
+        /// <summary>
+        /// Win2D ネイティブテキストフォーマットと描画サーフェスを明示的に解放する
+        /// </summary>
+        public void Cleanup()
+        {
+            StopAnimation();
+            try { _rulerTextFormat.Dispose(); } catch { }
+            try { _chipTextFormat.Dispose(); } catch { }
+            try { _canvas.RemoveFromVisualTree(); } catch { }
         }
 
         private void OnCompositionRendering(object? sender, object e)
@@ -261,7 +273,8 @@ namespace Caiqelle.Views
 
             if (!activeMotion && !_needsRender)
             {
-                // 静止状態では不要な GPU 再描画をスキップ（省電力最適化）
+                // 静止状態ではレンダリング購読を一時解除して VSync 起床を停止（省電力最適化）
+                StopAnimation();
                 return;
             }
 

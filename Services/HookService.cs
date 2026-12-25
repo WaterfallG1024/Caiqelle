@@ -331,7 +331,7 @@ namespace Caiqelle.Services
                             return (IntPtr)1;
                         }
                     }
-                    else if (IsActionPillActive && !isCtrl && !isShift && !isAlt && !isWin)
+                    else if (IsActionPillActive && isAlt && !isCtrl && !isShift && !isWin)
                     {
                         const int VK_RETURN = 0x0D;
                         const int VK_ESCAPE = 0x1B;
@@ -345,16 +345,6 @@ namespace Caiqelle.Services
                         {
                             lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
                             DispatchKeyPressed(CapturedKey.ActionDismiss);
-                            return (IntPtr)1;
-                        }
-                    }
-                    else if (IsCaiqelleBarActive && !isCtrl && !isShift && !isAlt && !isWin)
-                    {
-                        const int VK_ESCAPE = 0x1B;
-                        if (vkCode == VK_ESCAPE || scanCode == SC_ESC)
-                        {
-                            lock (_blockedKeyUpsLock) { _blockedKeyUps.Add(vkCode); }
-                            DispatchKeyPressed(CapturedKey.DismissCaiqelleBar);
                             return (IntPtr)1;
                         }
                     }

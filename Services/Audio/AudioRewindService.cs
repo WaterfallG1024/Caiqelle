@@ -375,11 +375,20 @@ namespace Caiqelle.Services.Audio
 
         private void StopCapturePipelinesUnsafe()
         {
-            _systemPipeline?.Dispose();
+            var sys = _systemPipeline;
             _systemPipeline = null;
-
-            _micPipeline?.Dispose();
+            var mic = _micPipeline;
             _micPipeline = null;
+
+            // _syncLock を保持したまま captureThread.Join() を待つ AB-BA デッドロックを避けるため非同期破棄する
+            if (sys != null || mic != null)
+            {
+                _ = System.Threading.Tasks.Task.Run(() =>
+                {
+                    try { sys?.Dispose(); } catch { }
+                    try { mic?.Dispose(); } catch { }
+                });
+            }
         }
 
         private void EnsureDeviceWatcherStartedUnsafe()
@@ -506,6 +515,10 @@ namespace Caiqelle.Services.Audio
 
             public AudioCapturePipeline(IWaveIn capture, AudioQualitySpec targetSpec, bool applyMicDcFilter, Action onFault)
             {
+                if (capture.WaveFormat.Channels < 1 || capture.WaveFormat.SampleRate < 8000)
+                {
+                    throw new InvalidOperationException($"Unsupported audio format: {capture.WaveFormat.SampleRate}Hz / {capture.WaveFormat.Channels}ch");
+                }
                 _capture = capture;
                 _onFault = onFault;
                 _channels = targetSpec.Channels;
@@ -650,7 +663,8 @@ namespace Caiqelle.Services.Audio
                 if (!_disposed && e.Exception != null)
                 {
                     Debug.WriteLine($"[AudioCapturePipeline] RecordingStopped with error: {e.Exception.Message}");
-                    _onFault();
+                    // WASAPI コールバック上での _syncLock 再入デッドロックを避けるためスレッドプールへ退避
+                    ThreadPool.QueueUserWorkItem(_ => _onFault());
                 }
             }
 

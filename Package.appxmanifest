@@ -11,7 +11,7 @@
   <Identity
     Name="17644ce3-5e88-4a24-aa29-ff725b3467b1"
     Publisher="CN=WaterfallG1024"
-    Version="1.0.0.0" />
+    Version="0.5.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="17644ce3-5e88-4a24-aa29-ff725b3467b1" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 

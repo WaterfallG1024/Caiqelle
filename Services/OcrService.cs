@@ -671,14 +671,16 @@ namespace Caiqelle.Services
             return false;
         }
 
+        private static readonly TimeSpan OcrRegexTimeout = TimeSpan.FromMilliseconds(100);
+
         private static readonly Regex FullwidthAtAdjacentAsciiRegex =
-            new(@"(?<=[A-Za-z0-9._%+\-])＠|＠(?=[A-Za-z0-9._%+\-])", RegexOptions.Compiled);
+            new(@"(?<=[A-Za-z0-9._%+\-])＠|＠(?=[A-Za-z0-9._%+\-])", RegexOptions.Compiled, OcrRegexTimeout);
 
         private static readonly Regex NumericContextLToOneRegex =
-            new(@"(?<=\d)[lI](?=[\d/:.\-%])|(?<=[\d/:.\-%])[lI](?=\d)|(?<=\d)[lI]\b|\bl(?=\d)", RegexOptions.Compiled);
+            new(@"(?<=\d)[lI](?=[\d/:.\-%])|(?<=[\d/:.\-%])[lI](?=\d)|(?<=\d)[lI]\b|\bl(?=\d)", RegexOptions.Compiled, OcrRegexTimeout);
 
         private static readonly Regex AlphaWordOneToLRegex =
-            new(@"\b[a-z]{2,}1[a-z]+\b|\b[a-z]+1[a-z]{2,}\b", RegexOptions.Compiled);
+            new(@"\b[a-z]{2,}1[a-z]+\b|\b[a-z]+1[a-z]{2,}\b", RegexOptions.Compiled, OcrRegexTimeout);
 
         /// <summary>
         /// OCR 認識結果の記号（＠→@）および文脈に基づく 1/l 誤検知を安全に正規化する
@@ -793,9 +795,9 @@ namespace Caiqelle.Services
                 using var ms = new System.IO.MemoryStream(imageBytes);
                 using var original = new System.Drawing.Bitmap(ms);
 
-                // 認識精度向上のため最大 2 倍にリサイズ（4K/マルチモニタ等の巨大画像による OOM を防止するため最大幅 3600px に制限）
-                double scale = Math.Min(2.0, 3600.0 / Math.Max(1, original.Width));
-                if (scale < 1.0) scale = 1.0;
+                // 認識精度向上のため最大 2 倍にリサイズ（超縦長・超横長の巨大画像による OOM を防ぐため長辺 3600px 上限）
+                int maxDim = Math.Max(1, Math.Max(original.Width, original.Height));
+                double scale = Math.Min(2.0, 3600.0 / maxDim);
                 int newWidth = Math.Max(1, (int)Math.Round(original.Width * scale));
                 int newHeight = Math.Max(1, (int)Math.Round(original.Height * scale));
                 using var resized = new System.Drawing.Bitmap(newWidth, newHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);

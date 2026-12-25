@@ -417,7 +417,7 @@ namespace Caiqelle.Tests
             Assert.Contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>", xml);
             Assert.Contains("<Priority>4</Priority>", xml);
             Assert.Contains("<Arguments>--background</Arguments>", xml);
-            Assert.Contains(@"<Command>C:\Program Files\Caiqelle\Caiqelle.exe</Command>", xml);
+            Assert.Contains("<Command>\"C:\\Program Files\\Caiqelle\\Caiqelle.exe\"</Command>", xml);
             Assert.Contains("<UserId>DOMAIN\\User&amp;Test</UserId>", xml);
         }
 

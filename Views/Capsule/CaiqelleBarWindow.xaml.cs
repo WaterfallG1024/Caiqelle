@@ -64,7 +64,7 @@ namespace Caiqelle.Views.Capsule
 
         public IntPtr WindowHandle => _hwnd;
         public bool IsExpanded => _isExpanded;
-        public bool IsBarVisible => _isBarVisible && !_isClosed;
+        public bool IsBarVisible => _isBarVisible && !_isHiding && !_isClosed;
         public bool IsVerticalLayout => _position == CaiqelleBarPosition.Left || _position == CaiqelleBarPosition.Right;
         public bool IsActionOverlayVisible => _isActionOverlayVisible && !_isClosed;
         public bool IsInlineFolderSelectionActive => !_isClosed && InlineFolderSelector.IsSelectionActive;
@@ -451,7 +451,9 @@ namespace Caiqelle.Views.Capsule
             int physW = (int)Math.Round(winW * scale);
             int physH = (int)Math.Round(winH * scale);
 
-            var workArea = DisplayArea.Primary.WorkArea;
+            var primaryDisplay = DisplayArea.Primary;
+            if (primaryDisplay == null) return;
+            var workArea = primaryDisplay.WorkArea;
             int x = workArea.X + (workArea.Width - physW) / 2;
             int y = workArea.Y + (workArea.Height - physH) / 2;
 

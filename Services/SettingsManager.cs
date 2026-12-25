@@ -595,7 +595,22 @@ namespace Caiqelle.Services
         public string AutoExportTranscriptFolderPath
         {
             get => _data.AutoExportTranscriptFolderPath ?? string.Empty;
-            set => _data.AutoExportTranscriptFolderPath = value ?? string.Empty;
+            set
+            {
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    _data.AutoExportTranscriptFolderPath = string.Empty;
+                    return;
+                }
+                if (TryNormalizeAutoSaveFolderPath(value, out string normalized))
+                {
+                    _data.AutoExportTranscriptFolderPath = normalized;
+                }
+                else
+                {
+                    _data.AutoExportTranscriptFolderPath = string.Empty;
+                }
+            }
         }
 
         public string CustomTranscriptionDictionary
@@ -713,6 +728,8 @@ namespace Caiqelle.Services
         {
         }
 
+        private bool _loadFailed;
+
         public SettingsManager(string? settingsDirectory)
         {
             string appFolder = string.IsNullOrWhiteSpace(settingsDirectory)
@@ -751,7 +768,7 @@ namespace Caiqelle.Services
                 needSave = true;
             }
 
-            if (needSave)
+            if (needSave && !_loadFailed)
             {
                 SaveSettings();
             }
@@ -759,29 +776,69 @@ namespace Caiqelle.Services
 
         public void LoadSettings()
         {
-            if (File.Exists(_settingsFilePath))
+            lock (_saveLock)
             {
+                _loadFailed = false;
+                if (!File.Exists(_settingsFilePath)) return;
+
+                if (TryLoadSettingsFromPath(_settingsFilePath, out var loaded))
+                {
+                    _data = loaded!;
+                    return;
+                }
+
+                // 主ファイルが破損・読込不能な場合は世代バックアップ (.bak) から自動復旧を試みる
+                string backupPath = _settingsFilePath + ".bak";
+                if (File.Exists(backupPath) && TryLoadSettingsFromPath(backupPath, out var backupLoaded))
+                {
+                    _data = backupLoaded!;
+                    System.Diagnostics.Debug.WriteLine("[SettingsManager] Recovered settings from backup.");
+                    return;
+                }
+
+                // 両方失敗した場合は既存破損ファイルを退避し、コンストラクタの初期上書き保存を防止する
+                _loadFailed = true;
                 try
                 {
-                    var fileInfo = new FileInfo(_settingsFilePath);
-                    if (fileInfo.Length > MaxSettingsFileBytes)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"Settings file exceeds maximum allowed size ({fileInfo.Length} bytes).");
-                        return;
-                    }
+                    string corruptPath = $"{_settingsFilePath}.corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
+                    File.Copy(_settingsFilePath, corruptPath, overwrite: false);
+                }
+                catch { }
+            }
+        }
 
-                    string json = File.ReadAllText(_settingsFilePath);
-                    var loaded = JsonSerializer.Deserialize<SettingsData>(json);
-                    if (loaded != null)
-                    {
-                        SanitizeLoadedData(loaded);
-                        _data = loaded;
-                    }
-                }
-                catch (Exception ex)
+        private static bool TryLoadSettingsFromPath(string path, out SettingsData? result)
+        {
+            result = null;
+            try
+            {
+                var fileInfo = new FileInfo(path);
+                if (fileInfo.Length == 0 || fileInfo.Length > MaxSettingsFileBytes)
                 {
-                    System.Diagnostics.Debug.WriteLine($"Failed to load settings: {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"Settings file invalid size ({fileInfo.Length} bytes): {path}");
+                    return false;
                 }
+                if ((fileInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Refusing to load settings from reparse point: {path}");
+                    return false;
+                }
+
+                string json = File.ReadAllText(path);
+                if (string.IsNullOrWhiteSpace(json) || json.IndexOf('\0') >= 0)
+                {
+                    return false;
+                }
+                var loaded = JsonSerializer.Deserialize<SettingsData>(json);
+                if (loaded == null) return false;
+                SanitizeLoadedData(loaded);
+                result = loaded;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Failed to load settings from {path}: {ex.Message}");
+                return false;
             }
         }
 
@@ -820,6 +877,55 @@ namespace Caiqelle.Services
                 m.Keywords ??= string.Empty;
                 m.EncryptedValue ??= string.Empty;
                 m.SitePattern ??= string.Empty;
+            }
+
+            if (data.ImageFolderMappings.Count > MaxFolderMappingCount)
+            {
+                data.ImageFolderMappings.RemoveRange(MaxFolderMappingCount, data.ImageFolderMappings.Count - MaxFolderMappingCount);
+            }
+            if (data.AudioFolderMappings.Count > MaxFolderMappingCount)
+            {
+                data.AudioFolderMappings.RemoveRange(MaxFolderMappingCount, data.AudioFolderMappings.Count - MaxFolderMappingCount);
+            }
+            if (data.SavedStickyTexts.Count > MaxStickyTextCount)
+            {
+                data.SavedStickyTexts.RemoveRange(MaxStickyTextCount, data.SavedStickyTexts.Count - MaxStickyTextCount);
+            }
+            foreach (var item in data.SavedStickyTexts)
+            {
+                if (item.Text.Length > MaxStickyTextBodyLength)
+                {
+                    item.Text = item.Text[..MaxStickyTextBodyLength];
+                }
+            }
+            if (data.ActionMappings.Count > MaxActionMappingCount)
+            {
+                data.ActionMappings.RemoveRange(MaxActionMappingCount, data.ActionMappings.Count - MaxActionMappingCount);
+            }
+            foreach (var m in data.ActionMappings)
+            {
+                if (m.Keywords.Length > MaxActionKeywordsLength)
+                {
+                    m.Keywords = m.Keywords[..MaxActionKeywordsLength];
+                }
+                if (!string.IsNullOrEmpty(m.EncryptedValue) && !m.EncryptedValue.StartsWith("dpapi2:", StringComparison.Ordinal))
+                {
+                    string plain = DpapiHelper.Unprotect(m.EncryptedValue);
+                    if (!string.IsNullOrEmpty(plain))
+                    {
+                        m.EncryptedValue = DpapiHelper.Protect(plain);
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(data.AutoExportTranscriptFolderPath)
+                && TryNormalizeAutoSaveFolderPath(data.AutoExportTranscriptFolderPath, out string normalizedTranscriptDir))
+            {
+                data.AutoExportTranscriptFolderPath = normalizedTranscriptDir;
+            }
+            else
+            {
+                data.AutoExportTranscriptFolderPath = string.Empty;
             }
 
             data.RewindQuality = string.IsNullOrWhiteSpace(data.RewindQuality) ? "FulHD" : data.RewindQuality;
@@ -1327,10 +1433,37 @@ namespace Caiqelle.Services
             {
                 lock (_saveLock)
                 {
+                    if (_loadFailed)
+                    {
+                        System.Diagnostics.Debug.WriteLine("[SettingsManager] Refusing to overwrite settings after load failure.");
+                        return;
+                    }
+                    if (File.Exists(_settingsFilePath) && (File.GetAttributes(_settingsFilePath) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        System.Diagnostics.Debug.WriteLine("[SettingsManager] Refusing to write settings to reparse point.");
+                        return;
+                    }
+
                     string json = JsonSerializer.Serialize(_data);
+                    byte[] bytes = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
                     string tmpPath = _settingsFilePath + ".tmp";
-                    File.WriteAllText(tmpPath, json);
-                    File.Move(tmpPath, _settingsFilePath, overwrite: true);
+                    string backupPath = _settingsFilePath + ".bak";
+
+                    // 電源断時の 0 バイト／NUL 化を防ぐため WriteThrough + Flush(true) を使用
+                    using (var fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                    {
+                        fs.Write(bytes, 0, bytes.Length);
+                        fs.Flush(flushToDisk: true);
+                    }
+
+                    if (File.Exists(_settingsFilePath))
+                    {
+                        File.Replace(tmpPath, _settingsFilePath, backupPath, ignoreMetadataErrors: true);
+                    }
+                    else
+                    {
+                        File.Move(tmpPath, _settingsFilePath);
+                    }
                 }
             }
             catch (Exception ex)

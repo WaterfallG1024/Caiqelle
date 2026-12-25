@@ -80,6 +80,8 @@ namespace Caiqelle.Services
             if (!string.Equals(_activeOwnerKey, ownerKey, StringComparison.Ordinal)) return;
 
             _activeOwnerKey = null;
+            _currentOrientationCallback = null;
+            _currentFilesDroppedCallback = null;
             // インライン保存先選択またはActionオーバーレイが表示中の間はノッチを閉じずに維持する
             if (_window.IsInlineFolderSelectionActive || _window.IsActionOverlayVisible)
             {

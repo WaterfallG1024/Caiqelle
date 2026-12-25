@@ -61,13 +61,14 @@ namespace Caiqelle.Services.Audio
 
         public Task WarmupAsync(CancellationToken cancellationToken = default)
         {
-            if (!_modelManager.IsModelDownloaded) return Task.CompletedTask;
+            if (_disposed || !_modelManager.IsModelDownloaded) return Task.CompletedTask;
 
             return Task.Run(async () =>
             {
                 await _inferenceLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
+                    if (_disposed) return;
                     cancellationToken.ThrowIfCancellationRequested();
                     var liveMode = _settingsManager?.LiveTranscriptionAccuracyMode ?? TranscriptionAccuracyMode.Balanced;
                     _ = GetOrLoadDraftRecognizer(liveMode);
@@ -76,7 +77,7 @@ namespace Caiqelle.Services.Audio
                 }
                 finally
                 {
-                    ScheduleIdleModelRelease();
+                    if (!_disposed) ScheduleIdleModelRelease();
                     _inferenceLock.Release();
                 }
             }, cancellationToken);
@@ -971,15 +972,32 @@ namespace Caiqelle.Services.Audio
 
         public void Dispose()
         {
-            lock (_cacheLock)
+            // 進行中のネイティブ推論（ONNX Runtime）完了を待機してから破棄し Use-After-Free を防止する
+            bool acquired = false;
+            try
             {
-                if (_disposed) return;
-                _disposed = true;
-                _idleTimer?.Dispose();
-                _idleTimer = null;
+                acquired = _inferenceLock.Wait(TimeSpan.FromSeconds(5));
             }
-            DisposeCachedModelsUnsafe(reclaimMemory: false);
-            _inferenceLock.Dispose();
+            catch (ObjectDisposedException) { }
+
+            try
+            {
+                lock (_cacheLock)
+                {
+                    if (_disposed) return;
+                    _disposed = true;
+                    _idleTimer?.Dispose();
+                    _idleTimer = null;
+                }
+                DisposeCachedModelsUnsafe(reclaimMemory: false);
+            }
+            finally
+            {
+                if (acquired)
+                {
+                    try { _inferenceLock.Release(); } catch (ObjectDisposedException) { }
+                }
+            }
         }
     }
 }

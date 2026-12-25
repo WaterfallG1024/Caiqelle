@@ -131,6 +131,17 @@ namespace Caiqelle.Views.Controls
 
             if (originalSource is TextBox) return false;
 
+            // Ctrl / Alt / Win 押下時は単キー選択を行わず、Shift 押下時は CharacterReceived に委ねる
+            bool hasNonShiftModifier =
+                IsKeyDown(Windows.System.VirtualKey.Control) ||
+                IsKeyDown(Windows.System.VirtualKey.Menu) ||
+                IsKeyDown(Windows.System.VirtualKey.LeftWindows) ||
+                IsKeyDown(Windows.System.VirtualKey.RightWindows);
+            if (hasNonShiftModifier || IsKeyDown(Windows.System.VirtualKey.Shift))
+            {
+                return false;
+            }
+
             string keyStr = key.ToString();
             if (keyStr.StartsWith("Number")) keyStr = keyStr.Replace("Number", "");
             if (keyStr.StartsWith("NumberPad")) keyStr = keyStr.Replace("NumberPad", "");
@@ -153,6 +164,12 @@ namespace Caiqelle.Views.Controls
             }
 
             return ViewModel.TrySelectByKey(keyStr);
+        }
+
+        private static bool IsKeyDown(Windows.System.VirtualKey key)
+        {
+            var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key);
+            return (state & Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
         }
 
         public bool HandleHostCharacterReceived(char character, object? originalSource)

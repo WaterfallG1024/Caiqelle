@@ -54,6 +54,7 @@ namespace Caiqelle.Services
             lock (_syncLock)
             {
                 _isPaused = true;
+                ClearDiffCache();
             }
             NotifyStateChangedOnUi();
         }
@@ -98,12 +99,20 @@ namespace Caiqelle.Services
             NotifyStateChangedOnUi();
         }
 
-        public void Stop()
+        public void Stop(bool clearBuffer = true)
         {
             CaptureUiDispatcherIfAvailable();
             lock (_syncLock)
             {
-                if (!_isRunning) return;
+                if (clearBuffer)
+                {
+                    while (_frames.TryDequeue(out _)) { }
+                }
+                if (!_isRunning)
+                {
+                    ClearDiffCache();
+                    return;
+                }
                 _isRunning = false;
                 _isPaused = false;
 
@@ -175,8 +184,27 @@ namespace Caiqelle.Services
 
         public void Restart(bool clearBuffer = true)
         {
-            Stop();
-            Start(clearBuffer);
+            bool wasPaused;
+            lock (_syncLock)
+            {
+                wasPaused = _isPaused;
+            }
+            Stop(clearBuffer: clearBuffer);
+            if (!clearBuffer)
+            {
+                int maxFrames = CalculateMaxFrameCount(
+                    _settingsManager.RewindDurationSeconds,
+                    _settingsManager.RewindCaptureIntervalSeconds);
+                lock (_syncLock)
+                {
+                    while (_frames.Count > maxFrames && _frames.TryDequeue(out _)) { }
+                }
+            }
+            Start(clearBuffer: false);
+            if (!clearBuffer && wasPaused)
+            {
+                Pause();
+            }
         }
 
         private void ClearDiffCache()

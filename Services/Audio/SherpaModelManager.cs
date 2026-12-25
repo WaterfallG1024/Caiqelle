@@ -253,7 +253,19 @@ namespace Caiqelle.Services.Audio
                                     throw new HttpRequestException($"モデルのダウンロードに失敗しました ({fileName}: HTTP {(int)response.StatusCode})。インターネット接続をご確認ください。");
                                 }
 
+                                // HTTPS からのダウングレードリダイレクトを拒否する
+                                var finalUri = response.RequestMessage?.RequestUri;
+                                if (finalUri != null && !string.Equals(finalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    throw new InvalidDataException($"安全でないプロトコルへのリダイレクトが検出されました ({fileName})。");
+                                }
+
+                                long maxAllowedBytes = fileName == EncoderFileName ? 300L * 1024L * 1024L : 100L * 1024L * 1024L;
                                 long totalBytes = response.Content.Headers.ContentLength ?? -1L;
+                                if (totalBytes > maxAllowedBytes)
+                                {
+                                    throw new InvalidDataException($"ファイルサイズが上限を超えています ({fileName}: {totalBytes:N0} bytes)。");
+                                }
                                 await using var remoteStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                                 await using (var localStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 131072, useAsync: true))
                                 {
@@ -262,8 +274,12 @@ namespace Caiqelle.Services.Audio
                                     int bytesRead;
                                     while ((bytesRead = await remoteStream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false)) > 0)
                                     {
-                                        await localStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
                                         totalRead += bytesRead;
+                                        if (totalRead > maxAllowedBytes)
+                                        {
+                                            throw new InvalidDataException($"ダウンロードサイズが上限を超過しました ({fileName})。");
+                                        }
+                                        await localStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
                                         if (totalBytes > 0)
                                         {
                                             double fileRatio = Math.Clamp((double)totalRead / totalBytes, 0.0, 1.0);
@@ -271,7 +287,8 @@ namespace Caiqelle.Services.Audio
                                         }
                                     }
 
-                                    if (totalRead < minBytes || (totalBytes > 0 && totalRead != totalBytes))
+                                    // Content-Length が不明（チャンク転送）のまま途中切断されるリスクを抑止する
+                                    if (totalRead < minBytes || (totalBytes > 0 && totalRead != totalBytes) || (totalBytes <= 0 && fileName != TokensFileName))
                                     {
                                         throw new InvalidDataException($"ダウンロードされたファイルが不完全です ({fileName}: {totalRead:N0} / {totalBytes:N0} bytes)。");
                                     }

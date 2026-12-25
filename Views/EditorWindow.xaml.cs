@@ -91,8 +91,11 @@ namespace Caiqelle.Views
             var hWndForIcon = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var windowIdForIcon = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hWndForIcon);
             var appWindowForIcon = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowIdForIcon);
-            // TODO: Caiqelle用アイコンを用意したら設定する
-            appWindowForIcon.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico"));
+            string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico");
+            if (System.IO.File.Exists(iconPath))
+            {
+                try { appWindowForIcon.SetIcon(iconPath); } catch { }
+            }
 
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(AppTitleBar);
@@ -564,60 +567,73 @@ namespace Caiqelle.Views
             }
         }
 
+        private bool _isApplyingCrop;
+
         private async Task PerformApplyCropAsync()
         {
-            if (!ViewModel.IsCropRectSelected || _currentImageBytes == null) return;
-
-            var cropRect = _cropRect;
-            ClearCropSelection();
-
-            using var composited = GetCompositedBitmap();
-            int x = Math.Clamp((int)Math.Round(cropRect.X), 0, Math.Max(0, composited.Width - 1));
-            int y = Math.Clamp((int)Math.Round(cropRect.Y), 0, Math.Max(0, composited.Height - 1));
-            int w = Math.Clamp((int)Math.Round(cropRect.Width), 1, composited.Width - x);
-            int h = Math.Clamp((int)Math.Round(cropRect.Height), 1, composited.Height - y);
-
-            using var cropped = new System.Drawing.Bitmap(w, h);
-            using (var g = System.Drawing.Graphics.FromImage(cropped))
+            if (_isApplyingCrop || !ViewModel.IsCropRectSelected || _currentImageBytes == null) return;
+            _isApplyingCrop = true;
+            try
             {
-                g.DrawImage(composited,
-                    new System.Drawing.Rectangle(0, 0, w, h),
-                    new System.Drawing.Rectangle(x, y, w, h),
-                    System.Drawing.GraphicsUnit.Pixel);
+                var cropRect = _cropRect;
+                ClearCropSelection();
+
+                using var composited = GetCompositedBitmap();
+                int x = Math.Clamp((int)Math.Round(cropRect.X), 0, Math.Max(0, composited.Width - 1));
+                int y = Math.Clamp((int)Math.Round(cropRect.Y), 0, Math.Max(0, composited.Height - 1));
+                int w = Math.Clamp((int)Math.Round(cropRect.Width), 1, composited.Width - x);
+                int h = Math.Clamp((int)Math.Round(cropRect.Height), 1, composited.Height - y);
+
+                using var cropped = new System.Drawing.Bitmap(w, h);
+                using (var g = System.Drawing.Graphics.FromImage(cropped))
+                {
+                    g.DrawImage(composited,
+                        new System.Drawing.Rectangle(0, 0, w, h),
+                        new System.Drawing.Rectangle(x, y, w, h),
+                        System.Drawing.GraphicsUnit.Pixel);
+                }
+
+                byte[] croppedBytes = await Task.Run(() => EncodeBitmap(cropped, "PNG", 100));
+                _currentImageBytes = croppedBytes;
+
+                using var randomAccessStream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                await randomAccessStream.WriteAsync(croppedBytes.AsBuffer());
+                randomAccessStream.Seek(0);
+
+                var bitmap = new BitmapImage();
+                await bitmap.SetSourceAsync(randomAccessStream);
+                CapturedImage.Source = bitmap;
+                CapturedImage.Width = w;
+                CapturedImage.Height = h;
+                DrawCanvas.Width = w;
+                DrawCanvas.Height = h;
+                _loadedImgWidth = w;
+                _loadedImgHeight = h;
+
+                DrawCanvas.Children.Clear();
+                _undoStack.Clear();
+                _redoStack.Clear();
+                _stepNumber = 1;
+                UpdateUndoRedoButtons();
+
+                ViewModel.CurrentTool = EditorTool.Move;
+                FitImageToViewport(w, h);
             }
-
-            byte[] croppedBytes = await Task.Run(() => EncodeBitmap(cropped, "PNG", 100));
-            _currentImageBytes = croppedBytes;
-
-            using var randomAccessStream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-            await randomAccessStream.WriteAsync(croppedBytes.AsBuffer());
-            randomAccessStream.Seek(0);
-
-            var bitmap = new BitmapImage();
-            await bitmap.SetSourceAsync(randomAccessStream);
-            CapturedImage.Source = bitmap;
-            CapturedImage.Width = w;
-            CapturedImage.Height = h;
-            DrawCanvas.Width = w;
-            DrawCanvas.Height = h;
-            _loadedImgWidth = w;
-            _loadedImgHeight = h;
-
-            DrawCanvas.Children.Clear();
-            _undoStack.Clear();
-            _redoStack.Clear();
-            _stepNumber = 1;
-            UpdateUndoRedoButtons();
-
-            ViewModel.CurrentTool = EditorTool.Move;
-            FitImageToViewport(w, h);
+            finally
+            {
+                _isApplyingCrop = false;
+            }
         }
 
         private void DrawCanvas_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
         {
-            // ポインタキャプチャ喪失時にパン・描画状態やカーソルが固着するのを防ぐ
+            // ポインタキャプチャ喪失時にパン・描画状態や未確定の切り取り枠・カーソルが固着するのを防ぐ
             _isPanning = false;
             _isDrawing = false;
+            if (ViewModel.CurrentTool == EditorTool.Crop && !ViewModel.IsCropRectSelected)
+            {
+                ClearCropSelection();
+            }
             _currentPolyline = null;
             _currentLine = null;
             _currentArrow = null;
@@ -818,11 +834,18 @@ namespace Caiqelle.Views
             if (format.ToUpper() == "JPEG" || format.ToUpper() == "JPG")
             {
                 var encoder = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()
-                    .First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
-                using var encParams = new System.Drawing.Imaging.EncoderParameters(1);
-                using var qualityParam = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
-                encParams.Param[0] = qualityParam;
-                bmp.Save(ms, encoder, encParams);
+                    .FirstOrDefault(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+                if (encoder != null)
+                {
+                    using var encParams = new System.Drawing.Imaging.EncoderParameters(1);
+                    using var qualityParam = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, Math.Clamp(quality, 1, 100));
+                    encParams.Param[0] = qualityParam;
+                    bmp.Save(ms, encoder, encParams);
+                }
+                else
+                {
+                    bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                }
             }
             else if (format.ToUpper() == "WEBP")
             {

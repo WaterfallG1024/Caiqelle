@@ -50,9 +50,11 @@ namespace Caiqelle
 
         private bool _isSyncingTabBar = false;
         private bool _isSwitchingMode = false;
+        private bool _isHidingAnimated = false;
+        private int _folderSelectionGeneration = 0;
         private double _currentDpiScale = 1.0;
 
-        public bool IsWindowVisible => _appWindow.IsVisible;
+        public bool IsWindowVisible => _appWindow.IsVisible && !_isHidingAnimated;
 
         public MainWindow()
         {
@@ -338,6 +340,8 @@ namespace Caiqelle
 
         private void TransitionToLauncherInPlace()
         {
+            _isHidingAnimated = false;
+            _morphController.CancelAppearHide();
             _hubFolderSelector?.CancelActiveSelection();
             ViewModel.RefreshStatusCards();
             ClearWindowRegionForAnimation();
@@ -348,6 +352,8 @@ namespace Caiqelle
 
         private void TransitionToManagementInPlace(MainTab tab)
         {
+            _isHidingAnimated = false;
+            _morphController.CancelAppearHide();
             _hubFolderSelector?.CancelActiveSelection();
             var mgmt = EnsureManagementViewRealized();
             mgmt.NavigateToTab(tab);
@@ -360,6 +366,7 @@ namespace Caiqelle
 
         public void ShowLauncherAnimated()
         {
+            _isHidingAnimated = false;
             _morphController.CancelAppearHide();
             _hubFolderSelector?.CancelActiveSelection();
 
@@ -412,6 +419,7 @@ namespace Caiqelle
 
         public void ShowManagementTab(MainTab? tab = null)
         {
+            _isHidingAnimated = false;
             _morphController.CancelAppearHide();
             _hubFolderSelector?.CancelActiveSelection();
             var mgmt = EnsureManagementViewRealized();
@@ -511,13 +519,14 @@ namespace Caiqelle
                 });
             }
 
+            int selectionGen = ++_folderSelectionGeneration;
             try
             {
                 return await selector.BeginImageSelectionAsync(imageBytes);
             }
             finally
             {
-                if (CurrentMode == MainHubMode.FolderSelection)
+                if (selectionGen == _folderSelectionGeneration && CurrentMode == MainHubMode.FolderSelection)
                 {
                     HideWindow();
                 }
@@ -536,18 +545,22 @@ namespace Caiqelle
         public void CloseWithAnimation()
         {
             if (!_appWindow.IsVisible) return;
+            _isHidingAnimated = true;
+            _hubFolderSelector?.CancelActiveSelection();
             ClearWindowRegionForAnimation();
             _morphController.PlayHide(HideWindow);
         }
 
         public void HideInstantlyAndClose()
         {
+            _isHidingAnimated = false;
             _morphController.CancelAppearHide();
             HideWindow();
         }
 
         public void HideWindow()
         {
+            _isHidingAnimated = false;
             _morphController.StopMorphLoop();
             _hubFolderSelector?.CancelActiveSelection();
             _appWindow.Hide();
@@ -625,7 +638,7 @@ namespace Caiqelle
             uint fgThreadId = fgHwnd != IntPtr.Zero ? GetWindowThreadProcessId(fgHwnd, IntPtr.Zero) : 0;
 
             bool attached = false;
-            if (fgThreadId != 0 && fgThreadId != curThreadId)
+            if (fgThreadId != 0 && fgThreadId != curThreadId && !IsHungAppWindow(fgHwnd))
             {
                 attached = AttachThreadInput(curThreadId, fgThreadId, true);
             }
@@ -755,6 +768,10 @@ namespace Caiqelle
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsHungAppWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();

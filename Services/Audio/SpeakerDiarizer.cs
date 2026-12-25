@@ -79,6 +79,7 @@ namespace Caiqelle.Services.Audio
             }
         }
 
+        private readonly object _syncLock = new();
         private readonly List<SpeakerCluster> _clusters = new();
         private readonly float _similarityThreshold;
         private readonly float _newSpeakerThreshold;
@@ -97,8 +98,11 @@ namespace Caiqelle.Services.Audio
 
         public void Reset()
         {
-            _clusters.Clear();
-            _lastLabel = string.Empty;
+            lock (_syncLock)
+            {
+                _clusters.Clear();
+                _lastLabel = string.Empty;
+            }
         }
 
         /// <summary>
@@ -109,56 +113,59 @@ namespace Caiqelle.Services.Audio
         /// </summary>
         public string Identify(float[]? embedding, string labelPrefix = "話者", bool allowNewSpeaker = true)
         {
-            if (embedding == null || embedding.Length == 0)
+            lock (_syncLock)
             {
-                return !string.IsNullOrEmpty(_lastLabel) ? _lastLabel : $"{labelPrefix} 1";
-            }
-
-            float[] norm = Normalize(embedding);
-            SpeakerCluster? bestCluster = null;
-            float bestRawSim = -1.0f;
-            float bestEffectiveSim = -1.0f;
-
-            foreach (var cluster in _clusters)
-            {
-                float rawSim = cluster.ComputeHybridSimilarity(norm);
-                float effectiveSim = string.Equals(cluster.Label, _lastLabel, StringComparison.Ordinal)
-                    ? rawSim + _continuityBonus
-                    : rawSim;
-
-                if (effectiveSim > bestEffectiveSim)
+                if (embedding == null || embedding.Length == 0)
                 {
-                    bestEffectiveSim = effectiveSim;
-                    bestRawSim = rawSim;
-                    bestCluster = cluster;
+                    return !string.IsNullOrEmpty(_lastLabel) ? _lastLabel : $"{labelPrefix} 1";
                 }
-            }
 
-            if (bestCluster != null && bestEffectiveSim >= _similarityThreshold)
-            {
-                // 高信頼一致時のみ代表声紋を更新し、ノイジーな発話によるドリフトを防ぐ
-                if (bestRawSim >= _similarityThreshold + 0.06f)
+                float[] norm = Normalize(embedding);
+                SpeakerCluster? bestCluster = null;
+                float bestRawSim = -1.0f;
+                float bestEffectiveSim = -1.0f;
+
+                foreach (var cluster in _clusters)
                 {
-                    bestCluster.UpdateCentroid(norm);
+                    float rawSim = cluster.ComputeHybridSimilarity(norm);
+                    float effectiveSim = string.Equals(cluster.Label, _lastLabel, StringComparison.Ordinal)
+                        ? rawSim + _continuityBonus
+                        : rawSim;
+
+                    if (effectiveSim > bestEffectiveSim)
+                    {
+                        bestEffectiveSim = effectiveSim;
+                        bestRawSim = rawSim;
+                        bestCluster = cluster;
+                    }
                 }
-                _lastLabel = bestCluster.Label;
-                return bestCluster.Label;
-            }
 
-            // 既存クラスタがある場合、短い発話（allowNewSpeaker=false）や境界領域の曖昧な発話では
-            // 偽の話者を増やさず、最も近い既存話者（または直前話者）を維持する
-            if (bestCluster != null && (!allowNewSpeaker || bestEffectiveSim >= _newSpeakerThreshold || _clusters.Count >= 12))
-            {
-                _lastLabel = bestCluster.Label;
-                return bestCluster.Label;
-            }
+                if (bestCluster != null && bestEffectiveSim >= _similarityThreshold)
+                {
+                    // 高信頼一致時のみ代表声紋を更新し、ノイジーな発話によるドリフトを防ぐ
+                    if (bestRawSim >= _similarityThreshold + 0.06f)
+                    {
+                        bestCluster.UpdateCentroid(norm);
+                    }
+                    _lastLabel = bestCluster.Label;
+                    return bestCluster.Label;
+                }
 
-            // 類似度が新規話者閾値を下回った場合は即座に新規話者として登録する
-            // （交互会話 A→B→A→B で話者 2 が作られなくなるのを防ぐため 2 段階確認は行わない）
-            string newLabel = $"{labelPrefix} {_clusters.Count + 1}";
-            _clusters.Add(new SpeakerCluster(newLabel, norm));
-            _lastLabel = newLabel;
-            return newLabel;
+                // 既存クラスタがある場合、短い発話（allowNewSpeaker=false）や境界領域の曖昧な発話では
+                // 偽の話者を増やさず、最も近い既存話者（または直前話者）を維持する
+                if (bestCluster != null && (!allowNewSpeaker || bestEffectiveSim >= _newSpeakerThreshold || _clusters.Count >= 12))
+                {
+                    _lastLabel = bestCluster.Label;
+                    return bestCluster.Label;
+                }
+
+                // 類似度が新規話者閾値を下回った場合は即座に新規話者として登録する
+                // （交互会話 A→B→A→B で話者 2 が作られなくなるのを防ぐため 2 段階確認は行わない）
+                string newLabel = $"{labelPrefix} {_clusters.Count + 1}";
+                _clusters.Add(new SpeakerCluster(newLabel, norm));
+                _lastLabel = newLabel;
+                return newLabel;
+            }
         }
 
         public static float ComputeCosineSimilarity(float[] a, float[] b)
