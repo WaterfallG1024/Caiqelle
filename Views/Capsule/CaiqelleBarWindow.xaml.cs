@@ -48,9 +48,11 @@ namespace Caiqelle.Views.Capsule
         private readonly IntPtr _hwnd;
         private readonly AppWindow _appWindow;
         private readonly DispatcherQueueTimer _actionAutoHideTimer;
+        private readonly DispatcherQueueTimer _cursorMonitorFollowTimer;
         private readonly NotchShapeRenderer _notchRenderer;
         private ThemeService? _themeService;
         private CaiqelleBarPosition _position = CaiqelleBarPosition.Top;
+        private ulong _currentDisplayId;
         private bool _isExpanded;
         private bool _isBarVisible;
         private bool _isHiding;
@@ -237,6 +239,7 @@ namespace Caiqelle.Views.Capsule
                 {
                     _isHiding = false;
                     _isBarVisible = false;
+                    _cursorMonitorFollowTimer?.Stop();
                     CapsuleBorder.Opacity = 0;
                     CapsuleTranslate.X = 0;
                     CapsuleTranslate.Y = 0;
@@ -272,6 +275,7 @@ namespace Caiqelle.Views.Capsule
                 _isBarVisible = false;
                 _isActionOverlayVisible = false;
                 _actionAutoHideTimer?.Stop();
+                _cursorMonitorFollowTimer?.Stop();
                 InlineFolderSelector.CancelActiveSelection();
             };
 
@@ -286,6 +290,10 @@ namespace Caiqelle.Views.Capsule
                     HideActionOverlay(immediate: false, _hasPrimaryOwnerFunc?.Invoke() == true);
                 }
             };
+
+            _cursorMonitorFollowTimer = DispatcherQueue.CreateTimer();
+            _cursorMonitorFollowTimer.Interval = TimeSpan.FromMilliseconds(350);
+            _cursorMonitorFollowTimer.Tick += (_, _) => FollowCursorMonitorIfNeeded();
 
             ApplyPosition(_position);
             _appWindow.Hide();
@@ -455,12 +463,67 @@ namespace Caiqelle.Views.Capsule
             // リージョンを一旦解除してからウィンドウを移動・リサイズ（古いリージョンによる欠け・ズレを防止）
             SetWindowRgn(_hwnd, IntPtr.Zero, false);
 
+            var targetDisplay = ResolveCursorDisplayArea(out double targetScale);
+            if (targetDisplay == null) return;
+
+            MoveWindowToDisplayArea(targetDisplay, position, winW, winH, targetScale);
+
+            OrientationChanged?.Invoke(isVertical);
+
+            // レイアウト確定後にリージョンを再適用
+            RootGrid.UpdateLayout();
+            UpdateWindowRegion();
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (!_isClosed)
+                {
+                    RootGrid.UpdateLayout();
+                    UpdateWindowRegion();
+                }
+            });
+        }
+
+        private DisplayArea? ResolveCursorDisplayArea(out double dpiScale)
+        {
+            if (NativeMethods.GetCursorPos(out var cursorPos))
+            {
+                dpiScale = NativeMethods.GetDpiScaleForPoint(cursorPos.X, cursorPos.Y, _hwnd);
+                var area = DisplayArea.GetFromPoint(
+                    new PointInt32(cursorPos.X, cursorPos.Y),
+                    DisplayAreaFallback.Primary);
+                if (area != null)
+                {
+                    return area;
+                }
+            }
+
+            dpiScale = GetDpiScale();
+            return DisplayArea.Primary;
+        }
+
+        private void MoveWindowToDisplayArea(DisplayArea displayArea, CaiqelleBarPosition position, int winW, int winH, double scale)
+        {
+            var workArea = displayArea.WorkArea;
             int physW = (int)Math.Round(winW * scale);
             int physH = (int)Math.Round(winH * scale);
+            (int x, int y) = ComputeAlignedWindowOrigin(workArea, position, physW, physH);
 
-            var primaryDisplay = DisplayArea.Primary;
-            if (primaryDisplay == null) return;
-            var workArea = primaryDisplay.WorkArea;
+            _appWindow.MoveAndResize(new RectInt32(x, y, physW, physH));
+            _currentDisplayId = displayArea.DisplayId.Value;
+
+            // 異種 DPI モニター間移動後に確定した DPI スケールを再検証し、サイズと端揃えを補正する
+            double actualScale = GetDpiScale();
+            if (Math.Abs(actualScale - scale) > 0.01)
+            {
+                physW = (int)Math.Round(winW * actualScale);
+                physH = (int)Math.Round(winH * actualScale);
+                (x, y) = ComputeAlignedWindowOrigin(workArea, position, physW, physH);
+                _appWindow.MoveAndResize(new RectInt32(x, y, physW, physH));
+            }
+        }
+
+        private static (int X, int Y) ComputeAlignedWindowOrigin(RectInt32 workArea, CaiqelleBarPosition position, int physW, int physH)
+        {
             int x = workArea.X + (workArea.Width - physW) / 2;
             int y = workArea.Y + (workArea.Height - physH) / 2;
 
@@ -480,16 +543,34 @@ namespace Caiqelle.Views.Capsule
                     break;
             }
 
-            _appWindow.MoveAndResize(new RectInt32(x, y, physW, physH));
+            return (x, y);
+        }
 
-            OrientationChanged?.Invoke(isVertical);
+        private void FollowCursorMonitorIfNeeded()
+        {
+            if (_isClosed || !_isBarVisible || _isHiding || _isPointerInsideCapsule || IsInlineFolderSelectionActive)
+            {
+                return;
+            }
 
-            // レイアウト確定後にリージョンを再適用
+            var targetDisplay = ResolveCursorDisplayArea(out double targetScale);
+            if (targetDisplay == null || targetDisplay.DisplayId.Value == _currentDisplayId)
+            {
+                return;
+            }
+
+            bool isVertical = IsVerticalLayout;
+            int winW = isVertical ? VerticalModeWindowWidthDip : HorizontalModeWindowWidthDip;
+            int winH = isVertical ? VerticalModeWindowHeightDip : HorizontalModeWindowHeightDip;
+
+            SetWindowRgn(_hwnd, IntPtr.Zero, false);
+            MoveWindowToDisplayArea(targetDisplay, _position, winW, winH, targetScale);
+            EnsureTopMost();
             RootGrid.UpdateLayout();
             UpdateWindowRegion();
             DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
             {
-                if (!_isClosed)
+                if (!_isClosed && _isBarVisible && !_isHiding)
                 {
                     RootGrid.UpdateLayout();
                     UpdateWindowRegion();
@@ -522,11 +603,14 @@ namespace Caiqelle.Views.Capsule
                 ShowCapsuleStoryboard.Stop();
                 ShowCapsuleStoryboard.Begin();
             }
+
+            _cursorMonitorFollowTimer.Start();
         }
 
         public void HideBar()
         {
             if (_isClosed || !_isBarVisible) return;
+            _cursorMonitorFollowTimer.Stop();
 
             if (_isExpanded)
             {
@@ -708,8 +792,10 @@ namespace Caiqelle.Views.Capsule
             }
             else
             {
+                FollowCursorMonitorIfNeeded();
                 EnsureTopMost();
                 UpdateWindowRegion();
+                _cursorMonitorFollowTimer.Start();
             }
 
             _actionAutoHideTimer.Stop();
@@ -732,6 +818,7 @@ namespace Caiqelle.Views.Capsule
                 {
                     _isHiding = false;
                     _isBarVisible = false;
+                    _cursorMonitorFollowTimer.Stop();
                     ShowCapsuleStoryboard.Stop();
                     HideCapsuleStoryboard.Stop();
                     _appWindow.Hide();

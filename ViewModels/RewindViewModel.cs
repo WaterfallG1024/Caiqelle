@@ -23,10 +23,13 @@ namespace Caiqelle.ViewModels
         private readonly EditorWindow _editorWindow;
         private RewindFrame[] _frames = Array.Empty<RewindFrame>();
         private int _currentIndex;
-        private CancellationTokenSource? _previewCts;
+        private int _renderSessionVersion;
+        private int _lastRenderedIndex = -1;
+        private int _lastRenderedMonitorIndex = int.MinValue;
+        private bool _isRenderingPreview;
         private readonly Dictionary<(int Index, int MonitorIndex), byte[]> _decodedFrameCache = new();
         private readonly Queue<(int Index, int MonitorIndex)> _cacheOrder = new();
-        private const int MaxCachedFrames = 8;
+        private const int MaxCachedFrames = 32;
 
         /// <summary>
         /// ウィンドウを閉じるためのコールバック
@@ -55,7 +58,8 @@ namespace Caiqelle.ViewModels
         {
             if (_frames.Length > 0 && value >= 0)
             {
-                _ = UpdatePreviewAsync();
+                UpdateMetadataImmediate();
+                StartPreviewRenderIfNeeded();
             }
         }
 
@@ -95,6 +99,9 @@ namespace Caiqelle.ViewModels
         /// </summary>
         public void LoadFrames()
         {
+            _renderSessionVersion++;
+            _lastRenderedIndex = -1;
+            _lastRenderedMonitorIndex = int.MinValue;
             _frames = _rewindService.GetBufferedFrames();
             MonitorOptions.Clear();
             MonitorOptions.Add(new SelectableOption("全画面", "-1"));
@@ -138,9 +145,9 @@ namespace Caiqelle.ViewModels
         /// </summary>
         public void ClearFrames()
         {
-            _previewCts?.Cancel();
-            _previewCts?.Dispose();
-            _previewCts = null;
+            _renderSessionVersion++;
+            _lastRenderedIndex = -1;
+            _lastRenderedMonitorIndex = int.MinValue;
             _decodedFrameCache.Clear();
             _cacheOrder.Clear();
             _frames = Array.Empty<RewindFrame>();
@@ -169,21 +176,27 @@ namespace Caiqelle.ViewModels
         private void GoNewer() => Navigate(-1);
 
         /// <summary>
-        /// 指定したオフセット分だけフレームを移動する
+        /// 指定したオフセット分だけフレームを移動し、秒数表示と記録画面をリアルタイム更新する
         /// </summary>
         public void Navigate(int offset)
         {
             if (_frames.Length == 0) return;
 
-            _currentIndex = Math.Clamp(_currentIndex + offset, 0, _frames.Length - 1);
-            _ = UpdatePreviewAsync();
+            int nextIndex = Math.Clamp(_currentIndex + offset, 0, _frames.Length - 1);
+            if (nextIndex == _currentIndex && _lastRenderedIndex == _currentIndex && _lastRenderedMonitorIndex == SelectedMonitorIndex)
+            {
+                return;
+            }
+
+            _currentIndex = nextIndex;
+            UpdateMetadataImmediate();
+            StartPreviewRenderIfNeeded();
         }
 
-        private async Task<byte[]?> GetFrameBytesAsync(int index, CancellationToken ct = default)
+        private async Task<byte[]?> GetFrameBytesAsync(int index, int monitorIdx, CancellationToken ct = default)
         {
             if (index < 0 || index >= _frames.Length) return null;
 
-            int monitorIdx = SelectedMonitorIndex;
             var cacheKey = (index, monitorIdx);
             if (_decodedFrameCache.TryGetValue(cacheKey, out var cached))
             {
@@ -213,7 +226,7 @@ namespace Caiqelle.ViewModels
             return imageBytes.Length > 0 ? imageBytes : null;
         }
 
-        private Task<byte[]?> GetCurrentFrameBytesAsync() => GetFrameBytesAsync(_currentIndex);
+        private Task<byte[]?> GetCurrentFrameBytesAsync() => GetFrameBytesAsync(_currentIndex, SelectedMonitorIndex);
 
         [RelayCommand]
         private async Task OpenInEditorAsync()
@@ -263,47 +276,82 @@ namespace Caiqelle.ViewModels
             RequestClose?.Invoke();
         }
 
-        private async Task UpdatePreviewAsync()
+        private void UpdateMetadataImmediate()
         {
             if (_frames.Length == 0) return;
 
-            _previewCts?.Cancel();
-            _previewCts?.Dispose();
-            _previewCts = new CancellationTokenSource();
-            var ct = _previewCts.Token;
-
             int targetIndex = _currentIndex;
             var frame = _frames[targetIndex];
-            // 記録間隔（1〜5秒）や変更直後の混在フレームでも正確な経過秒数を表示する
+            // 記録間隔（1〜5秒）や変更直後の混在フレームでも正確な経過秒数を即座に反映する
             int elapsedSeconds = (int)Math.Max(0, Math.Round((_frames[0].Timestamp - frame.Timestamp).TotalSeconds));
             IndexText = $"{targetIndex + 1}/{_frames.Length}({MainViewModel.FormatDuration(elapsedSeconds)}前)";
             TimestampText = $"記録時刻: {frame.Timestamp:yyyy/MM/dd HH:mm:ss}  •  Ctrl+ホイール/ピンチ: 拡大・縮小  •  左ドラッグ: 移動  •  ホイール/←→: フレーム移動";
 
             CanGoOlder = targetIndex < _frames.Length - 1;
             CanGoNewer = targetIndex > 0;
+        }
 
+        private void StartPreviewRenderIfNeeded()
+        {
+            if (_isRenderingPreview || _frames.Length == 0) return;
+            _ = RunPreviewRenderLoopAsync(_renderSessionVersion);
+        }
+
+        /// <summary>
+        /// 長押し連打時でもデコードを中断せず順次表示し、完了ごとに最新インデックスへ追従する単一フライト描画ループ
+        /// </summary>
+        private async Task RunPreviewRenderLoopAsync(int sessionVersion)
+        {
+            if (_isRenderingPreview) return;
+            _isRenderingPreview = true;
             try
             {
-                byte[]? imageBytes = await GetFrameBytesAsync(targetIndex, ct);
-                if (ct.IsCancellationRequested || targetIndex != _currentIndex) return;
-
-                if (imageBytes != null && imageBytes.Length > 0)
+                while (sessionVersion == _renderSessionVersion && _frames.Length > 0)
                 {
-                    using var stream = new InMemoryRandomAccessStream();
-                    await stream.WriteAsync(imageBytes.AsBuffer());
-                    if (ct.IsCancellationRequested || targetIndex != _currentIndex) return;
-                    stream.Seek(0);
+                    int targetIndex = _currentIndex;
+                    int targetMonitor = SelectedMonitorIndex;
+                    if (targetIndex == _lastRenderedIndex && targetMonitor == _lastRenderedMonitorIndex)
+                    {
+                        break;
+                    }
 
-                    var bitmap = new BitmapImage();
-                    await bitmap.SetSourceAsync(stream);
-                    if (ct.IsCancellationRequested || targetIndex != _currentIndex) return;
-                    PreviewImageSource = bitmap;
+                    byte[]? imageBytes = await GetFrameBytesAsync(targetIndex, targetMonitor);
+                    if (sessionVersion != _renderSessionVersion || _frames.Length == 0) break;
+
+                    if (imageBytes != null && imageBytes.Length > 0)
+                    {
+                        using var stream = new InMemoryRandomAccessStream();
+                        await stream.WriteAsync(imageBytes.AsBuffer());
+                        if (sessionVersion != _renderSessionVersion) break;
+                        stream.Seek(0);
+
+                        var bitmap = new BitmapImage();
+                        await bitmap.SetSourceAsync(stream);
+                        if (sessionVersion != _renderSessionVersion) break;
+
+                        PreviewImageSource = bitmap;
+                    }
+
+                    _lastRenderedIndex = targetIndex;
+                    _lastRenderedMonitorIndex = targetMonitor;
+
+                    // UI スレッドへ 1 フレーム分の描画機会を譲り、連続移動中も画面と秒数表示がリアルタイム更新されるようにする
+                    await Task.Yield();
                 }
             }
-            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[RewindViewModel] Image render error: {ex.Message}");
+            }
+            finally
+            {
+                _isRenderingPreview = false;
+            }
+
+            if (sessionVersion == _renderSessionVersion && _frames.Length > 0 &&
+                (_currentIndex != _lastRenderedIndex || SelectedMonitorIndex != _lastRenderedMonitorIndex))
+            {
+                _ = RunPreviewRenderLoopAsync(sessionVersion);
             }
         }
     }

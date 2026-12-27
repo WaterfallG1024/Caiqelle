@@ -1,5 +1,6 @@
 using Caiqelle.Services;
 using Caiqelle.ViewModels;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
@@ -7,18 +8,30 @@ using Microsoft.UI.Xaml.Input;
 using System;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Windows.Graphics;
 
 namespace Caiqelle.Views
 {
     public sealed partial class RewindWindow : Window
     {
         private readonly RewindService _rewindService;
+        private readonly IntPtr _hwnd;
+        private readonly AppWindow _appWindow;
+        private readonly DispatcherQueueTimer _cursorMonitorFollowTimer;
+        private readonly DispatcherQueueTimer _arrowHoldTimer;
+        private ulong _currentDisplayId;
+        private DateTime _lastMonitorSwitchUtc = DateTime.MinValue;
         private bool _isHiddenForEditor = false;
+        private bool _isDialogOpen = false;
+        private bool _isClosing = false;
         private double _zoomScale = 1.0;
         private bool _isPanning = false;
         private Windows.Foundation.Point _panStartPoint;
         private double _panStartTranslateX;
         private double _panStartTranslateY;
+        private int _activeHoldDirection = 0; // +1: 過去(左), -1: 新しい(右)
+        private bool _isArrowHoldInitialDelay = false;
+        private DateTime _lastArrowPointerReleaseUtc = DateTime.MinValue;
         public RewindViewModel ViewModel { get; }
 
         public RewindWindow(RewindService rewindService, EditorWindow editorWindow)
@@ -26,17 +39,24 @@ namespace Caiqelle.Views
             _rewindService = rewindService;
             ViewModel = new RewindViewModel(rewindService, editorWindow);
             ViewModel.RequestClose = () => this.Close();
-            var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(_hwnd);
+            _appWindow = AppWindow.GetFromWindowId(windowId);
+
             ViewModel.RequestHideForEditor = () =>
             {
                 _isHiddenForEditor = true;
+                StopArrowHold();
+                _cursorMonitorFollowTimer?.Stop();
                 this.Hide();
             };
             ViewModel.RequestShowFromEditor = () =>
             {
                 _isHiddenForEditor = false;
+                MoveToCursorMonitorAndMaximize(force: true);
                 this.Show();
-                BringToForeground(hWnd);
+                BringToForeground(_hwnd);
+                _cursorMonitorFollowTimer?.Start();
                 RootGrid.Focus(FocusState.Programmatic);
             };
 
@@ -51,6 +71,16 @@ namespace Caiqelle.Views
             }
             ExtendsContentIntoTitleBar = true;
 
+            // Button 内部で Handled になる PointerPressed 等を確実に捕捉してボタン長押し連続切替を実現する
+            LeftArrowBtn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(LeftArrowBtn_PointerPressed), true);
+            LeftArrowBtn.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(ArrowBtn_PointerReleased), true);
+            LeftArrowBtn.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(ArrowBtn_PointerReleased), true);
+            LeftArrowBtn.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(ArrowBtn_PointerReleased), true);
+            RightArrowBtn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(RightArrowBtn_PointerPressed), true);
+            RightArrowBtn.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(ArrowBtn_PointerReleased), true);
+            RightArrowBtn.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(ArrowBtn_PointerReleased), true);
+            RightArrowBtn.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(ArrowBtn_PointerReleased), true);
+
             // プレビュー表示前に録画中だった場合のみ一時停止・復帰を制御する（手動一時停止を解除しない）
             bool wasRewindActive = _rewindService is { IsRunning: true, IsPaused: false };
             if (wasRewindActive)
@@ -58,29 +88,35 @@ namespace Caiqelle.Views
                 _rewindService.Pause();
             }
 
-            var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hWnd);
-            var appWindow = AppWindow.GetFromWindowId(windowId);
             string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Caiqelle.ico");
             if (System.IO.File.Exists(iconPath))
             {
-                try { appWindow.SetIcon(iconPath); } catch { }
+                try { _appWindow.SetIcon(iconPath); } catch { }
             }
 
-            if (appWindow.Presenter is OverlappedPresenter presenter)
+            if (_appWindow.Presenter is OverlappedPresenter presenter)
             {
                 presenter.IsAlwaysOnTop = true;
-                presenter.Maximize();
             }
+
+            // カーソルがあるアクティブなモニターへ配置して最大化
+            MoveToCursorMonitorAndMaximize(force: true);
 
             // OS レベルで本ウィンドウを画面キャプチャから除外
             const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
-            SetWindowDisplayAffinity(hWnd, WDA_EXCLUDEFROMCAPTURE);
+            SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE);
 
-            bool isClosing = false;
+            _cursorMonitorFollowTimer = DispatcherQueue.CreateTimer();
+            _cursorMonitorFollowTimer.Interval = TimeSpan.FromMilliseconds(350);
+            _cursorMonitorFollowTimer.Tick += (_, _) => FollowCursorMonitorIfNeeded();
+            _cursorMonitorFollowTimer.Start();
 
-            appWindow.Changed += (s, args) =>
+            _arrowHoldTimer = DispatcherQueue.CreateTimer();
+            _arrowHoldTimer.Tick += (_, _) => OnArrowHoldTimerTick();
+
+            _appWindow.Changed += (s, args) =>
             {
-                if (isClosing || !wasRewindActive) return;
+                if (_isClosing || !wasRewindActive) return;
 
                 if ((args.DidPresenterChange || args.DidSizeChange || args.DidVisibilityChange)
                     && s.Presenter is OverlappedPresenter op)
@@ -96,17 +132,34 @@ namespace Caiqelle.Views
                 }
             };
 
+            this.Activated += (_, args) =>
+            {
+                if (args.WindowActivationState == WindowActivationState.Deactivated)
+                {
+                    StopArrowHold();
+                }
+            };
+
             this.VisibilityChanged += (s, args) =>
             {
-                if (isClosing || _isHiddenForEditor || !wasRewindActive) return;
+                if (_isClosing || _isHiddenForEditor || !wasRewindActive) return;
 
-                if (!args.Visible) _rewindService.Resume();
-                else _rewindService.Pause();
+                if (!args.Visible)
+                {
+                    StopArrowHold();
+                    _rewindService.Resume();
+                }
+                else
+                {
+                    _rewindService.Pause();
+                }
             };
 
             this.Closed += (s, e) =>
             {
-                isClosing = true;
+                _isClosing = true;
+                StopArrowHold();
+                _cursorMonitorFollowTimer.Stop();
                 if (wasRewindActive)
                 {
                     _rewindService.Resume();
@@ -115,9 +168,158 @@ namespace Caiqelle.Views
             };
 
             ViewModel.LoadFrames();
-            BringToForeground(hWnd);
+            BringToForeground(_hwnd);
             RootGrid.Loaded += (s, e) => RootGrid.Focus(FocusState.Programmatic);
             RootGrid.Focus(FocusState.Programmatic);
+        }
+
+        private void MoveToCursorMonitorAndMaximize(bool force)
+        {
+            if (_isClosing) return;
+            DisplayArea? targetDisplay = null;
+            if (NativeMethods.GetCursorPos(out var cursorPos))
+            {
+                targetDisplay = DisplayArea.GetFromPoint(
+                    new PointInt32(cursorPos.X, cursorPos.Y),
+                    DisplayAreaFallback.Primary);
+            }
+            targetDisplay ??= DisplayArea.Primary;
+            if (targetDisplay == null) return;
+
+            if (!force && targetDisplay.DisplayId.Value == _currentDisplayId)
+            {
+                return;
+            }
+
+            var workArea = targetDisplay.WorkArea;
+            if (_appWindow.Presenter is OverlappedPresenter op)
+            {
+                if (op.State == OverlappedPresenterState.Maximized)
+                {
+                    op.Restore();
+                }
+                int moveW = Math.Max(320, Math.Min(1000, workArea.Width - 80));
+                int moveH = Math.Max(240, Math.Min(700, workArea.Height - 80));
+                int moveX = workArea.X + Math.Max(0, (workArea.Width - moveW) / 2);
+                int moveY = workArea.Y + Math.Max(0, (workArea.Height - moveH) / 2);
+                _appWindow.MoveAndResize(new RectInt32(moveX, moveY, moveW, moveH));
+                op.Maximize();
+            }
+            else
+            {
+                _appWindow.MoveAndResize(workArea);
+            }
+
+            _currentDisplayId = targetDisplay.DisplayId.Value;
+            _lastMonitorSwitchUtc = DateTime.UtcNow;
+        }
+
+        private void FollowCursorMonitorIfNeeded()
+        {
+            if (_isClosing || _isHiddenForEditor || _isPanning || _isDialogOpen || _activeHoldDirection != 0)
+            {
+                return;
+            }
+            if ((DateTime.UtcNow - _lastMonitorSwitchUtc).TotalMilliseconds < 350)
+            {
+                return;
+            }
+            if (_appWindow.Presenter is OverlappedPresenter op && op.State == OverlappedPresenterState.Minimized)
+            {
+                return;
+            }
+            MoveToCursorMonitorAndMaximize(force: false);
+        }
+
+        private void LeftArrowBtn_PointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            if (!ViewModel.CanGoOlder) return;
+            if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse &&
+                !e.GetCurrentPoint(LeftArrowBtn).Properties.IsLeftButtonPressed)
+            {
+                return;
+            }
+            StartArrowHold(direction: 1);
+        }
+
+        private void RightArrowBtn_PointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            if (!ViewModel.CanGoNewer) return;
+            if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse &&
+                !e.GetCurrentPoint(RightArrowBtn).Properties.IsLeftButtonPressed)
+            {
+                return;
+            }
+            StartArrowHold(direction: -1);
+        }
+
+        private void ArrowBtn_PointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            StopArrowHold();
+        }
+
+        private void LeftArrowBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if ((DateTime.UtcNow - _lastArrowPointerReleaseUtc).TotalMilliseconds < 250)
+            {
+                return;
+            }
+            ViewModel.Navigate(1);
+        }
+
+        private void RightArrowBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if ((DateTime.UtcNow - _lastArrowPointerReleaseUtc).TotalMilliseconds < 250)
+            {
+                return;
+            }
+            ViewModel.Navigate(-1);
+        }
+
+        private void StartArrowHold(int direction)
+        {
+            _activeHoldDirection = direction;
+            _isArrowHoldInitialDelay = true;
+            ViewModel.Navigate(direction);
+
+            _arrowHoldTimer.Stop();
+            _arrowHoldTimer.Interval = TimeSpan.FromMilliseconds(220);
+            _arrowHoldTimer.Start();
+        }
+
+        private void OnArrowHoldTimerTick()
+        {
+            if (_isClosing || _activeHoldDirection == 0)
+            {
+                StopArrowHold();
+                return;
+            }
+
+            if ((_activeHoldDirection > 0 && !ViewModel.CanGoOlder) ||
+                (_activeHoldDirection < 0 && !ViewModel.CanGoNewer))
+            {
+                StopArrowHold();
+                return;
+            }
+
+            if (_isArrowHoldInitialDelay)
+            {
+                _isArrowHoldInitialDelay = false;
+                _arrowHoldTimer.Interval = TimeSpan.FromMilliseconds(65);
+            }
+
+            ViewModel.Navigate(_activeHoldDirection);
+        }
+
+        private void StopArrowHold()
+        {
+            if (_activeHoldDirection != 0)
+            {
+                _lastArrowPointerReleaseUtc = DateTime.UtcNow;
+            }
+            _activeHoldDirection = 0;
+            _isArrowHoldInitialDelay = false;
+            _arrowHoldTimer?.Stop();
         }
 
         private void Window_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
@@ -179,6 +381,23 @@ namespace Caiqelle.Views
             ZoomResetBtn.Content = $"{(int)Math.Round(_zoomScale * 100)}%";
         }
 
+        private void Grid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            // コンボボックス展開中はリスト選択用の矢印キーを優先する
+            if (MonitorComboBox != null && MonitorComboBox.IsDropDownOpen) return;
+
+            if (e.Key == Windows.System.VirtualKey.Left)
+            {
+                ViewModel.Navigate(1);
+                e.Handled = true;
+            }
+            else if (e.Key == Windows.System.VirtualKey.Right)
+            {
+                ViewModel.Navigate(-1);
+                e.Handled = true;
+            }
+        }
+
         private void Grid_KeyDown(object sender, KeyRoutedEventArgs e)
         {
             var ctrlState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control);
@@ -221,23 +440,32 @@ namespace Caiqelle.Views
 
         private async void ResetBufferBtn_Click(object sender, RoutedEventArgs e)
         {
-            if (RootGrid.XamlRoot == null) return;
-            var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
+            if (RootGrid.XamlRoot == null || _isDialogOpen) return;
+            _isDialogOpen = true;
+            StopArrowHold();
+            try
             {
-                Title = "本当に削除しますか？",
-                Content = "現在メモリ上に保持されている画面リワインドの録画データをすべて削除します。この操作は取り消せません。",
-                PrimaryButtonText = "削除する",
-                CloseButtonText = "キャンセル",
-                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
-                XamlRoot = RootGrid.XamlRoot,
-                RequestedTheme = RootGrid.ActualTheme
-            };
+                var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
+                {
+                    Title = "本当に削除しますか？",
+                    Content = "現在メモリ上に保持されている画面リワインドの録画データをすべて削除します。この操作は取り消せません。",
+                    PrimaryButtonText = "削除する",
+                    CloseButtonText = "キャンセル",
+                    DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
+                    XamlRoot = RootGrid.XamlRoot,
+                    RequestedTheme = RootGrid.ActualTheme
+                };
 
-            var result = await dialog.ShowAsync();
-            if (result == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary)
+                var result = await dialog.ShowAsync();
+                if (result == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary)
+                {
+                    ZoomResetBtn_Click(sender, e);
+                    ViewModel.ResetRecordedFrames();
+                }
+            }
+            finally
             {
-                ZoomResetBtn_Click(sender, e);
-                ViewModel.ResetRecordedFrames();
+                _isDialogOpen = false;
             }
         }
 

@@ -9,7 +9,7 @@
     mc:Ignorable="d"
     Title="Rewind Viewer">
 
-    <Grid x:Name="RootGrid" Background="Transparent" IsTabStop="True" UseSystemFocusVisuals="False" KeyDown="Grid_KeyDown" PointerWheelChanged="Window_PointerWheelChanged">
+    <Grid x:Name="RootGrid" Background="Transparent" IsTabStop="True" UseSystemFocusVisuals="False" PreviewKeyDown="Grid_PreviewKeyDown" KeyDown="Grid_KeyDown" PointerWheelChanged="Window_PointerWheelChanged">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -61,7 +61,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left Arrow (Older Frame, M3 Squircle Button) -->
-            <Button x:Name="LeftArrowBtn" Grid.Column="0" Width="64" Height="64" Background="{StaticResource FluentSurfaceContainerHighBrush}" BorderThickness="0" CornerRadius="18" Padding="0" VerticalAlignment="Center" Command="{x:Bind ViewModel.GoOlderCommand}" IsEnabled="{x:Bind ViewModel.CanGoOlder, Mode=OneWay}" Opacity="{x:Bind ViewModel.OlderButtonOpacity, Mode=OneWay}" ToolTipService.ToolTip="過去のフレームへ (← または ホイール下)" PointerEntered="ActionBtn_PointerEntered" PointerExited="ActionBtn_PointerExited" PointerPressed="ActionBtn_PointerPressed" PointerReleased="ActionBtn_PointerReleased">
+            <Button x:Name="LeftArrowBtn" Grid.Column="0" Width="64" Height="64" Background="{StaticResource FluentSurfaceContainerHighBrush}" BorderThickness="0" CornerRadius="18" Padding="0" VerticalAlignment="Center" Click="LeftArrowBtn_Click" IsEnabled="{x:Bind ViewModel.CanGoOlder, Mode=OneWay}" Opacity="{x:Bind ViewModel.OlderButtonOpacity, Mode=OneWay}" ToolTipService.ToolTip="過去のフレームへ (← 長押し / ボタン長押し対応)" PointerEntered="ActionBtn_PointerEntered" PointerExited="ActionBtn_PointerExited" PointerPressed="ActionBtn_PointerPressed" PointerReleased="ActionBtn_PointerReleased">
                 <Button.Resources>
                     <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="FluentSurfaceContainerHighBrush" />
                     <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="FluentSurfaceContainerHighBrush" />
@@ -97,7 +97,7 @@
             </Border>
 
             <!-- Right Arrow (Newer Frame, M3 Squircle Button) -->
-            <Button x:Name="RightArrowBtn" Grid.Column="2" Width="64" Height="64" Background="{StaticResource FluentSurfaceContainerHighBrush}" BorderThickness="0" CornerRadius="18" Padding="0" VerticalAlignment="Center" Command="{x:Bind ViewModel.GoNewerCommand}" IsEnabled="{x:Bind ViewModel.CanGoNewer, Mode=OneWay}" Opacity="{x:Bind ViewModel.NewerButtonOpacity, Mode=OneWay}" ToolTipService.ToolTip="新しいフレームへ (→ または ホイール上)" PointerEntered="ActionBtn_PointerEntered" PointerExited="ActionBtn_PointerExited" PointerPressed="ActionBtn_PointerPressed" PointerReleased="ActionBtn_PointerReleased">
+            <Button x:Name="RightArrowBtn" Grid.Column="2" Width="64" Height="64" Background="{StaticResource FluentSurfaceContainerHighBrush}" BorderThickness="0" CornerRadius="18" Padding="0" VerticalAlignment="Center" Click="RightArrowBtn_Click" IsEnabled="{x:Bind ViewModel.CanGoNewer, Mode=OneWay}" Opacity="{x:Bind ViewModel.NewerButtonOpacity, Mode=OneWay}" ToolTipService.ToolTip="新しいフレームへ (→ 長押し / ボタン長押し対応)" PointerEntered="ActionBtn_PointerEntered" PointerExited="ActionBtn_PointerExited" PointerPressed="ActionBtn_PointerPressed" PointerReleased="ActionBtn_PointerReleased">
                 <Button.Resources>
                     <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="FluentSurfaceContainerHighBrush" />
                     <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="FluentSurfaceContainerHighBrush" />
