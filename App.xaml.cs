@@ -553,11 +553,12 @@ namespace Caiqelle
                                     Services.GetRequiredService<StickyTextService>().RestoreSavedStickyTexts();
                                 }
 
-                                // ActionService（OCR 自動認識＆画面端ノッチ確認表示）を起動・連携
+                                // ActionService（UIA＋OCR ハイブリッド＆プロンプト検知＆画面端ノッチ確認表示）を起動・連携
                                 var actionService = Services.GetRequiredService<ActionService>();
                                 var actionHookService = Services.GetRequiredService<HookService>();
                                 var barManager = Services.GetRequiredService<CaiqelleBarManager>();
                                 actionService.IsPillCurrentlyVisible = () => barManager.IsActionVisible;
+                                actionHookService.OnRawKeyDown += actionService.HandleRawKeyDown;
                                 actionService.DetectionReady += (ctx) =>
                                 {
                                     uiQueue.TryEnqueue(() =>

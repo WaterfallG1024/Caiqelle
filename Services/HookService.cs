@@ -107,6 +107,11 @@ namespace Caiqelle.Services
         public event Action<CapturedKey>? OnKeyPressed;
 
         /// <summary>
+        /// フックで消費されなかった通常キー押下を非同期通知する（プロンプトトリガー検知用）
+        /// </summary>
+        public event Action<int, uint, bool, bool, bool, bool>? OnRawKeyDown;
+
+        /// <summary>
         /// ショートカット設定ダイアログ表示中に低レベルフックから直接キーを受け取るためのコールバック
         /// </summary>
         public Action<bool, bool, bool, bool, int>? KeyCaptureCallback { get; set; }
@@ -347,6 +352,19 @@ namespace Caiqelle.Services
                             DispatchKeyPressed(CapturedKey.ActionDismiss);
                             return (IntPtr)1;
                         }
+                    }
+                    // 8. 通常キー押下を非同期通知（プロンプトトリガー検知等、フックの入力処理をブロックしない）
+                    var rawHandler = OnRawKeyDown;
+                    if (rawHandler != null)
+                    {
+                        int capturedVk = vkCode;
+                        uint capturedScan = scanCode;
+                        bool s = isShift, c = isCtrl, a = isAlt, w = isWin;
+                        System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                        {
+                            try { rawHandler.Invoke(capturedVk, capturedScan, s, c, a, w); }
+                            catch (Exception ex) { Debug.WriteLine($"[HookService] OnRawKeyDown handler error: {ex.Message}"); }
+                        });
                     }
                 }
             }

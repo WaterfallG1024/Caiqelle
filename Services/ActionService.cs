@@ -7,26 +7,13 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Caiqelle.Services.Actions;
 
 namespace Caiqelle.Services
 {
-    public record DetectedActionField(
-        string FieldId,
-        string Label,
-        string MaskedValue,
-        string PlainValue,
-        Point TargetScreenPoint,
-        bool HasPlaceholder = false,
-        string SitePattern = "");
-
-    public record ActionDetectionContext(
-        IntPtr WindowHwnd,
-        string WindowTitle,
-        IReadOnlyList<DetectedActionField> Fields);
-
     /// <summary>
-    /// 画面のアクティブコンテキストを軽量監視し、フォーム等の入力欄を OCR 検出して
-    /// 確認用ピル UI 経由で安全に自動入力を実行するサービス
+    /// 画面のアクティブコンテキストを軽量監視し、UIA＋OCR ハイブリッドのフォーム検知、
+    /// プロンプト自動入力トリガー検知、エラー検知を実行するサービス
     /// </summary>
     public class ActionService : IDisposable
     {
@@ -55,7 +42,9 @@ namespace Caiqelle.Services
 
         private readonly HashSet<string> _dismissedContextKeys = new(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> _filledFieldIdsByContext = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _uiaVerifiedFilledIdsByContext = new(StringComparer.Ordinal);
         private readonly object _stateLock = new();
+        private readonly PromptTypingTracker _promptTypingTracker = new();
 
         private static readonly string[] BrowserProcessNames =
         {
@@ -130,10 +119,12 @@ namespace Caiqelle.Services
             {
                 _dismissedContextKeys.Clear();
                 _filledFieldIdsByContext.Clear();
+                _uiaVerifiedFilledIdsByContext.Clear();
                 _lastScannedScreenHash = 0;
                 _lastNotifiedContextKey = string.Empty;
                 _lastNotifiedFieldSignature = string.Empty;
             }
+            _promptTypingTracker.Clear();
         }
 
         /// <summary>
@@ -146,6 +137,80 @@ namespace Caiqelle.Services
             {
                 _dismissedContextKeys.Add(key);
             }
+            _promptTypingTracker.Clear();
+        }
+
+        /// <summary>
+        /// HookService からの生キー入力を受け取り、プロンプトトリガーの末尾一致を即時検知する
+        /// </summary>
+        public void HandleRawKeyDown(int vkCode, uint scanCode, bool isShift, bool isCtrl, bool isAlt, bool isWin)
+        {
+            if (_disposed) return;
+            if (!_settingsManager.IsActionAutoDetectEnabled || !_settingsManager.IsActionPromptExpandEnabled) return;
+            if (Volatile.Read(ref _isExecuting) == 1) return;
+
+            var snippets = _settingsManager.GetActionPromptSnippetsSnapshot();
+            if (snippets.Length == 0) return;
+
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero)
+            {
+                _promptTypingTracker.Clear();
+                return;
+            }
+
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == (uint)Environment.ProcessId || string.Equals(GetWindowClassName(hwnd), "#32770", StringComparison.Ordinal))
+            {
+                _promptTypingTracker.Clear();
+                return;
+            }
+
+            string? typedText = _promptTypingTracker.ProcessRawKey(hwnd, vkCode, scanCode, isShift, isCtrl, isAlt, isWin);
+            if (string.IsNullOrEmpty(typedText)) return;
+
+            string title = GetWindowTitle(hwnd);
+            if (string.IsNullOrWhiteSpace(title) || IsExcludedSystemDialogTitle(title)) return;
+
+            // まずサイト指定なし・タイトル一致を含めて超軽量に末尾一致チェック（非一致なら 0.01ms 未満で終了）
+            bool hasSiteSpecificSnippet = snippets.Any(s => !string.IsNullOrWhiteSpace(s.SitePattern));
+            string? activeUrl = hasSiteSpecificSnippet && IsBrowserProcess(pid) ? TryGetActiveBrowserUrl(hwnd) : null;
+
+            var match = PromptTriggerDetector.MatchTriggerFromText(typedText, hwnd, title, activeUrl, snippets);
+            if (match == null) return;
+
+            // トリガー一致を検知したらパスワード欄・アドレスバー除外チェックを非同期実施して即時ノッチ表示
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    if (_disposed || Volatile.Read(ref _isExecuting) == 1) return;
+                    if (await PromptTriggerDetector.IsFocusedElementRestrictedAsync())
+                    {
+                        _promptTypingTracker.Clear();
+                        return;
+                    }
+                    if (GetForegroundWindow() != hwnd) return;
+
+                    var promptCtx = new ActionDetectionContext(
+                        hwnd,
+                        title,
+                        Array.Empty<DetectedActionField>(),
+                        Kind: ActionKind.PromptExpand,
+                        PromptMatch: match);
+
+                    lock (_stateLock)
+                    {
+                        _lastNotifiedContextKey = BuildContextKey(hwnd, title);
+                        _lastNotifiedFieldSignature = $"prompt:{match.SnippetId}:{match.Trigger}";
+                    }
+                    DetectionReady?.Invoke(promptCtx);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[ActionService] HandleRawKeyDown prompt detect error: {ex.Message}");
+                }
+            });
         }
 
         /// <summary>
@@ -166,7 +231,13 @@ namespace Caiqelle.Services
         {
             if (_disposed) return;
             if (!_settingsManager.IsActionAutoDetectEnabled) return;
-            if (_settingsManager.GetActionMappingsSnapshot().Length == 0) return;
+
+            bool hasAnyFeature =
+                _settingsManager.GetActionMappingsSnapshot().Length > 0 ||
+                (_settingsManager.IsActionPromptExpandEnabled && _settingsManager.GetActionPromptSnippetsSnapshot().Length > 0) ||
+                _settingsManager.IsActionErrorAssistEnabled;
+            if (!hasAnyFeature) return;
+
             if (Volatile.Read(ref _isExecuting) == 1) return;
             if (IsPillCurrentlyVisible?.Invoke() == true) return;
 
@@ -233,25 +304,11 @@ namespace Caiqelle.Services
                 return null;
             }
 
-            if (_settingsManager.IsActionOnlyOnBrowsers && !IsBrowserProcess(pid))
-            {
-                NotifyContextChangedIfNeeded(string.Empty);
-                return null;
-            }
-
+            bool isBrowser = IsBrowserProcess(pid);
             string? activeUrl = null;
-            if (_settingsManager.IsActionUrlWhitelistEnabled || IsBrowserProcess(pid))
+            if (isBrowser || _settingsManager.IsActionUrlWhitelistEnabled)
             {
                 activeUrl = TryGetActiveBrowserUrl(hwnd);
-            }
-
-            if (_settingsManager.IsActionUrlWhitelistEnabled)
-            {
-                if (!IsUrlAllowedByWhitelist(activeUrl, _settingsManager.GetActionUrlWhitelistSnapshot()))
-                {
-                    NotifyContextChangedIfNeeded(string.Empty);
-                    return null;
-                }
             }
 
             string title = GetWindowTitle(hwnd);
@@ -292,12 +349,127 @@ namespace Caiqelle.Services
                 }
             }
 
+            // 1. 最優先・超軽量：入力中プロンプトトリガー検知（フォーカス中の要素のみ UIA 参照）
+            if (_settingsManager.IsActionPromptExpandEnabled)
+            {
+                var promptSnippets = _settingsManager.GetActionPromptSnippetsSnapshot();
+                if (promptSnippets.Length > 0)
+                {
+                    var promptMatch = await PromptTriggerDetector.DetectFocusedAsync(hwnd, title, activeUrl, promptSnippets);
+                    if (promptMatch != null)
+                    {
+                        string promptSig = $"prompt:{promptMatch.SnippetId}:{promptMatch.Trigger}";
+                        if (ShouldEmitNotification(force, contextKey, promptSig))
+                        {
+                            var promptCtx = new ActionDetectionContext(
+                                hwnd,
+                                title,
+                                Array.Empty<DetectedActionField>(),
+                                Kind: ActionKind.PromptExpand,
+                                PromptMatch: promptMatch);
+                            DetectionReady?.Invoke(promptCtx);
+                            return promptCtx;
+                        }
+                        return null;
+                    }
+                }
+            }
+
             if (!GetWindowRect(hwnd, out RECT rect)) return null;
             int width = rect.Right - rect.Left;
             int height = rect.Bottom - rect.Top;
             if (width < 200 || height < 200) return null;
 
             var bounds = new Rectangle(rect.Left, rect.Top, width, height);
+
+            // フォーム自動入力の対象条件を判定
+            var mappingSnapshot = _settingsManager.GetActionMappingsSnapshot();
+            bool canScanForm = mappingSnapshot.Length > 0
+                && (!_settingsManager.IsActionOnlyOnBrowsers || isBrowser)
+                && (!_settingsManager.IsActionUrlWhitelistEnabled ||
+                    IsUrlAllowedByWhitelist(activeUrl, _settingsManager.GetActionUrlWhitelistSnapshot()));
+
+            // 2. UI Automation 優先フォーム検知（成功すれば OCR を完全にスキップ）
+            if (canScanForm && _settingsManager.IsActionUiaHybridEnabled)
+            {
+                var uiaResult = await UiaFormDetector.DetectAsync(hwnd, title, bounds, mappingSnapshot, activeUrl);
+
+                // UIA で「実際に入力値が入っている」と観測できた項目を記録し、
+                // その後ユーザーが手作業で空に消した場合のみ再表示できるよう追跡する
+                lock (_stateLock)
+                {
+                    if (uiaResult.FilledFieldIds.Count > 0)
+                    {
+                        if (!_uiaVerifiedFilledIdsByContext.TryGetValue(contextKey, out var verifiedSet))
+                        {
+                            verifiedSet = new HashSet<string>(StringComparer.Ordinal);
+                            _uiaVerifiedFilledIdsByContext[contextKey] = verifiedSet;
+                        }
+                        foreach (var id in uiaResult.FilledFieldIds)
+                        {
+                            verifiedSet.Add(id);
+                        }
+                    }
+
+                    if (uiaResult.EmptyFields.Count > 0 &&
+                        _uiaVerifiedFilledIdsByContext.TryGetValue(contextKey, out var prevVerified) &&
+                        _filledFieldIdsByContext.TryGetValue(contextKey, out var prevFilled))
+                    {
+                        foreach (var emptyField in uiaResult.EmptyFields)
+                        {
+                            // さっきまで UIA で値が入っていた項目が今空になった → ユーザーが消したと判定して再表示許可
+                            if (prevVerified.Remove(emptyField.FieldId))
+                            {
+                                prevFilled.Remove(emptyField.FieldId);
+                            }
+                        }
+                    }
+                }
+
+                if (uiaResult.EmptyFields.Count > 0)
+                {
+                    var filteredUia = FilterAlreadyFilledFields(contextKey, uiaResult.EmptyFields, isFormScreen: true);
+                    if (filteredUia.Count > 0)
+                    {
+                        string uiaSig = "form:" + string.Join("|", filteredUia.Select(f => f.FieldId).OrderBy(id => id, StringComparer.Ordinal));
+                        if (ShouldEmitNotification(force, contextKey, uiaSig))
+                        {
+                            var uiaCtx = new ActionDetectionContext(hwnd, title, filteredUia, Kind: ActionKind.FormFill);
+                            DetectionReady?.Invoke(uiaCtx);
+                            return uiaCtx;
+                        }
+                        return null;
+                    }
+                }
+                else if (uiaResult.FilledFieldIds.Count > 0)
+                {
+                    // 全項目が UIA 上で入力済みであることを確認できた場合は、OCR での再検知・誤発火を防ぐためここで終了
+                    lock (_stateLock)
+                    {
+                        if (_lastNotifiedContextKey == contextKey)
+                        {
+                            _consecutiveZeroDetections++;
+                            if (_consecutiveZeroDetections >= 2)
+                            {
+                                _lastNotifiedFieldSignature = string.Empty;
+                            }
+                        }
+                    }
+                    if (!_settingsManager.IsActionErrorAssistEnabled)
+                    {
+                        return null;
+                    }
+                    canScanForm = false;
+                }
+            }
+
+            bool canScanError = _settingsManager.IsActionErrorAssistEnabled;
+            if (!canScanForm && !canScanError)
+            {
+                return null;
+            }
+
+            // 3. 画面差分チェック＋OCR フォールバック（フォーム検知 ＆ エラー検知を 1 回の OCR で実施）
             IReadOnlyList<OcrLineBox> lines;
             await _ocrBitmapSemaphore.WaitAsync();
             try
@@ -344,25 +516,87 @@ namespace Caiqelle.Services
                 return null;
             }
 
-            var mappingSnapshot = _settingsManager.GetActionMappingsSnapshot();
-            var detected = DetectFormFields(lines, title, bounds.Location, mappingSnapshot, activeUrl);
+            if (canScanForm)
+            {
+                var detected = DetectFormFields(lines, title, bounds.Location, mappingSnapshot, activeUrl);
 
-            // 同一コンテキストで既に自動入力済みの項目は、カーソル点滅や OCR 誤認識で再検知・重複入力されないよう除外
-            // （フォーム送信後などで一時的にフォーム外画面へ遷移した場合は履歴を自動クリア）
-            bool isFormScreen = (!string.IsNullOrWhiteSpace(title) &&
-                (title.Contains("Google フォーム", StringComparison.OrdinalIgnoreCase) ||
-                 title.Contains("Google Forms", StringComparison.OrdinalIgnoreCase))) ||
-                lines.Any(l => FormContextHints.Any(h => l.Text.Contains(h, StringComparison.OrdinalIgnoreCase)));
+                // 同一コンテキストで既に自動入力済みの項目は、カーソル点滅や OCR 誤認識で再検知・重複入力されないよう除外
+                // （フォーム送信後などで一時的にフォーム外画面へ遷移した場合は履歴を自動クリア）
+                bool isFormScreen = (!string.IsNullOrWhiteSpace(title) &&
+                    (title.Contains("Google フォーム", StringComparison.OrdinalIgnoreCase) ||
+                     title.Contains("Google Forms", StringComparison.OrdinalIgnoreCase))) ||
+                    lines.Any(l => FormContextHints.Any(h => l.Text.Contains(h, StringComparison.OrdinalIgnoreCase)));
 
+                detected = FilterAlreadyFilledFields(contextKey, detected, isFormScreen);
+
+#if DEBUG
+                WriteScanDiagnosticLog(title, bounds, lines, mappingSnapshot, detected);
+#endif
+                if (detected.Count > 0)
+                {
+                    string fieldSignature = "form:" + string.Join("|", detected.Select(f => f.FieldId).OrderBy(id => id, StringComparer.Ordinal));
+                    if (ShouldEmitNotification(force, contextKey, fieldSignature))
+                    {
+                        var context = new ActionDetectionContext(hwnd, title, detected, Kind: ActionKind.FormFill);
+                        DetectionReady?.Invoke(context);
+                        return context;
+                    }
+                    return null;
+                }
+            }
+
+            // 4. エラーメッセージ・スタックトレース検知
+            if (canScanError)
+            {
+                var errorMatch = ErrorContextDetector.DetectFromOcrLines(lines);
+                if (errorMatch != null)
+                {
+                    string errSig = $"error:{errorMatch.Signature}";
+                    if (ShouldEmitNotification(force, contextKey, errSig))
+                    {
+                        var errCtx = new ActionDetectionContext(
+                            hwnd,
+                            title,
+                            Array.Empty<DetectedActionField>(),
+                            Kind: ActionKind.ErrorAssist,
+                            ErrorMatch: errorMatch);
+                        DetectionReady?.Invoke(errCtx);
+                        return errCtx;
+                    }
+                    return null;
+                }
+            }
+
+            lock (_stateLock)
+            {
+                if (_lastNotifiedContextKey == contextKey)
+                {
+                    _consecutiveZeroDetections++;
+                    // 1回の OCR 揺らぎで即リセットされないよう、連続2回 0件を観測した場合のみリセット
+                    if (_consecutiveZeroDetections >= 2)
+                    {
+                        _lastNotifiedFieldSignature = string.Empty;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private IReadOnlyList<DetectedActionField> FilterAlreadyFilledFields(
+            string contextKey,
+            IReadOnlyList<DetectedActionField> detected,
+            bool isFormScreen)
+        {
             lock (_stateLock)
             {
                 if (!isFormScreen)
                 {
                     _filledFieldIdsByContext.Remove(contextKey);
+                    _uiaVerifiedFilledIdsByContext.Remove(contextKey);
+                    return detected;
                 }
-                else if (_filledFieldIdsByContext.TryGetValue(contextKey, out var filledIds) && filledIds.Count > 0)
+                if (_filledFieldIdsByContext.TryGetValue(contextKey, out var filledIds) && filledIds.Count > 0)
                 {
-                    // 「フォームをクリア」等で「回答を入力」プレースホルダーが明確に再出現した項目は入力済み履歴を自動解除
                     foreach (var f in detected)
                     {
                         if (f.HasPlaceholder)
@@ -370,49 +604,26 @@ namespace Caiqelle.Services
                             filledIds.Remove(f.FieldId);
                         }
                     }
-                    detected = detected.Where(f => !filledIds.Contains(f.FieldId)).ToList();
+                    return detected.Where(f => !filledIds.Contains(f.FieldId)).ToList();
                 }
             }
+            return detected;
+        }
 
-#if DEBUG
-            WriteScanDiagnosticLog(title, bounds, lines, mappingSnapshot, detected);
-#endif
-            if (detected.Count == 0)
+        private bool ShouldEmitNotification(bool force, string contextKey, string signature)
+        {
+            if (force) return true;
+            lock (_stateLock)
             {
-                lock (_stateLock)
+                _consecutiveZeroDetections = 0;
+                if (_lastNotifiedContextKey == contextKey && _lastNotifiedFieldSignature == signature)
                 {
-                    if (_lastNotifiedContextKey == contextKey)
-                    {
-                        _consecutiveZeroDetections++;
-                        // 1回の OCR 揺らぎで即リセットされないよう、連続2回 0件を観測した場合のみリセット
-                        if (_consecutiveZeroDetections >= 2)
-                        {
-                            _lastNotifiedFieldSignature = string.Empty;
-                        }
-                    }
+                    return false;
                 }
-                return null;
+                _lastNotifiedContextKey = contextKey;
+                _lastNotifiedFieldSignature = signature;
+                return true;
             }
-
-            string fieldSignature = string.Join("|", detected.Select(f => f.FieldId).OrderBy(id => id, StringComparer.Ordinal));
-            if (!force)
-            {
-                lock (_stateLock)
-                {
-                    _consecutiveZeroDetections = 0;
-                    if (_lastNotifiedContextKey == contextKey && _lastNotifiedFieldSignature == fieldSignature)
-                    {
-                        // 既に同じ項目セットを検知・通知済みのため繰り返し発火しない
-                        return null;
-                    }
-                    _lastNotifiedContextKey = contextKey;
-                    _lastNotifiedFieldSignature = fieldSignature;
-                }
-            }
-
-            var context = new ActionDetectionContext(hwnd, title, detected);
-            DetectionReady?.Invoke(context);
-            return context;
         }
 
         private bool NotifyContextChangedIfNeeded(string newKey)
@@ -434,6 +645,7 @@ namespace Caiqelle.Services
 
             if (changed)
             {
+                _promptTypingTracker.Clear();
                 ContextInvalidated?.Invoke();
             }
             return changed;
@@ -713,6 +925,13 @@ namespace Caiqelle.Services
         {
             if (string.IsNullOrWhiteSpace(text)) return false;
             return FormPlaceholderHints.Any(p => text.Contains(p, StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal static bool IsPlaceholderText(string text) => IsPlaceholderLine(text);
+
+        internal static int EvaluateKeywordMatchPublic(string rawLabel, string[] keywords)
+        {
+            return EvaluateKeywordMatch(NormalizeLabel(rawLabel), keywords, out _);
         }
 
         public static bool IsLikelyNonQuestionTitleOrSentence(string cleanLabel)
@@ -1076,81 +1295,12 @@ namespace Caiqelle.Services
             catch { }
             finally
             {
-                ReleaseComSafely(edits);
-                ReleaseComSafely(editCond);
-                ReleaseComSafely(root);
-                ReleaseComSafely(automation);
+                UiaInterop.ReleaseComSafely(edits);
+                UiaInterop.ReleaseComSafely(editCond);
+                UiaInterop.ReleaseComSafely(root);
+                UiaInterop.ReleaseComSafely(automation);
             }
             return null;
-        }
-
-        [ComImport, Guid("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IUIAutomation
-        {
-            void CompareElements();
-            void CompareRuntimeIds();
-            void GetRootElement();
-            [return: MarshalAs(UnmanagedType.Interface)]
-            IUIAutomationElement? ElementFromHandle(IntPtr hwnd);
-            void ElementFromPoint();
-            void GetFocusedElement();
-            void GetRootElementBuildCache();
-            void ElementFromHandleBuildCache();
-            void ElementFromPointBuildCache();
-            void GetFocusedElementBuildCache();
-            void CreateTreeWalker();
-            void GetControlViewWalker();
-            void GetContentViewWalker();
-            void GetRawViewWalker();
-            void GetRawViewCondition();
-            void GetControlViewCondition();
-            void GetContentViewCondition();
-            void CreateCacheRequest();
-            void CreateTrueCondition();
-            void CreateFalseCondition();
-            [return: MarshalAs(UnmanagedType.Interface)]
-            IUIAutomationCondition CreatePropertyCondition(int propertyId, object value);
-        }
-
-        [ComImport, Guid("352FFBA8-0973-437C-A61F-F64CAFD81DF9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IUIAutomationCondition { }
-
-        [ComImport, Guid("14314595-B4BC-4055-95F2-58F2E42C9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IUIAutomationElementArray
-        {
-            int Length { get; }
-            [return: MarshalAs(UnmanagedType.Interface)]
-            IUIAutomationElement? GetElement(int index);
-        }
-
-        [ComImport, Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IUIAutomationElement
-        {
-            void SetFocus();
-            void GetRuntimeId();
-            void FindFirst();
-            [return: MarshalAs(UnmanagedType.Interface)]
-            IUIAutomationElementArray? FindAll(int scope, IUIAutomationCondition condition);
-            void FindFirstBuildCache();
-            void FindAllBuildCache();
-            void BuildUpdatedCache();
-            void GetCurrentPropertyValue(int propertyId, [MarshalAs(UnmanagedType.Struct)] out object? retVal);
-            void GetCurrentPropertyValueEx();
-            void GetCachedPropertyValue();
-            void GetCachedPropertyValueEx();
-            [return: MarshalAs(UnmanagedType.Interface)]
-            object? GetCurrentPatternAs(int patternId, ref Guid riid);
-            [return: MarshalAs(UnmanagedType.Interface)]
-            object? GetCachedPatternAs(int patternId, ref Guid riid);
-            [return: MarshalAs(UnmanagedType.IUnknown)]
-            object? GetCurrentPattern(int patternId);
-        }
-
-        [ComImport, Guid("A94CD8B1-0844-4CD6-9D2D-640537AB39E9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IUIAutomationValuePattern
-        {
-            void SetValue([MarshalAs(UnmanagedType.BStr)] string val);
-            string CurrentValue { [return: MarshalAs(UnmanagedType.BStr)] get; }
         }
 
 #if DEBUG
@@ -1436,6 +1586,184 @@ namespace Caiqelle.Services
         }
 
         /// <summary>
+        /// 検知種別（フォーム自動入力 / プロンプト展開 / エラー支援）に応じたアクションを一元実行する
+        /// </summary>
+        public Task<bool> ExecuteActionAsync(ActionDetectionContext context, bool isSecondary = false)
+        {
+            if (context == null) return Task.FromResult(false);
+            return context.Kind switch
+            {
+                ActionKind.FormFill => ExecuteFillAsync(context),
+                ActionKind.PromptExpand => ExecutePromptExpandAsync(context),
+                ActionKind.ErrorAssist => ExecuteErrorAssistAsync(context, isSecondary),
+                _ => Task.FromResult(false)
+            };
+        }
+
+        /// <summary>
+        /// 入力中トリガー文字を Backspace で消去し、事前登録プロンプトをペースト展開する
+        /// </summary>
+        public async Task<bool> ExecutePromptExpandAsync(ActionDetectionContext context)
+        {
+            var match = context?.PromptMatch;
+            if (context == null || match == null || string.IsNullOrEmpty(match.PlainPrompt)) return false;
+            if (Interlocked.CompareExchange(ref _isExecuting, 1, 0) != 0) return false;
+
+            string? previousClipboardText = null;
+            bool hadPreviousText = false;
+            bool copiedPrompt = false;
+
+            try
+            {
+                // Alt + Enter 等で起動された場合、Alt / Ctrl / Shift が物理的に離されるのを待ってから入力を送出する
+                // （Alt 押下中に Backspace を送ると Undo 誤爆しトリガーが残るため）
+                await WaitForModifierKeysReleasedAsync(timeoutMs: 400);
+
+                IntPtr fg = GetForegroundWindow();
+                if (fg != context.WindowHwnd)
+                {
+                    SetForegroundWindow(context.WindowHwnd);
+                    await Task.Delay(80);
+                    fg = GetForegroundWindow();
+                }
+                else
+                {
+                    await Task.Delay(50);
+                }
+
+                if (fg != context.WindowHwnd)
+                {
+                    return false;
+                }
+
+                IntPtr ownHwnd = GetOwnOwnerHwnd();
+                if (_settingsManager.ActionRestoreClipboardAfterFill)
+                {
+                    (hadPreviousText, previousClipboardText) = TryGetClipboardText(ownHwnd);
+                }
+
+                if (!SetClipboardTextProtected(ownHwnd, match.PlainPrompt, excludeFromHistory: true))
+                {
+                    return false;
+                }
+                copiedPrompt = true;
+
+                // トリガー文字数分だけ Backspace を1文字ずつ確実に送出して消去する
+                await SendBackspaceCountAsync(match.TriggerLength);
+                await Task.Delay(50);
+
+                // UIA で末尾テキストが確認できる場合、日本語 IME 確定直後等でトリガーが残留していれば 1 回だけ補完消去する
+                string? afterTail = await PromptTriggerDetector.ReadFocusedElementTailTextAsync(128);
+                if (!string.IsNullOrEmpty(afterTail))
+                {
+                    string trimmedTail = afterTail.TrimEnd('\r', '\n');
+                    if (trimmedTail.EndsWith(match.Trigger, StringComparison.OrdinalIgnoreCase))
+                    {
+                        await SendBackspaceCountAsync(match.TriggerLength);
+                        await Task.Delay(50);
+                    }
+                }
+
+                if (GetForegroundWindow() != context.WindowHwnd)
+                {
+                    return false;
+                }
+
+                await SendCtrlVAsync();
+                await Task.Delay(90);
+
+                lock (_stateLock)
+                {
+                    _suppressScanUntilUtc = DateTime.UtcNow.AddMilliseconds(900);
+                    _lastScannedScreenHash = 0;
+                    _lastNotifiedContextKey = BuildContextKey(context.WindowHwnd, context.WindowTitle);
+                    // 同一ウィンドウで同じトリガーを連続利用できるよに署名はクリアする
+                    _lastNotifiedFieldSignature = string.Empty;
+                }
+                _promptTypingTracker.Clear();
+
+                _notificationService.ShowNotification($"プロンプト「{match.Title}」を展開しました", "\uE73E");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[ActionService] ExecutePromptExpand error: {ex.Message}");
+                return false;
+            }
+            finally
+            {
+                if (copiedPrompt)
+                {
+                    IntPtr ownHwnd = GetOwnOwnerHwnd();
+                    if (_settingsManager.ActionRestoreClipboardAfterFill)
+                    {
+                        bool restored = hadPreviousText && previousClipboardText != null &&
+                                        SetClipboardTextProtected(ownHwnd, previousClipboardText, excludeFromHistory: false);
+                        if (!restored)
+                        {
+                            ClearClipboard(ownHwnd);
+                        }
+                    }
+                    else
+                    {
+                        ClearClipboard(ownHwnd);
+                    }
+                }
+                Interlocked.Exchange(ref _isExecuting, 0);
+            }
+        }
+
+        /// <summary>
+        /// 検知したエラーのコピー（主ボタン）または Web 検索（副ボタン）を実行する
+        /// </summary>
+        public Task<bool> ExecuteErrorAssistAsync(ActionDetectionContext context, bool isSecondary)
+        {
+            var err = context?.ErrorMatch;
+            if (context == null || err == null) return Task.FromResult(false);
+
+            try
+            {
+                if (!isSecondary)
+                {
+                    IntPtr ownHwnd = GetOwnOwnerHwnd();
+                    if (!SetClipboardTextProtected(ownHwnd, err.CopyText, excludeFromHistory: false))
+                    {
+                        return Task.FromResult(false);
+                    }
+                    _notificationService.ShowNotification("エラー内容をクリップボードにコピーしました", "\uE8C8");
+                }
+                else
+                {
+                    string searchUrl = ErrorContextDetector.BuildSearchUrl(err.SanitizedSearchQuery, _settingsManager.ActionErrorSearchEngine);
+                    if (!Uri.TryCreate(searchUrl, UriKind.Absolute, out var uri) ||
+                        !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Task.FromResult(false);
+                    }
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = uri.AbsoluteUri,
+                        UseShellExecute = true
+                    });
+                    _notificationService.ShowNotification("エラーをブラウザで検索しました", "\uE721");
+                }
+
+                lock (_stateLock)
+                {
+                    _suppressScanUntilUtc = DateTime.UtcNow.AddMilliseconds(1500);
+                    _lastNotifiedContextKey = BuildContextKey(context.WindowHwnd, context.WindowTitle);
+                    _lastNotifiedFieldSignature = $"error:{err.Signature}";
+                }
+                return Task.FromResult(true);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[ActionService] ExecuteErrorAssist error: {ex.Message}");
+                return Task.FromResult(false);
+            }
+        }
+
+        /// <summary>
         /// ユーザーの承認後に、対象ウィンドウの同一性を再検証したうえで自動入力を実行する
         /// </summary>
         public async Task<bool> ExecuteFillAsync(ActionDetectionContext context)
@@ -1552,7 +1880,7 @@ namespace Caiqelle.Services
                     _suppressScanUntilUtc = DateTime.UtcNow.AddMilliseconds(1000);
                     _lastScannedScreenHash = 0;
                     _lastNotifiedContextKey = filledContextKey;
-                    _lastNotifiedFieldSignature = string.Join("|", context.Fields.Select(f => f.FieldId).OrderBy(id => id, StringComparer.Ordinal));
+                    _lastNotifiedFieldSignature = "form:" + string.Join("|", context.Fields.Select(f => f.FieldId).OrderBy(id => id, StringComparer.Ordinal));
 
                     if (!_filledFieldIdsByContext.TryGetValue(filledContextKey, out var filledSet))
                     {
@@ -1934,33 +2262,86 @@ namespace Caiqelle.Services
             SendInput(1, up, Marshal.SizeOf<INPUT>());
         }
 
+        private static async Task WaitForModifierKeysReleasedAsync(int timeoutMs)
+        {
+            const int VK_SHIFT = 0x10;
+            const int VK_CONTROL = 0x11;
+            const int VK_MENU = 0x12;
+
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                bool anyDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0
+                            || (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0
+                            || (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+                if (!anyDown)
+                {
+                    break;
+                }
+                await Task.Delay(15);
+            }
+        }
+
+        private static async Task SendBackspaceCountAsync(int count)
+        {
+            if (count <= 0) return;
+            const ushort VK_BACK = 0x08;
+            ushort scanBack = (ushort)MapVirtualKey(VK_BACK, 0);
+            int clamped = Math.Min(count, SettingsManager.MaxActionPromptTriggerLength);
+            for (int i = 0; i < clamped; i++)
+            {
+                var down = new INPUT[1];
+                down[0].type = INPUT_KEYBOARD;
+                down[0].U.ki.wVk = VK_BACK;
+                down[0].U.ki.wScan = scanBack;
+                SendInput(1, down, Marshal.SizeOf<INPUT>());
+
+                await Task.Delay(10);
+
+                var up = new INPUT[1];
+                up[0].type = INPUT_KEYBOARD;
+                up[0].U.ki.wVk = VK_BACK;
+                up[0].U.ki.wScan = scanBack;
+                up[0].U.ki.dwFlags = KEYEVENTF_KEYUP;
+                SendInput(1, up, Marshal.SizeOf<INPUT>());
+
+                await Task.Delay(14);
+            }
+        }
+
         private static async Task SendCtrlVAsync()
         {
             const ushort VK_CONTROL = 0x11;
             const ushort VK_V = 0x56;
+            ushort scanCtrl = (ushort)MapVirtualKey(VK_CONTROL, 0);
+            ushort scanV = (ushort)MapVirtualKey(VK_V, 0);
 
             var ctrlDown = new INPUT[1];
             ctrlDown[0].type = INPUT_KEYBOARD;
             ctrlDown[0].U.ki.wVk = VK_CONTROL;
+            ctrlDown[0].U.ki.wScan = scanCtrl;
             SendInput(1, ctrlDown, Marshal.SizeOf<INPUT>());
             try
             {
-                await Task.Delay(10);
+                await Task.Delay(15);
 
                 var vPress = new INPUT[2];
                 vPress[0].type = INPUT_KEYBOARD;
                 vPress[0].U.ki.wVk = VK_V;
+                vPress[0].U.ki.wScan = scanV;
                 vPress[1].type = INPUT_KEYBOARD;
                 vPress[1].U.ki.wVk = VK_V;
+                vPress[1].U.ki.wScan = scanV;
                 vPress[1].U.ki.dwFlags = KEYEVENTF_KEYUP;
                 SendInput(2, vPress, Marshal.SizeOf<INPUT>());
-                await Task.Delay(10);
+                await Task.Delay(15);
             }
             finally
             {
                 var ctrlUp = new INPUT[1];
                 ctrlUp[0].type = INPUT_KEYBOARD;
                 ctrlUp[0].U.ki.wVk = VK_CONTROL;
+                ctrlUp[0].U.ki.wScan = scanCtrl;
                 ctrlUp[0].U.ki.dwFlags = KEYEVENTF_KEYUP;
                 SendInput(1, ctrlUp, Marshal.SizeOf<INPUT>());
             }
@@ -2028,6 +2409,12 @@ namespace Caiqelle.Services
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
+        [DllImport("user32.dll")]
+        private static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool OpenClipboard(IntPtr hWndNewOwner);

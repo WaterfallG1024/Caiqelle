@@ -634,6 +634,132 @@ namespace Caiqelle.Views.Controls
             ViewModel.SelectedFolderSubTabIndex = sender.SelectedItem == FolderSubTabAudio ? 1 : 0;
         }
 
+        private void ActionSubTabBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+        {
+            if (sender.SelectedItem == null) return;
+            if (sender.SelectedItem == ActionSubTabPrompt)
+            {
+                ViewModel.SelectedActionSubTabIndex = 1;
+            }
+            else if (sender.SelectedItem == ActionSubTabError)
+            {
+                ViewModel.SelectedActionSubTabIndex = 2;
+            }
+            else
+            {
+                ViewModel.SelectedActionSubTabIndex = 0;
+            }
+        }
+
+        private async void EditActionPromptBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isModalDialogOpen || RootGrid.XamlRoot == null) return;
+            if (sender is not FrameworkElement fe || fe.Tag is not ActionPromptSnippet snippet) return;
+            _isModalDialogOpen = true;
+            try
+            {
+                var triggerBox = new TextBox
+                {
+                    Header = "トリガー文字",
+                    Text = snippet.Trigger,
+                    MaxLength = SettingsManager.MaxActionPromptTriggerLength,
+                    PlaceholderText = "例: /review"
+                };
+                var titleBox = new TextBox
+                {
+                    Header = "表示タイトル (任意)",
+                    Text = snippet.Title,
+                    MaxLength = SettingsManager.MaxActionPromptTitleLength,
+                    PlaceholderText = "例: コードレビュー"
+                };
+                var bodyBox = new TextBox
+                {
+                    Header = "プロンプト本文",
+                    Text = snippet.PlainPrompt,
+                    AcceptsReturn = true,
+                    TextWrapping = TextWrapping.Wrap,
+                    MinHeight = 96,
+                    MaxHeight = 200,
+                    MaxLength = SettingsManager.MaxActionPromptBodyLength
+                };
+                ScrollViewer.SetVerticalScrollBarVisibility(bodyBox, ScrollBarVisibility.Auto);
+
+                var siteBox = new TextBox
+                {
+                    Header = "対象サイト / アプリ名 (任意)",
+                    Text = snippet.SitePattern,
+                    MaxLength = SettingsManager.MaxActionKeywordsLength,
+                    PlaceholderText = "空欄で全アプリ対象"
+                };
+                var errorText = new TextBlock
+                {
+                    Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Visibility = Visibility.Collapsed
+                };
+
+                var panel = new StackPanel { Spacing = 10, MinWidth = 360 };
+                panel.Children.Add(triggerBox);
+                panel.Children.Add(titleBox);
+                panel.Children.Add(bodyBox);
+                panel.Children.Add(siteBox);
+                panel.Children.Add(errorText);
+
+                var dialog = new ContentDialog
+                {
+                    Title = "登録プロンプトの編集",
+                    Content = panel,
+                    PrimaryButtonText = "保存",
+                    CloseButtonText = "キャンセル",
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = RootGrid.XamlRoot,
+                    RequestedTheme = RootGrid.ActualTheme
+                };
+
+                dialog.PrimaryButtonClick += (_, args) =>
+                {
+                    if (!ViewModel.TryUpdateActionPromptSnippetDirect(snippet, triggerBox.Text, titleBox.Text, bodyBox.Text, siteBox.Text, out string err))
+                    {
+                        errorText.Text = err;
+                        errorText.Visibility = Visibility.Visible;
+                        args.Cancel = true;
+                    }
+                };
+
+                await dialog.ShowAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ManagementHubControl] EditActionPrompt error: {ex.Message}");
+            }
+            finally
+            {
+                _isModalDialogOpen = false;
+            }
+        }
+
+        private async void DeleteActionPromptBtn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (sender is FrameworkElement fe && fe.Tag is ActionPromptSnippet snippet)
+                {
+                    bool confirmed = await ShowConfirmDialogAsync(
+                        "登録プロンプトを削除しますか？",
+                        $"トリガー「{snippet.Trigger}」と登録されたプロンプト本文を削除します。この操作は元に戻せません。");
+                    if (confirmed)
+                    {
+                        ViewModel.DeleteActionPromptSnippetCommand.Execute(snippet);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ManagementHubControl] DeleteActionPrompt error: {ex.Message}");
+            }
+        }
+
         private async void RemoveFolderMappingBtn_Click(object sender, RoutedEventArgs e)
         {
             try

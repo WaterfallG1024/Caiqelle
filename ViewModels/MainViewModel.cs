@@ -628,6 +628,12 @@ namespace Caiqelle.ViewModels
                 OnPropertyChanged(nameof(CanAddActionMapping));
                 OnPropertyChanged(nameof(IsActionLimitReached));
             };
+            ActionPromptSnippets.CollectionChanged += (_, _) =>
+            {
+                OnPropertyChanged(nameof(ActionPromptCountText));
+                OnPropertyChanged(nameof(CanAddActionPromptSnippet));
+                OnPropertyChanged(nameof(IsActionPromptLimitReached));
+            };
             if (_updateService != null)
             {
                 _updateService.UpdateDownloaded += UpdateService_UpdateDownloaded;
@@ -777,6 +783,10 @@ namespace Caiqelle.ViewModels
                 IsActionOnlyOnBrowsers = _settings.IsActionOnlyOnBrowsers;
                 ActionRestoreClipboardAfterFill = _settings.ActionRestoreClipboardAfterFill;
                 IsActionUrlWhitelistEnabled = _settings.IsActionUrlWhitelistEnabled;
+                IsActionUiaHybridEnabled = _settings.IsActionUiaHybridEnabled;
+                IsActionPromptExpandEnabled = _settings.IsActionPromptExpandEnabled;
+                IsActionErrorAssistEnabled = _settings.IsActionErrorAssistEnabled;
+                SelectedActionErrorSearchEngineIndex = (int)_settings.ActionErrorSearchEngine;
                 ActionUrlWhitelist.Clear();
                 foreach (var url in _settings.ActionUrlWhitelist)
                 {
@@ -786,6 +796,11 @@ namespace Caiqelle.ViewModels
                 foreach (var actionItem in _settings.ActionMappings)
                 {
                     ActionMappings.Add(actionItem);
+                }
+                ActionPromptSnippets.Clear();
+                foreach (var snippet in _settings.ActionPromptSnippets)
+                {
+                    ActionPromptSnippets.Add(snippet);
                 }
 
                 OnPropertyChanged(nameof(RewindToggleShortcutText));
@@ -1678,6 +1693,169 @@ namespace Caiqelle.ViewModels
             if (_isInitializing) return;
             _settings.ActionRestoreClipboardAfterFill = value;
             _settings.SaveSettings();
+        }
+
+        // --- Action サブタブ・新機能設定 ---
+
+        [ObservableProperty]
+        public partial int SelectedActionSubTabIndex { get; set; }
+
+        public bool IsActionFormSubTabVisible => SelectedActionSubTabIndex == 0;
+        public bool IsActionPromptSubTabVisible => SelectedActionSubTabIndex == 1;
+        public bool IsActionErrorSubTabVisible => SelectedActionSubTabIndex == 2;
+
+        partial void OnSelectedActionSubTabIndexChanged(int value)
+        {
+            OnPropertyChanged(nameof(IsActionFormSubTabVisible));
+            OnPropertyChanged(nameof(IsActionPromptSubTabVisible));
+            OnPropertyChanged(nameof(IsActionErrorSubTabVisible));
+        }
+
+        [ObservableProperty]
+        public partial bool IsActionUiaHybridEnabled { get; set; } = true;
+
+        partial void OnIsActionUiaHybridEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsActionUiaHybridEnabled = value;
+            _settings.SaveSettings();
+            _actionService?.ClearCompletedHistory();
+        }
+
+        [ObservableProperty]
+        public partial bool IsActionPromptExpandEnabled { get; set; } = true;
+
+        partial void OnIsActionPromptExpandEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsActionPromptExpandEnabled = value;
+            _settings.SaveSettings();
+            _actionService?.ClearCompletedHistory();
+        }
+
+        [ObservableProperty]
+        public partial bool IsActionErrorAssistEnabled { get; set; } = true;
+
+        partial void OnIsActionErrorAssistEnabledChanged(bool value)
+        {
+            if (_isInitializing) return;
+            _settings.IsActionErrorAssistEnabled = value;
+            _settings.SaveSettings();
+            _actionService?.ClearCompletedHistory();
+        }
+
+        public ObservableCollection<string> ActionErrorSearchEngineOptions { get; } = new()
+        {
+            "Google",
+            "Bing",
+            "DuckDuckGo"
+        };
+
+        [ObservableProperty]
+        public partial int SelectedActionErrorSearchEngineIndex { get; set; }
+
+        partial void OnSelectedActionErrorSearchEngineIndexChanged(int value)
+        {
+            if (_isInitializing) return;
+            if (value >= 0 && value <= 2)
+            {
+                _settings.ActionErrorSearchEngine = (ActionErrorSearchEngine)value;
+                _settings.SaveSettings();
+            }
+        }
+
+        public ObservableCollection<ActionPromptSnippet> ActionPromptSnippets { get; } = new();
+
+        public string ActionPromptCountText => $"{ActionPromptSnippets.Count}/{SettingsManager.MaxActionPromptCount}";
+        public bool CanAddActionPromptSnippet => ActionPromptSnippets.Count < SettingsManager.MaxActionPromptCount;
+        public bool IsActionPromptLimitReached => !CanAddActionPromptSnippet;
+
+        [ObservableProperty]
+        public partial string NewPromptTrigger { get; set; } = string.Empty;
+
+        partial void OnNewPromptTriggerChanged(string value) => IsActionPromptValidationErrorOpen = false;
+
+        [ObservableProperty]
+        public partial string NewPromptTitle { get; set; } = string.Empty;
+
+        partial void OnNewPromptTitleChanged(string value) => IsActionPromptValidationErrorOpen = false;
+
+        [ObservableProperty]
+        public partial string NewPromptBody { get; set; } = string.Empty;
+
+        partial void OnNewPromptBodyChanged(string value) => IsActionPromptValidationErrorOpen = false;
+
+        [ObservableProperty]
+        public partial string NewPromptSitePattern { get; set; } = string.Empty;
+
+        partial void OnNewPromptSitePatternChanged(string value) => IsActionPromptValidationErrorOpen = false;
+
+        [ObservableProperty]
+        public partial bool IsActionPromptValidationErrorOpen { get; set; }
+
+        [ObservableProperty]
+        public partial string ActionPromptValidationErrorMessage { get; set; } = string.Empty;
+
+        [RelayCommand]
+        private void AddActionPromptSnippet()
+        {
+            IsActionPromptValidationErrorOpen = false;
+            if (!_settings.TryAddActionPromptSnippet(NewPromptTrigger, NewPromptTitle, NewPromptBody, NewPromptSitePattern, out string err))
+            {
+                ActionPromptValidationErrorMessage = err;
+                IsActionPromptValidationErrorOpen = true;
+                return;
+            }
+
+            ReloadActionPromptSnippets();
+            NewPromptTrigger = string.Empty;
+            NewPromptTitle = string.Empty;
+            NewPromptBody = string.Empty;
+            NewPromptSitePattern = string.Empty;
+            _actionService?.ClearCompletedHistory();
+        }
+
+        [RelayCommand]
+        private void DeleteActionPromptSnippet(ActionPromptSnippet? snippet)
+        {
+            if (snippet == null) return;
+            if (_settings.RemoveActionPromptSnippet(snippet.Id))
+            {
+                ReloadActionPromptSnippets();
+                _actionService?.ClearCompletedHistory();
+            }
+        }
+
+        public bool TryUpdateActionPromptSnippetDirect(
+            ActionPromptSnippet target,
+            string triggerInput,
+            string titleInput,
+            string bodyInput,
+            string sitePatternInput,
+            out string errorMessage)
+        {
+            if (target == null)
+            {
+                errorMessage = "編集対象のプロンプトが見つかりません。";
+                return false;
+            }
+
+            bool ok = _settings.TryUpdateActionPromptSnippet(target.Id, triggerInput, titleInput, bodyInput, sitePatternInput, out errorMessage);
+            if (ok)
+            {
+                ReloadActionPromptSnippets();
+                _actionService?.ClearCompletedHistory();
+            }
+            return ok;
+        }
+
+        private void ReloadActionPromptSnippets()
+        {
+            ActionPromptSnippets.Clear();
+            foreach (var s in _settings.GetActionPromptSnippetsSnapshot())
+            {
+                ActionPromptSnippets.Add(s);
+            }
         }
 
         [RelayCommand]

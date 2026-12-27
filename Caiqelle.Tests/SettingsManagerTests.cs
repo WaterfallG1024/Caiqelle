@@ -423,5 +423,80 @@ namespace Caiqelle.Tests
             Assert.StartsWith("𠮷", masked);
             Assert.Equal("𠮷•••", masked);
         }
+
+        [Fact]
+        public void ActionPromptSnippet_EncryptsWithDpapiAndPersistsAcrossReload()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqellePrompt_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var mgr = new SettingsManager(tempDir);
+                bool added = mgr.TryAddActionPromptSnippet(
+                    "/review",
+                    "コードレビュー",
+                    "機密プロンプト本文_SECRET_123",
+                    "",
+                    out string err);
+                Assert.True(added, err);
+
+                // 同じトリガー・対象範囲の重複は拒否されること
+                Assert.False(mgr.TryAddActionPromptSnippet("/review", "重複", "本文", "", out _));
+
+                // settings.json に平文本文がそのまま保存されていないこと（DPAPI 暗号化）
+                string rawJson = File.ReadAllText(Path.Combine(tempDir, "settings.json"));
+                Assert.DoesNotContain("機密プロンプト本文_SECRET_123", rawJson);
+                Assert.Contains("dpapi2:", rawJson);
+
+                // リロード後に復号して一致すること
+                var reloaded = new SettingsManager(tempDir);
+                var snapshot = reloaded.GetActionPromptSnippetsSnapshot();
+                Assert.Single(snapshot);
+                Assert.Equal("/review", snapshot[0].Trigger);
+                Assert.Equal("コードレビュー", snapshot[0].Title);
+                Assert.Equal("機密プロンプト本文_SECRET_123", snapshot[0].PlainPrompt);
+
+                // 更新・削除
+                Assert.True(reloaded.TryUpdateActionPromptSnippet(snapshot[0].Id, "/rev", "更新後", "新しい本文", "github.com", out _));
+                Assert.Equal("/rev", reloaded.GetActionPromptSnippetsSnapshot()[0].Trigger);
+                Assert.True(reloaded.RemoveActionPromptSnippet(snapshot[0].Id));
+                Assert.Empty(reloaded.GetActionPromptSnippetsSnapshot());
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void ActionRefreshSettings_PersistAcrossReload()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleActionRefresh_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var mgr = new SettingsManager(tempDir);
+                Assert.True(mgr.IsActionUiaHybridEnabled);
+                Assert.True(mgr.IsActionPromptExpandEnabled);
+                Assert.True(mgr.IsActionErrorAssistEnabled);
+                Assert.Equal(ActionErrorSearchEngine.Google, mgr.ActionErrorSearchEngine);
+
+                mgr.IsActionUiaHybridEnabled = false;
+                mgr.IsActionPromptExpandEnabled = false;
+                mgr.IsActionErrorAssistEnabled = false;
+                mgr.ActionErrorSearchEngine = ActionErrorSearchEngine.DuckDuckGo;
+                mgr.SaveSettings();
+
+                var reloaded = new SettingsManager(tempDir);
+                Assert.False(reloaded.IsActionUiaHybridEnabled);
+                Assert.False(reloaded.IsActionPromptExpandEnabled);
+                Assert.False(reloaded.IsActionErrorAssistEnabled);
+                Assert.Equal(ActionErrorSearchEngine.DuckDuckGo, reloaded.ActionErrorSearchEngine);
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
     }
 }

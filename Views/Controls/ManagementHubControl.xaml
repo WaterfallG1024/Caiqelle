@@ -633,18 +633,16 @@
                          </StackPanel>
                      </Grid>
 
-                    <!-- Action Tab (OCR フォーム自動認識＆自動入力設定) -->
+                    <!-- Action Tab (フォーム自動入力 / プロンプト自動入力 / エラー検知) -->
                     <Grid x:Name="ActionTab" Visibility="{x:Bind ViewModel.IsActionTabVisible, Mode=OneWay}">
                         <StackPanel Spacing="14">
-                            <InfoBar IsOpen="True"
-                                     IsClosable="False"
-                                     Severity="Warning"
-                                     Title="ベータ版機能"
-                                     Message="現在この機能はベータ版のため、予期せぬ動作を起こす可能性があります。" />
-
-                            <StackPanel Spacing="6">
-                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="フォーム自動認識 (Action)" Style="{StaticResource FluentSectionHeaderStyle}" VerticalAlignment="Center"/>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="4,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Action 設定" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
                                     <Border Background="{StaticResource FluentPrimaryBrush}"
                                             BorderThickness="0"
                                             CornerRadius="4"
@@ -653,46 +651,75 @@
                                         <TextBlock Text="Preview" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource FluentOnPrimaryBrush}" VerticalAlignment="Center"/>
                                     </Border>
                                 </StackPanel>
-                                <Border Style="{StaticResource FluentSettingsCardStyle}">
-                                    <StackPanel>
-                                        <Grid Padding="16,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock Text="フォームの自動認識と確認ピル表示" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
-                                                <TextBlock Text="フォームの入力欄を検知すると画面上部に確認ピルを表示します（フォームがない場合は無視）" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsActionAutoDetectEnabled, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
-                                        </Grid>
-                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
-                                        <Grid Padding="16,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock Text="ブラウザ表示中のみ認識" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
-                                                <TextBlock Text="Chrome / Edge / Firefox 等がアクティブな時だけ OCR スキャンします" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsActionOnlyOnBrowsers, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
-                                        </Grid>
-                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
-                                        <Grid Padding="16,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock Text="入力後にクリップボードを復元" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
-                                                <TextBlock Text="自動入力後は入力値を履歴に残さず元のクリップボードに戻します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.ActionRestoreClipboardAfterFill, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
-                                        </Grid>
+                                <SelectorBar Grid.Column="1"
+                                             x:Name="ActionSubTabBar"
+                                             SelectionChanged="ActionSubTabBar_SelectionChanged"
+                                             VerticalAlignment="Center">
+                                    <SelectorBarItem x:Name="ActionSubTabForm" Text="フォーム" IsSelected="True" />
+                                    <SelectorBarItem x:Name="ActionSubTabPrompt" Text="プロンプト" />
+                                    <SelectorBarItem x:Name="ActionSubTabError" Text="エラー検知" />
+                                </SelectorBar>
+                            </Grid>
+
+                            <!-- Action 共通マスタースイッチ -->
+                            <Border Style="{StaticResource FluentSettingsCardStyle}">
+                                <Grid Padding="16,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="Action 自動検知を有効にする" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                        <TextBlock Text="フォーム入力欄・プロンプトトリガー・エラーメッセージを検知し、CaiqelleBar ノッチからワンクリック実行します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                </Border>
-                            </StackPanel>
+                                    <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsActionAutoDetectEnabled, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- サブタブ 1: フォーム自動入力 -->
+                            <StackPanel Spacing="14" Visibility="{x:Bind ViewModel.IsActionFormSubTabVisible, Mode=OneWay}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="フォーム検知エンジン設定" Style="{StaticResource FluentSectionHeaderStyle}"/>
+                                    <Border Style="{StaticResource FluentSettingsCardStyle}">
+                                        <StackPanel>
+                                            <Grid Padding="16,12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                    <TextBlock Text="UI Automation 優先検知（高精度・省電力）" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="入力欄の構造を直接取得して誤検知と OCR 負荷を大幅に削減し、非対応画面のみ OCR へ自動切替します（パスワード欄は自動除外）" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsActionUiaHybridEnabled, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
+                                            </Grid>
+                                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
+                                            <Grid Padding="16,12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                    <TextBlock Text="ブラウザ表示中のみフォーム認識" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="Chrome / Edge / Firefox 等がアクティブな時だけフォームをスキャンします" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsActionOnlyOnBrowsers, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
+                                            </Grid>
+                                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
+                                            <Grid Padding="16,12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                    <TextBlock Text="入力後にクリップボードを復元" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="自動入力・プロンプト展開後は履歴に残さず元のクリップボードに戻します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.ActionRestoreClipboardAfterFill, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
 
                             <StackPanel Spacing="6">
                                 <TextBlock Text="URL ホワイトリスト設定" Style="{StaticResource FluentSectionHeaderStyle}"/>
@@ -885,6 +912,184 @@
                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                        TextWrapping="Wrap" />
                                         </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                            </StackPanel>
+
+                            <!-- サブタブ 2: プロンプト自動入力 -->
+                            <StackPanel Spacing="14" Visibility="{x:Bind ViewModel.IsActionPromptSubTabVisible, Mode=OneWay}">
+                                <Border Style="{StaticResource FluentSettingsCardStyle}">
+                                    <Grid Padding="16,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="入力中トリガー文字からプロンプト自動入力" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                            <TextBlock Text="任意の入力欄で登録トリガー（例: /review）を入力するとノッチに表示され、クリックまたは Alt + Enter で本文へ置換します" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsActionPromptExpandEnabled, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Spacing="6">
+                                    <Grid Margin="4,0,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="事前登録プロンプト一覧" Style="{StaticResource FluentSectionHeaderStyle}" VerticalAlignment="Center" />
+                                        <Border Grid.Column="1"
+                                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                                CornerRadius="{StaticResource RadiusMedium}"
+                                                Padding="8,3"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind ViewModel.ActionPromptCountText, Mode=OneWay}"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Border>
+                                    </Grid>
+                                    <Border Style="{StaticResource FluentSettingsCardStyle}" Padding="16,12">
+                                        <StackPanel Spacing="10">
+                                            <InfoBar IsOpen="{x:Bind ViewModel.IsActionPromptValidationErrorOpen, Mode=TwoWay}"
+                                                     Message="{x:Bind ViewModel.ActionPromptValidationErrorMessage, Mode=OneWay}"
+                                                     Severity="Warning" />
+                                            <StackPanel Spacing="8">
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="150" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBox Grid.Column="0"
+                                                             PlaceholderText="トリガー (例: /review)"
+                                                             MaxLength="32"
+                                                             IsEnabled="{x:Bind ViewModel.CanAddActionPromptSnippet, Mode=OneWay}"
+                                                             Text="{x:Bind ViewModel.NewPromptTrigger, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                    <TextBox Grid.Column="1"
+                                                             PlaceholderText="表示タイトル (任意: 例 コードレビュー)"
+                                                             MaxLength="80"
+                                                             IsEnabled="{x:Bind ViewModel.CanAddActionPromptSnippet, Mode=OneWay}"
+                                                             Text="{x:Bind ViewModel.NewPromptTitle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                </Grid>
+                                                <TextBox PlaceholderText="展開するプロンプト本文（複数行可・暗号化保存）"
+                                                         AcceptsReturn="True"
+                                                         TextWrapping="Wrap"
+                                                         MinHeight="72"
+                                                         MaxHeight="140"
+                                                         MaxLength="8000"
+                                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                                         IsEnabled="{x:Bind ViewModel.CanAddActionPromptSnippet, Mode=OneWay}"
+                                                         Text="{x:Bind ViewModel.NewPromptBody, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBox Grid.Column="0"
+                                                             PlaceholderText="対象サイト / アプリ名 (任意: 空欄で全アプリ対象)"
+                                                             MaxLength="200"
+                                                             IsEnabled="{x:Bind ViewModel.CanAddActionPromptSnippet, Mode=OneWay}"
+                                                             Text="{x:Bind ViewModel.NewPromptSitePattern, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                    <Button Grid.Column="1"
+                                                            Content="追加"
+                                                            Style="{StaticResource FluentFilledPrimaryButtonStyle}"
+                                                            IsEnabled="{x:Bind ViewModel.CanAddActionPromptSnippet, Mode=OneWay}"
+                                                            Command="{x:Bind ViewModel.AddActionPromptSnippetCommand}" />
+                                                </Grid>
+                                            </StackPanel>
+
+                                            <TextBlock Text="登録上限（50件）に達しています。新しく追加するには不要な項目を削除してください。"
+                                                       Visibility="{x:Bind ViewModel.IsActionPromptLimitReached, Mode=OneWay}"
+                                                       FontSize="12"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+
+                                            <ItemsControl ItemsSource="{x:Bind ViewModel.ActionPromptSnippets}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="services:ActionPromptSnippet">
+                                                        <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="{StaticResource RadiusMedium}"
+                                                                Padding="12,8"
+                                                                Margin="0,3">
+                                                            <Grid ColumnSpacing="8">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Grid.Column="0" Background="{StaticResource FluentPrimaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{x:Bind Trigger}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource FluentOnPrimaryBrush}" />
+                                                                </Border>
+                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{x:Bind DisplayTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                                    <TextBlock Text="{x:Bind PromptPreview}" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                                </StackPanel>
+                                                                <Border Grid.Column="2" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{x:Bind SiteDisplayText}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" MaxWidth="110" TextTrimming="CharacterEllipsis" />
+                                                                </Border>
+                                                                <Button Grid.Column="3"
+                                                                        Style="{StaticResource FluentIconButtonStyle}"
+                                                                        Width="28" Height="28"
+                                                                        Tag="{x:Bind}"
+                                                                        Click="EditActionPromptBtn_Click"
+                                                                        ToolTipService.ToolTip="編集">
+                                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE70F;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                                </Button>
+                                                                <Button Grid.Column="4"
+                                                                        Style="{StaticResource FluentIconButtonStyle}"
+                                                                        Width="28" Height="28"
+                                                                        Tag="{x:Bind}"
+                                                                        Click="DeleteActionPromptBtn_Click"
+                                                                        ToolTipService.ToolTip="削除">
+                                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74D;" FontSize="13" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                                                                </Button>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- サブタブ 3: エラーメッセージ・スタックトレース検知 -->
+                            <StackPanel Spacing="14" Visibility="{x:Bind ViewModel.IsActionErrorSubTabVisible, Mode=OneWay}">
+                                <Border Style="{StaticResource FluentSettingsCardStyle}">
+                                    <StackPanel>
+                                        <Grid Padding="16,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock Text="エラーメッセージ・スタックトレース検知" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                <TextBlock Text="画面上のコンパイルエラー・例外・エラーコードを検知し、ノッチからワンクリックでコピーまたは Web 検索できます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IsActionErrorAssistEnabled, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Center" OnContent="" OffContent="" MinWidth="0"/>
+                                        </Grid>
+                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
+                                        <Grid Padding="16,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock Text="エラー検索エンジン" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                <TextBlock Text="検索クエリ内のユーザー名やトークンは自動的にマスクされてから検索されます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ComboBox Grid.Column="1"
+                                                      Width="140"
+                                                      VerticalAlignment="Center"
+                                                      ItemsSource="{x:Bind ViewModel.ActionErrorSearchEngineOptions}"
+                                                      SelectedIndex="{x:Bind ViewModel.SelectedActionErrorSearchEngineIndex, Mode=TwoWay}" />
+                                        </Grid>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

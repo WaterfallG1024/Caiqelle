@@ -623,5 +623,122 @@ namespace Caiqelle.Tests
             // 編集対象自身は除外されること
             Assert.False(ActionService.TryFindDuplicateActionKeyword(existing, existing[0], "名前, 氏名", "", out _));
         }
+
+        [Fact]
+        public void PromptTriggerDetector_MatchesTriggerAtEndWithWordBoundaryAndExcludesPassword()
+        {
+            var snippets = new List<ActionPromptSnippet>
+            {
+                new() { Id = "p1", Trigger = "/review", Title = "コードレビュー", PlainPrompt = "以下のコードをレビューしてください。", SitePattern = "" },
+                new() { Id = "p2", Trigger = "/review", Title = "GitHubレビュー", PlainPrompt = "PR差分をレビューしてください。", SitePattern = "github.com" }
+            };
+
+            // 行頭・空白直後の一致
+            var m1 = Caiqelle.Services.Actions.PromptTriggerDetector.MatchTriggerFromText(
+                "/review", new IntPtr(1), "メモ帳", null, snippets);
+            Assert.NotNull(m1);
+            Assert.Equal("p1", m1!.SnippetId);
+            Assert.Equal("コードレビュー", m1.Title);
+
+            var m2 = Caiqelle.Services.Actions.PromptTriggerDetector.MatchTriggerFromText(
+                "この件について /review", new IntPtr(1), "メモ帳", null, snippets);
+            Assert.NotNull(m2);
+            Assert.Equal("p1", m2!.SnippetId);
+
+            // URL や英単語の途中は単語境界チェックで誤爆しないこと
+            var mUrl = Caiqelle.Services.Actions.PromptTriggerDetector.MatchTriggerFromText(
+                "https://example.com/review", new IntPtr(1), "Chrome", "https://example.com", snippets);
+            Assert.Null(mUrl);
+
+            // パスワード欄は必ず除外されること
+            var mPwd = Caiqelle.Services.Actions.PromptTriggerDetector.MatchTriggerFromText(
+                "/review", new IntPtr(1), "Chrome", null, snippets, isPasswordField: true);
+            Assert.Null(mPwd);
+
+            // 対象サイト一致時はサイト固有スニペットが優先されること
+            var mSite = Caiqelle.Services.Actions.PromptTriggerDetector.MatchTriggerFromText(
+                "/review", new IntPtr(1), "Pull Request - Google Chrome", "https://github.com/org/repo/pull/1", snippets);
+            Assert.NotNull(mSite);
+            Assert.Equal("p2", mSite!.SnippetId);
+            Assert.Equal("GitHubレビュー", mSite.Title);
+        }
+
+        [Fact]
+        public void ErrorContextDetector_DetectsCompilerExceptionHResultAndSanitizesPii()
+        {
+            // 1. C# コンパイルエラー検知＋パス内ユーザー名マスク
+            var csErr = Caiqelle.Services.Actions.ErrorContextDetector.DetectFromTexts(new[]
+            {
+                @"C:\Users\secretuser\repo\Program.cs(42,10): error CS0103: 現在のコンテキストに 'foo' は存在しません"
+            });
+            Assert.NotNull(csErr);
+            Assert.Equal("CS0103", csErr!.ErrorCode);
+            Assert.DoesNotContain("secretuser", csErr.SanitizedSearchQuery, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("<path>\\", csErr.SanitizedSearchQuery);
+
+            // 2. 例外＋スタックトレース収集
+            var exErr = Caiqelle.Services.Actions.ErrorContextDetector.DetectFromTexts(new[]
+            {
+                "Unhandled exception.",
+                "System.NullReferenceException: Object reference not set to an instance of an object.",
+                "   at MyApp.MainViewModel.Load() in C:\\Users\\alice\\dev\\Main.cs:line 12",
+                "   at MyApp.Program.Main()"
+            });
+            Assert.NotNull(exErr);
+            Assert.Equal("System.NullReferenceException", exErr!.ErrorCode);
+            Assert.Contains("at MyApp.MainViewModel.Load()", exErr.CopyText);
+            Assert.Contains("at MyApp.Program.Main()", exErr.CopyText);
+
+            // 3. HRESULT 検知
+            var hrErr = Caiqelle.Services.Actions.ErrorContextDetector.DetectFromTexts(new[]
+            {
+                "COM call failed with HRESULT 0x80070005 (E_ACCESSDENIED)"
+            });
+            Assert.NotNull(hrErr);
+            Assert.Equal("0x80070005", hrErr!.ErrorCode);
+
+            // 4. メール・トークンマスクおよび検索 URL 生成
+            string sanitized = Caiqelle.Services.Actions.ErrorContextDetector.SanitizeForSearch(
+                @"Error for alice@example.com with sk-1234567890abcdef1234 in C:\Users\alice\app.cs");
+            Assert.DoesNotContain("alice", sanitized, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("sk-1234567890abcdef1234", sanitized);
+
+            Assert.StartsWith("https://www.google.com/search?q=", Caiqelle.Services.Actions.ErrorContextDetector.BuildSearchUrl("CS0103", ActionErrorSearchEngine.Google));
+            Assert.StartsWith("https://www.bing.com/search?q=", Caiqelle.Services.Actions.ErrorContextDetector.BuildSearchUrl("CS0103", ActionErrorSearchEngine.Bing));
+            Assert.StartsWith("https://duckduckgo.com/?q=", Caiqelle.Services.Actions.ErrorContextDetector.BuildSearchUrl("CS0103", ActionErrorSearchEngine.DuckDuckGo));
+        }
+
+        [Fact]
+        public void PromptTypingTracker_TracksCharactersHandlesBackspaceAndResetsOnWindowChange()
+        {
+            var tracker = new Caiqelle.Services.Actions.PromptTypingTracker();
+            var hwnd1 = new IntPtr(100);
+            var hwnd2 = new IntPtr(200);
+
+            foreach (char c in "hello /revie")
+            {
+                tracker.FeedCharacter(hwnd1, c);
+            }
+            tracker.FeedCharacter(hwnd1, 'x');
+            tracker.FeedBackspace(hwnd1);
+            string latest = tracker.FeedCharacter(hwnd1, 'w');
+            Assert.Equal("hello /review", latest);
+
+            var snippets = new List<ActionPromptSnippet>
+            {
+                new() { Id = "p1", Trigger = "/review", Title = "レビュー", PlainPrompt = "本文" }
+            };
+            var match = Caiqelle.Services.Actions.PromptTriggerDetector.MatchTriggerFromText(latest, hwnd1, "メモ帳", null, snippets);
+            Assert.NotNull(match);
+            Assert.Equal("/review", match!.Trigger);
+
+            // ウィンドウ切替でバッファが自動リセットされること
+            Assert.Equal(string.Empty, tracker.GetCurrentText(hwnd2));
+
+            // Clear で消去されること
+            tracker.FeedCharacter(hwnd1, 'a');
+            tracker.Clear();
+            Assert.Equal(string.Empty, tracker.GetCurrentText(hwnd1));
+        }
     }
 }

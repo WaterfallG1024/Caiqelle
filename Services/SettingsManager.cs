@@ -59,6 +59,53 @@ namespace Caiqelle.Services
     }
 
     /// <summary>
+    /// Action エラー検知時の Web 検索エンジン
+    /// </summary>
+    public enum ActionErrorSearchEngine
+    {
+        Google = 0,
+        Bing = 1,
+        DuckDuckGo = 2
+    }
+
+    /// <summary>
+    /// Action プロンプト自動入力用のトリガー・本文定義
+    /// </summary>
+    public class ActionPromptSnippet
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N");
+        public string Trigger { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string EncryptedPrompt { get; set; } = string.Empty;
+        public string SitePattern { get; set; } = string.Empty;
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string PlainPrompt
+        {
+            get => DpapiHelper.Unprotect(EncryptedPrompt);
+            set => EncryptedPrompt = DpapiHelper.Protect(value);
+        }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string PromptPreview
+        {
+            get
+            {
+                string plain = PlainPrompt;
+                if (string.IsNullOrWhiteSpace(plain)) return string.Empty;
+                string singleLine = plain.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim();
+                return singleLine.Length > 60 ? singleLine[..60] + "..." : singleLine;
+            }
+        }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? Trigger : Title;
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string SiteDisplayText => string.IsNullOrWhiteSpace(SitePattern) ? "全アプリ" : SitePattern;
+    }
+
+    /// <summary>
     /// メインウィンドウ（統合フローティングハブ）の表示位置
     /// </summary>
     public enum QuickAccessWindowPosition
@@ -148,6 +195,11 @@ namespace Caiqelle.Services
         public bool IsActionUrlWhitelistEnabled { get; set; } = true;
         public List<string> ActionUrlWhitelist { get; set; } = new();
         public List<ActionFieldMapping> ActionMappings { get; set; } = new();
+        public bool IsActionUiaHybridEnabled { get; set; } = true;
+        public bool IsActionPromptExpandEnabled { get; set; } = true;
+        public bool IsActionErrorAssistEnabled { get; set; } = true;
+        public ActionErrorSearchEngine ActionErrorSearchEngine { get; set; } = ActionErrorSearchEngine.Google;
+        public List<ActionPromptSnippet> ActionPromptSnippets { get; set; } = new();
         public ShortcutBinding RewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultRewindToggle();
         public ShortcutBinding AudioRewindToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultAudioRewindToggle();
         public ShortcutBinding CaiqelleBarToggleShortcut { get; set; } = ShortcutBinding.CreateDefaultCaiqelleBarToggle();
@@ -302,6 +354,11 @@ namespace Caiqelle.Services
         public const int MaxActionMappingCount = 50;
         public const int MaxActionKeywordsLength = 200;
         public const int MaxActionValueLength = 300;
+        public const int MaxActionPromptCount = 50;
+        public const int MinActionPromptTriggerLength = 2;
+        public const int MaxActionPromptTriggerLength = 32;
+        public const int MaxActionPromptTitleLength = 80;
+        public const int MaxActionPromptBodyLength = 8000;
         public const int MaxStickyTextCount = 20;
         public const int MaxStickyTextBodyLength = 3000;
         private SettingsData _data;
@@ -496,12 +553,175 @@ namespace Caiqelle.Services
 
         public List<ActionFieldMapping> ActionMappings => _data.ActionMappings;
 
+        public bool IsActionUiaHybridEnabled
+        {
+            get => _data.IsActionUiaHybridEnabled;
+            set => _data.IsActionUiaHybridEnabled = value;
+        }
+
+        public bool IsActionPromptExpandEnabled
+        {
+            get => _data.IsActionPromptExpandEnabled;
+            set => _data.IsActionPromptExpandEnabled = value;
+        }
+
+        public bool IsActionErrorAssistEnabled
+        {
+            get => _data.IsActionErrorAssistEnabled;
+            set => _data.IsActionErrorAssistEnabled = value;
+        }
+
+        public ActionErrorSearchEngine ActionErrorSearchEngine
+        {
+            get => _data.ActionErrorSearchEngine;
+            set => _data.ActionErrorSearchEngine = Enum.IsDefined(typeof(ActionErrorSearchEngine), value)
+                ? value
+                : ActionErrorSearchEngine.Google;
+        }
+
+        public List<ActionPromptSnippet> ActionPromptSnippets => _data.ActionPromptSnippets;
+
         public ActionFieldMapping[] GetActionMappingsSnapshot()
         {
             lock (_saveLock)
             {
                 return _data.ActionMappings.ToArray();
             }
+        }
+
+        public ActionPromptSnippet[] GetActionPromptSnippetsSnapshot()
+        {
+            lock (_saveLock)
+            {
+                return _data.ActionPromptSnippets.ToArray();
+            }
+        }
+
+        public bool TryAddActionPromptSnippet(string triggerInput, string titleInput, string plainPromptInput, string sitePatternInput, out string errorMessage)
+        {
+            errorMessage = string.Empty;
+            string trigger = (triggerInput ?? string.Empty).Trim();
+            string title = (titleInput ?? string.Empty).Trim();
+            string body = plainPromptInput ?? string.Empty;
+            string site = (sitePatternInput ?? string.Empty).Trim();
+
+            if (!ValidatePromptSnippetInput(trigger, title, body, site, excludingId: null, out errorMessage))
+            {
+                return false;
+            }
+
+            lock (_saveLock)
+            {
+                if (_data.ActionPromptSnippets.Count >= MaxActionPromptCount)
+                {
+                    errorMessage = $"登録できるプロンプトの上限（{MaxActionPromptCount}件）に達しています。";
+                    return false;
+                }
+
+                var snippet = new ActionPromptSnippet
+                {
+                    Trigger = trigger,
+                    Title = title,
+                    SitePattern = site,
+                    PlainPrompt = body
+                };
+                _data.ActionPromptSnippets.Add(snippet);
+            }
+            SaveSettings();
+            return true;
+        }
+
+        public bool TryUpdateActionPromptSnippet(string id, string triggerInput, string titleInput, string plainPromptInput, string sitePatternInput, out string errorMessage)
+        {
+            errorMessage = string.Empty;
+            string trigger = (triggerInput ?? string.Empty).Trim();
+            string title = (titleInput ?? string.Empty).Trim();
+            string body = plainPromptInput ?? string.Empty;
+            string site = (sitePatternInput ?? string.Empty).Trim();
+
+            if (!ValidatePromptSnippetInput(trigger, title, body, site, excludingId: id, out errorMessage))
+            {
+                return false;
+            }
+
+            lock (_saveLock)
+            {
+                var target = _data.ActionPromptSnippets.Find(s => string.Equals(s.Id, id, StringComparison.Ordinal));
+                if (target == null)
+                {
+                    errorMessage = "編集対象のプロンプトが見つかりません。";
+                    return false;
+                }
+                target.Trigger = trigger;
+                target.Title = title;
+                target.SitePattern = site;
+                target.PlainPrompt = body;
+            }
+            SaveSettings();
+            return true;
+        }
+
+        public bool RemoveActionPromptSnippet(string id)
+        {
+            bool removed;
+            lock (_saveLock)
+            {
+                removed = _data.ActionPromptSnippets.RemoveAll(s => string.Equals(s.Id, id, StringComparison.Ordinal)) > 0;
+            }
+            if (removed)
+            {
+                SaveSettings();
+            }
+            return removed;
+        }
+
+        private bool ValidatePromptSnippetInput(string trigger, string title, string body, string site, string? excludingId, out string errorMessage)
+        {
+            errorMessage = string.Empty;
+            if (trigger.Length < MinActionPromptTriggerLength || trigger.Length > MaxActionPromptTriggerLength)
+            {
+                errorMessage = $"トリガー文字は {MinActionPromptTriggerLength}〜{MaxActionPromptTriggerLength} 文字で入力してください。";
+                return false;
+            }
+            if (System.Linq.Enumerable.Any(trigger, c => char.IsWhiteSpace(c) || char.IsControl(c)))
+            {
+                errorMessage = "トリガー文字に空白や制御文字は使用できません。";
+                return false;
+            }
+            if (title.Length > MaxActionPromptTitleLength)
+            {
+                errorMessage = $"タイトルは {MaxActionPromptTitleLength} 文字以内で入力してください。";
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                errorMessage = "プロンプト本文を入力してください。";
+                return false;
+            }
+            if (body.Length > MaxActionPromptBodyLength)
+            {
+                errorMessage = $"プロンプト本文は {MaxActionPromptBodyLength} 文字以内で入力してください。";
+                return false;
+            }
+            if (site.Length > MaxActionKeywordsLength)
+            {
+                errorMessage = $"対象サイト／アプリ名は {MaxActionKeywordsLength} 文字以内で入力してください。";
+                return false;
+            }
+
+            lock (_saveLock)
+            {
+                bool duplicate = _data.ActionPromptSnippets.Exists(s =>
+                    !string.Equals(s.Id, excludingId, StringComparison.Ordinal) &&
+                    string.Equals(s.Trigger, trigger, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(s.SitePattern ?? string.Empty, site, StringComparison.OrdinalIgnoreCase));
+                if (duplicate)
+                {
+                    errorMessage = $"トリガー '{trigger}' は同じ対象範囲ですでに登録されています。";
+                    return false;
+                }
+            }
+            return true;
         }
 
         public string[] GetActionUrlWhitelistSnapshot()
@@ -916,6 +1136,49 @@ namespace Caiqelle.Services
                         m.EncryptedValue = DpapiHelper.Protect(plain);
                     }
                 }
+            }
+
+            data.ActionPromptSnippets ??= new List<ActionPromptSnippet>();
+            data.ActionPromptSnippets.RemoveAll(s => s == null);
+            if (data.ActionPromptSnippets.Count > MaxActionPromptCount)
+            {
+                data.ActionPromptSnippets.RemoveRange(MaxActionPromptCount, data.ActionPromptSnippets.Count - MaxActionPromptCount);
+            }
+            foreach (var s in data.ActionPromptSnippets)
+            {
+                if (string.IsNullOrWhiteSpace(s.Id)) s.Id = Guid.NewGuid().ToString("N");
+                s.Trigger = (s.Trigger ?? string.Empty).Trim();
+                if (s.Trigger.Length > MaxActionPromptTriggerLength)
+                {
+                    s.Trigger = s.Trigger[..MaxActionPromptTriggerLength];
+                }
+                s.Title = (s.Title ?? string.Empty).Trim();
+                if (s.Title.Length > MaxActionPromptTitleLength)
+                {
+                    s.Title = s.Title[..MaxActionPromptTitleLength];
+                }
+                s.SitePattern = (s.SitePattern ?? string.Empty).Trim();
+                if (s.SitePattern.Length > MaxActionKeywordsLength)
+                {
+                    s.SitePattern = s.SitePattern[..MaxActionKeywordsLength];
+                }
+                s.EncryptedPrompt ??= string.Empty;
+                if (!string.IsNullOrEmpty(s.EncryptedPrompt) && !s.EncryptedPrompt.StartsWith("dpapi2:", StringComparison.Ordinal))
+                {
+                    string plain = DpapiHelper.Unprotect(s.EncryptedPrompt);
+                    if (!string.IsNullOrEmpty(plain))
+                    {
+                        if (plain.Length > MaxActionPromptBodyLength)
+                        {
+                            plain = plain[..MaxActionPromptBodyLength];
+                        }
+                        s.EncryptedPrompt = DpapiHelper.Protect(plain);
+                    }
+                }
+            }
+            if (!Enum.IsDefined(typeof(ActionErrorSearchEngine), data.ActionErrorSearchEngine))
+            {
+                data.ActionErrorSearchEngine = ActionErrorSearchEngine.Google;
             }
 
             if (!string.IsNullOrWhiteSpace(data.AutoExportTranscriptFolderPath)

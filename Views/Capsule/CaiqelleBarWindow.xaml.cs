@@ -672,8 +672,24 @@ namespace Caiqelle.Views.Capsule
             _actionHookService = hookService;
             _hasPrimaryOwnerFunc = hasPrimaryOwnerFunc;
 
-            ActionSummaryTextH.Text = $"Action検知：{context.Fields.Count}件";
-            ActionSummaryTextV.Text = $"{context.Fields.Count}件";
+            ActionSummaryTextH.Text = context.EffectiveSummaryTextH;
+            ActionSummaryTextV.Text = context.EffectiveSummaryTextV;
+
+            string primaryText = context.EffectivePrimaryButtonText;
+            ActionPrimaryButtonH.Content = primaryText;
+            ActionPrimaryButtonV.Content = primaryText.Length > 0 ? primaryText[..1] : "実";
+            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(ActionPrimaryButtonV, primaryText);
+
+            string? secondaryText = context.EffectiveSecondaryButtonText;
+            bool hasSecondary = !string.IsNullOrWhiteSpace(secondaryText);
+            ActionSecondaryButtonH.Visibility = hasSecondary ? Visibility.Visible : Visibility.Collapsed;
+            ActionSecondaryButtonV.Visibility = hasSecondary ? Visibility.Visible : Visibility.Collapsed;
+            if (hasSecondary)
+            {
+                ActionSecondaryButtonH.Content = secondaryText;
+                ActionSecondaryButtonV.Content = secondaryText![..1];
+                Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(ActionSecondaryButtonV, secondaryText);
+            }
 
             _isActionOverlayVisible = true;
             CapsuleHost.Visibility = Visibility.Collapsed;
@@ -750,6 +766,16 @@ namespace Caiqelle.Views.Capsule
 
         private async void ActionApplyButton_Click(object sender, RoutedEventArgs e)
         {
+            await ExecuteCurrentActionAsync(isSecondary: false);
+        }
+
+        private async void ActionSecondaryButton_Click(object sender, RoutedEventArgs e)
+        {
+            await ExecuteCurrentActionAsync(isSecondary: true);
+        }
+
+        private async Task ExecuteCurrentActionAsync(bool isSecondary)
+        {
             try
             {
                 var ctx = _currentActionContext;
@@ -758,12 +784,12 @@ namespace Caiqelle.Views.Capsule
                 HideActionOverlay(immediate: true, hasPrimaryOwner: hasOwner);
                 if (ctx != null && svc != null)
                 {
-                    await svc.ExecuteFillAsync(ctx);
+                    await svc.ExecuteActionAsync(ctx, isSecondary);
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[CaiqelleBarWindow] ActionApply error: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"[CaiqelleBarWindow] ActionExecute error: {ex.Message}");
             }
         }
 

@@ -258,30 +258,43 @@
                     <!-- Action 自動入力確認オーバーレイ（横配置・縦配置両対応） -->
                     <Grid x:Name="ActionOverlayRoot" Visibility="Collapsed">
                     <!-- 横型（上・下配置時） -->
-                    <Grid x:Name="ActionHorizontalGrid" Padding="12,0,9,0" ColumnSpacing="5">
+                    <Grid x:Name="ActionHorizontalGrid" Padding="10,0,8,0" ColumnSpacing="4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="ActionSummaryTextH"
                                    Grid.Column="0"
-                                   Text="Action検知：1件"
+                                   Text="Action検知"
                                    Foreground="{StaticResource CapsuleTextPrimaryBrush}"
                                    FontSize="11.5"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis"/>
-                        <Button Grid.Column="1"
+                        <Button x:Name="ActionPrimaryButtonH"
+                                Grid.Column="1"
                                 Style="{StaticResource FluentFilledPrimaryButtonStyle}"
                                 Content="入力"
                                 CornerRadius="13"
                                 Height="26"
-                                Padding="10,0"
+                                Padding="9,0"
                                 FontSize="11.5"
                                 VerticalAlignment="Center"
                                 Click="ActionApplyButton_Click"/>
-                        <Button Grid.Column="2"
+                        <Button x:Name="ActionSecondaryButtonH"
+                                Grid.Column="2"
+                                Style="{StaticResource FluentPillTonalButtonStyle}"
+                                Content="検索"
+                                CornerRadius="13"
+                                Height="26"
+                                Padding="8,0"
+                                FontSize="11"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed"
+                                Click="ActionSecondaryButton_Click"/>
+                        <Button Grid.Column="3"
                                 Width="22"
                                 Height="22"
                                 CornerRadius="11"
@@ -301,24 +314,39 @@
                                 Orientation="Vertical"
                                 VerticalAlignment="Center"
                                 HorizontalAlignment="Center"
-                                Spacing="10">
+                                Spacing="8">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE945;" FontSize="15" Foreground="{StaticResource CapsuleAccentTextBrush}" HorizontalAlignment="Center"/>
                         <TextBlock x:Name="ActionSummaryTextV"
                                    Text="1件"
                                    Foreground="{StaticResource CapsuleTextPrimaryBrush}"
-                                   FontSize="11.5"
+                                   FontSize="11"
                                    FontWeight="Bold"
-                                   HorizontalAlignment="Center"/>
-                        <Button Style="{StaticResource FluentFilledPrimaryButtonStyle}"
+                                   HorizontalAlignment="Center"
+                                   MaxWidth="46"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <Button x:Name="ActionPrimaryButtonV"
+                                Style="{StaticResource FluentFilledPrimaryButtonStyle}"
                                 Content="入"
                                 ToolTipService.ToolTip="自動入力"
-                                Width="34"
-                                Height="34"
-                                CornerRadius="17"
+                                Width="32"
+                                Height="32"
+                                CornerRadius="16"
                                 Padding="0"
                                 FontSize="12"
                                 HorizontalAlignment="Center"
                                 Click="ActionApplyButton_Click"/>
+                        <Button x:Name="ActionSecondaryButtonV"
+                                Style="{StaticResource FluentPillTonalButtonStyle}"
+                                Content="検"
+                                ToolTipService.ToolTip="Web検索"
+                                Width="28"
+                                Height="28"
+                                CornerRadius="14"
+                                Padding="0"
+                                FontSize="11"
+                                HorizontalAlignment="Center"
+                                Visibility="Collapsed"
+                                Click="ActionSecondaryButton_Click"/>
                         <Button Width="26"
                                 Height="26"
                                 CornerRadius="13"
