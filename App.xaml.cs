@@ -402,6 +402,9 @@ namespace Caiqelle
             services.AddSingleton<Services.Audio.AudioExportService>();
             services.AddSingleton<Services.Audio.SherpaModelManager>();
             services.AddSingleton<Services.Audio.IAudioTranscriptionService, Services.Audio.SherpaTranscriptionService>();
+            services.AddSingleton<Services.Translation.TranslationModelManager>();
+            services.AddSingleton<Services.Translation.ILocalTranslationEngine, Services.Translation.M2M100OnnxTranslationEngineStub>();
+            services.AddSingleton<Services.Translation.ITranslationService, Services.Translation.TranslationService>();
             services.AddSingleton<HookService>();
             services.AddSingleton<ScreenshotService>();
             services.AddSingleton<OcrService>();
@@ -738,6 +741,7 @@ namespace Caiqelle
             try { Services.GetService<Services.Audio.AudioRewindService>()?.Dispose(); } catch { }
             try { Services.GetService<Services.Audio.AudioExportService>()?.Dispose(); } catch { }
             try { Services.GetService<ActionService>()?.Dispose(); } catch { }
+            try { Services.GetService<Services.Translation.ITranslationService>()?.Dispose(); } catch { }
             try { Services.GetService<OcrService>()?.Dispose(); } catch { }
             try { Services.GetService<ScreenshotService>()?.Dispose(); } catch { }
             try

@@ -498,5 +498,47 @@ namespace Caiqelle.Tests
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
             }
         }
+
+        [Fact]
+        public void TranslationSettings_PersistAndSanitizeInvalidEnumValues()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleTransSettings_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var mgr = new SettingsManager(tempDir);
+                Assert.Equal(Caiqelle.Services.Translation.TranslationLanguage.Auto, mgr.TranslationSourceLanguage);
+                Assert.Equal(Caiqelle.Services.Translation.TranslationLanguage.Japanese, mgr.TranslationTargetLanguage);
+                Assert.True(mgr.IsTranslationAutoDetectSourceEnabled);
+                Assert.True(mgr.IsTranslationPreserveLineBreaksEnabled);
+
+                mgr.TranslationSourceLanguage = Caiqelle.Services.Translation.TranslationLanguage.English;
+                mgr.TranslationTargetLanguage = Caiqelle.Services.Translation.TranslationLanguage.Korean;
+                mgr.IsTranslationAutoDetectSourceEnabled = false;
+                mgr.IsTranslationPreserveLineBreaksEnabled = false;
+                mgr.SaveSettings();
+
+                var reloaded = new SettingsManager(tempDir);
+                Assert.Equal(Caiqelle.Services.Translation.TranslationLanguage.English, reloaded.TranslationSourceLanguage);
+                Assert.Equal(Caiqelle.Services.Translation.TranslationLanguage.Korean, reloaded.TranslationTargetLanguage);
+                Assert.False(reloaded.IsTranslationAutoDetectSourceEnabled);
+                Assert.False(reloaded.IsTranslationPreserveLineBreaksEnabled);
+
+                // 不正な Enum 値や Target=Auto が保存されていた場合は安全にフォールバックすること
+                File.WriteAllText(Path.Combine(tempDir, "settings.json"), """
+                {
+                  "TranslationSourceLanguage": 999,
+                  "TranslationTargetLanguage": 0
+                }
+                """);
+                var sanitized = new SettingsManager(tempDir);
+                Assert.Equal(Caiqelle.Services.Translation.TranslationLanguage.Auto, sanitized.TranslationSourceLanguage);
+                Assert.Equal(Caiqelle.Services.Translation.TranslationLanguage.Japanese, sanitized.TranslationTargetLanguage);
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
     }
 }

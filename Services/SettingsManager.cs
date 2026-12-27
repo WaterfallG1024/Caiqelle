@@ -226,6 +226,10 @@ namespace Caiqelle.Services
         public TranscriptionAccuracyMode LiveTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
         public TranscriptionAccuracyMode PostRecordTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
         public TranscriptionAccuracyMode FileTranscriptionAccuracyMode { get; set; } = TranscriptionAccuracyMode.Balanced;
+        public Translation.TranslationLanguage TranslationSourceLanguage { get; set; } = Translation.TranslationLanguage.Auto;
+        public Translation.TranslationLanguage TranslationTargetLanguage { get; set; } = Translation.TranslationLanguage.Japanese;
+        public bool IsTranslationAutoDetectSourceEnabled { get; set; } = true;
+        public bool IsTranslationPreserveLineBreaksEnabled { get; set; } = true;
     }
 
     public class ShortcutBinding
@@ -909,6 +913,34 @@ namespace Caiqelle.Services
                 : TranscriptionAccuracyMode.Balanced;
         }
 
+        public Translation.TranslationLanguage TranslationSourceLanguage
+        {
+            get => _data.TranslationSourceLanguage;
+            set => _data.TranslationSourceLanguage = Enum.IsDefined(typeof(Translation.TranslationLanguage), value)
+                ? value
+                : Translation.TranslationLanguage.Auto;
+        }
+
+        public Translation.TranslationLanguage TranslationTargetLanguage
+        {
+            get => _data.TranslationTargetLanguage;
+            set => _data.TranslationTargetLanguage = Translation.TranslationLanguageCatalog.IsValidTargetLanguage(value)
+                ? value
+                : Translation.TranslationLanguage.Japanese;
+        }
+
+        public bool IsTranslationAutoDetectSourceEnabled
+        {
+            get => _data.IsTranslationAutoDetectSourceEnabled;
+            set => _data.IsTranslationAutoDetectSourceEnabled = value;
+        }
+
+        public bool IsTranslationPreserveLineBreaksEnabled
+        {
+            get => _data.IsTranslationPreserveLineBreaksEnabled;
+            set => _data.IsTranslationPreserveLineBreaksEnabled = value;
+        }
+
         public event Action? TranscriptionAccuracySettingsChanged;
         public void NotifyTranscriptionAccuracySettingsChanged() => TranscriptionAccuracySettingsChanged?.Invoke();
 
@@ -1210,6 +1242,14 @@ namespace Caiqelle.Services
             if (!Enum.IsDefined(typeof(AudioTranscriptionLanguage), data.AudioTranscriptionLanguage))
             {
                 data.AudioTranscriptionLanguage = AudioTranscriptionLanguage.Japanese;
+            }
+            if (!Enum.IsDefined(typeof(Translation.TranslationLanguage), data.TranslationSourceLanguage))
+            {
+                data.TranslationSourceLanguage = Translation.TranslationLanguage.Auto;
+            }
+            if (!Translation.TranslationLanguageCatalog.IsValidTargetLanguage(data.TranslationTargetLanguage))
+            {
+                data.TranslationTargetLanguage = Translation.TranslationLanguage.Japanese;
             }
         }
 
