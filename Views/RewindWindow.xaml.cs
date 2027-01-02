@@ -17,10 +17,7 @@ namespace Caiqelle.Views
         private readonly RewindService _rewindService;
         private readonly IntPtr _hwnd;
         private readonly AppWindow _appWindow;
-        private readonly DispatcherQueueTimer _cursorMonitorFollowTimer;
         private readonly DispatcherQueueTimer _arrowHoldTimer;
-        private ulong _currentDisplayId;
-        private DateTime _lastMonitorSwitchUtc = DateTime.MinValue;
         private bool _isHiddenForEditor = false;
         private bool _isDialogOpen = false;
         private bool _isClosing = false;
@@ -47,16 +44,13 @@ namespace Caiqelle.Views
             {
                 _isHiddenForEditor = true;
                 StopArrowHold();
-                _cursorMonitorFollowTimer?.Stop();
                 this.Hide();
             };
             ViewModel.RequestShowFromEditor = () =>
             {
                 _isHiddenForEditor = false;
-                MoveToCursorMonitorAndMaximize(force: true);
                 this.Show();
                 BringToForeground(_hwnd);
-                _cursorMonitorFollowTimer?.Start();
                 RootGrid.Focus(FocusState.Programmatic);
             };
 
@@ -99,17 +93,12 @@ namespace Caiqelle.Views
                 presenter.IsAlwaysOnTop = true;
             }
 
-            // カーソルがあるアクティブなモニターへ配置して最大化
-            MoveToCursorMonitorAndMaximize(force: true);
+            // 開く瞬間にカーソルがあるディスプレイへ配置して最大化し、その後は閉じるまで同じディスプレイに留める
+            MoveToCursorMonitorAndMaximize();
 
             // OS レベルで本ウィンドウを画面キャプチャから除外
             const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
             SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE);
-
-            _cursorMonitorFollowTimer = DispatcherQueue.CreateTimer();
-            _cursorMonitorFollowTimer.Interval = TimeSpan.FromMilliseconds(350);
-            _cursorMonitorFollowTimer.Tick += (_, _) => FollowCursorMonitorIfNeeded();
-            _cursorMonitorFollowTimer.Start();
 
             _arrowHoldTimer = DispatcherQueue.CreateTimer();
             _arrowHoldTimer.Tick += (_, _) => OnArrowHoldTimerTick();
@@ -159,7 +148,6 @@ namespace Caiqelle.Views
             {
                 _isClosing = true;
                 StopArrowHold();
-                _cursorMonitorFollowTimer.Stop();
                 if (wasRewindActive)
                 {
                     _rewindService.Resume();
@@ -173,7 +161,7 @@ namespace Caiqelle.Views
             RootGrid.Focus(FocusState.Programmatic);
         }
 
-        private void MoveToCursorMonitorAndMaximize(bool force)
+        private void MoveToCursorMonitorAndMaximize()
         {
             if (_isClosing) return;
             DisplayArea? targetDisplay = null;
@@ -185,11 +173,6 @@ namespace Caiqelle.Views
             }
             targetDisplay ??= DisplayArea.Primary;
             if (targetDisplay == null) return;
-
-            if (!force && targetDisplay.DisplayId.Value == _currentDisplayId)
-            {
-                return;
-            }
 
             var workArea = targetDisplay.WorkArea;
             if (_appWindow.Presenter is OverlappedPresenter op)
@@ -209,26 +192,6 @@ namespace Caiqelle.Views
             {
                 _appWindow.MoveAndResize(workArea);
             }
-
-            _currentDisplayId = targetDisplay.DisplayId.Value;
-            _lastMonitorSwitchUtc = DateTime.UtcNow;
-        }
-
-        private void FollowCursorMonitorIfNeeded()
-        {
-            if (_isClosing || _isHiddenForEditor || _isPanning || _isDialogOpen || _activeHoldDirection != 0)
-            {
-                return;
-            }
-            if ((DateTime.UtcNow - _lastMonitorSwitchUtc).TotalMilliseconds < 350)
-            {
-                return;
-            }
-            if (_appWindow.Presenter is OverlappedPresenter op && op.State == OverlappedPresenterState.Minimized)
-            {
-                return;
-            }
-            MoveToCursorMonitorAndMaximize(force: false);
         }
 
         private void LeftArrowBtn_PointerPressed(object sender, PointerRoutedEventArgs e)
