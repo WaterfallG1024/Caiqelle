@@ -1,4 +1,5 @@
 using Caiqelle.Services;
+using Caiqelle.Services.Rendering;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -11,20 +12,34 @@ namespace Caiqelle.Views.Rendering
 {
     /// <summary>
     /// ディスプレイベゼル一体型の凹カーブ（耳）付きノッチ形状、および中央配置用の角丸パネル形状を
-    /// ゼロアロケーションの 3 次ベジェ曲線パスで描画するレンダラー
+    /// ゼロアロケーションの 3 次ベジェ曲線パスで描画するレンダラー（デフォルト / フロスト両対応）
     /// </summary>
     public sealed class NotchShapeRenderer
     {
         // 90 度円弧の 3 次ベジェ近似係数: 4 * (sqrt(2) - 1) / 3
         private const double Kappa = 0.5522847498307936;
 
+        private readonly Path _frostImagePath;
         private readonly Path _fillPath;
+        private readonly Path _sheenPath;
         private readonly Path _rimPath;
         private readonly Path _accentPath;
 
+        private readonly PathGeometry _frostGeom;
         private readonly PathGeometry _fillGeom;
+        private readonly PathGeometry _sheenGeom;
         private readonly PathGeometry _rimGeom;
         private readonly PathGeometry _accentGeom;
+
+        private readonly PathFigure _frostFigure;
+        private readonly LineSegment _frostBezelLine;
+        private readonly BezierSegment _frostEar1;
+        private readonly LineSegment _frostSide1;
+        private readonly BezierSegment _frostCorner1;
+        private readonly LineSegment _frostInnerEdge;
+        private readonly BezierSegment _frostCorner2;
+        private readonly LineSegment _frostSide2;
+        private readonly BezierSegment _frostEar2;
 
         private readonly PathFigure _fillFigure;
         private readonly LineSegment _fillBezelLine;
@@ -35,6 +50,16 @@ namespace Caiqelle.Views.Rendering
         private readonly BezierSegment _fillCorner2;
         private readonly LineSegment _fillSide2;
         private readonly BezierSegment _fillEar2;
+
+        private readonly PathFigure _sheenFigure;
+        private readonly LineSegment _sheenBezelLine;
+        private readonly BezierSegment _sheenEar1;
+        private readonly LineSegment _sheenSide1;
+        private readonly BezierSegment _sheenCorner1;
+        private readonly LineSegment _sheenInnerEdge;
+        private readonly BezierSegment _sheenCorner2;
+        private readonly LineSegment _sheenSide2;
+        private readonly BezierSegment _sheenEar2;
 
         private readonly PathFigure _rimFigure;
         private readonly BezierSegment _rimEar1;
@@ -54,19 +79,27 @@ namespace Caiqelle.Views.Rendering
         private readonly LineSegment _accentSide2;
         private readonly BezierSegment _accentEar2;
 
+        private readonly ImageBrush _frostImageBrush;
         private readonly LinearGradientBrush _fillBrush;
+        private readonly LinearGradientBrush _sheenBrush;
         private readonly LinearGradientBrush _rimBrush;
         private readonly SolidColorBrush _accentBrush;
 
         private readonly GradientStop _fillStop0;
         private readonly GradientStop _fillStop1;
         private readonly GradientStop _fillStop2;
+        private readonly GradientStop _sheenStop0;
+        private readonly GradientStop _sheenStop1;
+        private readonly GradientStop _sheenStop2;
         private readonly GradientStop _rimStop0;
         private readonly GradientStop _rimStop1;
         private readonly GradientStop _rimStop2;
 
         private bool _isDark = true;
         private Color _accentColor = Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
+        private UiDesignStyle _uiDesignStyle = UiDesignStyle.Default;
+        private AdaptiveTintResult _adaptiveTint = AdaptiveTintCalculator.CreateDefaultDark();
+        private bool _hasFrostImage;
         private QuickAccessWindowPosition _currentPosition = QuickAccessWindowPosition.Center;
         private bool _currentIsNotch = false;
 
@@ -74,6 +107,14 @@ namespace Caiqelle.Views.Rendering
 
         public NotchShapeRenderer(Panel hostPanel)
         {
+            _frostImageBrush = new ImageBrush
+            {
+                Stretch = Stretch.UniformToFill,
+                AlignmentX = AlignmentX.Center,
+                AlignmentY = AlignmentY.Center,
+                Opacity = 0.94
+            };
+
             _fillStop0 = new GradientStop { Offset = 0.0, Color = Color.FromArgb(0xFF, 0x05, 0x05, 0x07) };
             _fillStop1 = new GradientStop { Offset = 0.65, Color = Color.FromArgb(0xFC, 0x0E, 0x07, 0x0B) };
             _fillStop2 = new GradientStop { Offset = 1.0, Color = Color.FromArgb(0xF8, 0x24, 0x09, 0x11) };
@@ -87,14 +128,27 @@ namespace Caiqelle.Views.Rendering
             _fillBrush.GradientStops.Add(_fillStop1);
             _fillBrush.GradientStops.Add(_fillStop2);
 
-            _rimStop0 = new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF) };
-            _rimStop1 = new GradientStop { Offset = 0.18, Color = Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF) };
-            _rimStop2 = new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF) };
+            _sheenStop0 = new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF) };
+            _sheenStop1 = new GradientStop { Offset = 0.45, Color = Color.FromArgb(0x06, 0xFF, 0xFF, 0xFF) };
+            _sheenStop2 = new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF) };
+
+            _sheenBrush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0.0, 0.0),
+                EndPoint = new Point(1.0, 1.0)
+            };
+            _sheenBrush.GradientStops.Add(_sheenStop0);
+            _sheenBrush.GradientStops.Add(_sheenStop1);
+            _sheenBrush.GradientStops.Add(_sheenStop2);
+
+            _rimStop0 = new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF) };
+            _rimStop1 = new GradientStop { Offset = 0.5, Color = Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) };
+            _rimStop2 = new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x32, 0xFF, 0xFF, 0xFF) };
 
             _rimBrush = new LinearGradientBrush
             {
-                StartPoint = new Point(0.5, 0.0),
-                EndPoint = new Point(0.5, 1.0)
+                StartPoint = new Point(0.0, 0.0),
+                EndPoint = new Point(1.0, 1.0)
             };
             _rimBrush.GradientStops.Add(_rimStop0);
             _rimBrush.GradientStops.Add(_rimStop1);
@@ -102,7 +156,30 @@ namespace Caiqelle.Views.Rendering
 
             _accentBrush = new SolidColorBrush(Color.FromArgb(0x88, 0xDC, 0x14, 0x3C));
 
-            // 塗りつぶし用クローズドシルエット
+            // フロスト壁紙用クローズドシルエット
+            _frostBezelLine = new LineSegment();
+            _frostEar1 = new BezierSegment();
+            _frostSide1 = new LineSegment();
+            _frostCorner1 = new BezierSegment();
+            _frostInnerEdge = new LineSegment();
+            _frostCorner2 = new BezierSegment();
+            _frostSide2 = new LineSegment();
+            _frostEar2 = new BezierSegment();
+
+            _frostFigure = new PathFigure { IsClosed = true, IsFilled = true };
+            _frostFigure.Segments.Add(_frostBezelLine);
+            _frostFigure.Segments.Add(_frostEar1);
+            _frostFigure.Segments.Add(_frostSide1);
+            _frostFigure.Segments.Add(_frostCorner1);
+            _frostFigure.Segments.Add(_frostInnerEdge);
+            _frostFigure.Segments.Add(_frostCorner2);
+            _frostFigure.Segments.Add(_frostSide2);
+            _frostFigure.Segments.Add(_frostEar2);
+
+            _frostGeom = new PathGeometry();
+            _frostGeom.Figures.Add(_frostFigure);
+
+            // 塗りつぶし（デフォルト背景／フロストベール）用クローズドシルエット
             _fillBezelLine = new LineSegment();
             _fillEar1 = new BezierSegment();
             _fillSide1 = new LineSegment();
@@ -124,6 +201,29 @@ namespace Caiqelle.Views.Rendering
 
             _fillGeom = new PathGeometry();
             _fillGeom.Figures.Add(_fillFigure);
+
+            // フロスト光沢シマー用クローズドシルエット
+            _sheenBezelLine = new LineSegment();
+            _sheenEar1 = new BezierSegment();
+            _sheenSide1 = new LineSegment();
+            _sheenCorner1 = new BezierSegment();
+            _sheenInnerEdge = new LineSegment();
+            _sheenCorner2 = new BezierSegment();
+            _sheenSide2 = new LineSegment();
+            _sheenEar2 = new BezierSegment();
+
+            _sheenFigure = new PathFigure { IsClosed = true, IsFilled = true };
+            _sheenFigure.Segments.Add(_sheenBezelLine);
+            _sheenFigure.Segments.Add(_sheenEar1);
+            _sheenFigure.Segments.Add(_sheenSide1);
+            _sheenFigure.Segments.Add(_sheenCorner1);
+            _sheenFigure.Segments.Add(_sheenInnerEdge);
+            _sheenFigure.Segments.Add(_sheenCorner2);
+            _sheenFigure.Segments.Add(_sheenSide2);
+            _sheenFigure.Segments.Add(_sheenEar2);
+
+            _sheenGeom = new PathGeometry();
+            _sheenGeom.Figures.Add(_sheenFigure);
 
             // リム輪郭（ノッチ時はベゼル辺を開き、中央パネル時は閉じる）
             _rimEar1 = new BezierSegment();
@@ -167,10 +267,32 @@ namespace Caiqelle.Views.Rendering
             _accentGeom = new PathGeometry();
             _accentGeom.Figures.Add(_accentFigure);
 
+            _frostImagePath = new Path
+            {
+                Data = _frostGeom,
+                Fill = _frostImageBrush,
+                Visibility = Visibility.Collapsed,
+                Stretch = Stretch.None,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                IsHitTestVisible = false
+            };
+
             _fillPath = new Path
             {
                 Data = _fillGeom,
                 Fill = _fillBrush,
+                Stretch = Stretch.None,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                IsHitTestVisible = false
+            };
+
+            _sheenPath = new Path
+            {
+                Data = _sheenGeom,
+                Fill = _sheenBrush,
+                Visibility = Visibility.Collapsed,
                 Stretch = Stretch.None,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top,
@@ -206,15 +328,21 @@ namespace Caiqelle.Views.Rendering
             };
 
             hostPanel.Children.Clear();
+            hostPanel.Children.Add(_frostImagePath);
             hostPanel.Children.Add(_fillPath);
+            hostPanel.Children.Add(_sheenPath);
             hostPanel.Children.Add(_rimPath);
             hostPanel.Children.Add(_accentPath);
         }
 
         public void SetHostSize(double width, double height)
         {
+            _frostImagePath.Width = width;
+            _frostImagePath.Height = height;
             _fillPath.Width = width;
             _fillPath.Height = height;
+            _sheenPath.Width = width;
+            _sheenPath.Height = height;
             _rimPath.Width = width;
             _rimPath.Height = height;
             _accentPath.Width = width;
@@ -225,6 +353,25 @@ namespace Caiqelle.Views.Rendering
         {
             _accentBrush.Color = color;
             _accentPath.StrokeThickness = thickness;
+        }
+
+        /// <summary>
+        /// UI デザイン（デフォルト / フロスト）とガウスぼかし壁紙ソースを切り替える
+        /// </summary>
+        public void SetUiDesignStyle(UiDesignStyle style, ImageSource? frostImage, AdaptiveTintResult? adaptiveTint = null)
+        {
+            _uiDesignStyle = style;
+            if (adaptiveTint.HasValue)
+            {
+                _adaptiveTint = adaptiveTint.Value;
+            }
+            _hasFrostImage = style == UiDesignStyle.Frost && frostImage != null;
+            var targetSource = _hasFrostImage ? frostImage : null;
+            if (!ReferenceEquals(_frostImageBrush.ImageSource, targetSource))
+            {
+                _frostImageBrush.ImageSource = targetSource;
+            }
+            UpdateOrientation(_currentPosition, _currentIsNotch);
         }
 
         /// <summary>
@@ -252,6 +399,20 @@ namespace Caiqelle.Views.Rendering
         {
             _currentPosition = position;
             _currentIsNotch = isNotch;
+
+            bool useFrostVisual = _uiDesignStyle == UiDesignStyle.Frost && _hasFrostImage;
+            _frostImagePath.Visibility = useFrostVisual ? Visibility.Visible : Visibility.Collapsed;
+            _sheenPath.Visibility = useFrostVisual ? Visibility.Visible : Visibility.Collapsed;
+            _rimPath.Visibility = useFrostVisual ? Visibility.Visible : Visibility.Collapsed;
+            _rimPath.StrokeThickness = useFrostVisual ? 1.0 : 0.0;
+
+            if (useFrostVisual)
+            {
+                ApplyFrostVisualColors(position, isNotch);
+                _rimFigure.IsClosed = !isNotch;
+                _accentFigure.IsClosed = !isNotch;
+                return;
+            }
 
             if (!isNotch)
             {
@@ -312,6 +473,71 @@ namespace Caiqelle.Views.Rendering
 
             _rimFigure.IsClosed = false;
             _accentFigure.IsClosed = false;
+        }
+
+        private void ApplyFrostVisualColors(QuickAccessWindowPosition position, bool isNotch)
+        {
+            (Point start, Point end) = isNotch
+                ? position switch
+                {
+                    QuickAccessWindowPosition.Bottom => (new Point(0.5, 1.0), new Point(0.5, 0.0)),
+                    QuickAccessWindowPosition.Left => (new Point(0.0, 0.5), new Point(1.0, 0.5)),
+                    QuickAccessWindowPosition.Right => (new Point(1.0, 0.5), new Point(0.0, 0.5)),
+                    _ => (new Point(0.5, 0.0), new Point(0.5, 1.0))
+                }
+                : (new Point(0.5, 0.0), new Point(0.5, 1.0));
+
+            _fillBrush.StartPoint = start;
+            _fillBrush.EndPoint = end;
+            _rimBrush.StartPoint = new Point(0.0, 0.0);
+            _rimBrush.EndPoint = new Point(1.0, 1.0);
+
+            double boost = _adaptiveTint.RecommendedTintBoost;
+
+            if (_isDark)
+            {
+                // 明るい壁紙でもダークモード白文字の高コントラストを維持しつつ、壁紙色彩を柔らかく透過
+                double baseAlphaRatio = _adaptiveTint.PreferDarkText ? 0.66 : 0.48;
+                byte a0 = (byte)Math.Clamp((baseAlphaRatio + boost) * 255.0, 110, 205);
+                byte a1 = (byte)Math.Clamp((baseAlphaRatio + boost + 0.06) * 255.0, 120, 215);
+                var darkBase = Color.FromArgb(255, 14, 17, 26);
+
+                _frostImageBrush.Opacity = 0.94;
+                _fillStop0.Color = BlendColor(darkBase, _accentColor, 0.10, a0);
+                _fillStop1.Offset = 0.55;
+                _fillStop1.Color = BlendColor(darkBase, _accentColor, 0.05, a1);
+                _fillStop2.Color = BlendColor(darkBase, _accentColor, 0.03, a1);
+
+                _sheenStop0.Color = Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF);
+                _sheenStop1.Color = Color.FromArgb(0x06, 0xFF, 0xFF, 0xFF);
+                _sheenStop2.Color = Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF);
+
+                _rimStop0.Color = Color.FromArgb(0x56, 0xFF, 0xFF, 0xFF);
+                _rimStop1.Color = Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF);
+                _rimStop2.Color = Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF);
+            }
+            else
+            {
+                // 暗い壁紙上でもライトモード黒文字の視認性を確保しつつ、清潔感あるすりガラス表現
+                double baseAlphaRatio = _adaptiveTint.PreferDarkText ? 0.60 : 0.74;
+                byte a0 = (byte)Math.Clamp((baseAlphaRatio + boost) * 255.0, 140, 220);
+                byte a1 = (byte)Math.Clamp((baseAlphaRatio + boost + 0.05) * 255.0, 150, 226);
+                var lightBase = Color.FromArgb(255, 245, 248, 253);
+
+                _frostImageBrush.Opacity = 0.88;
+                _fillStop0.Color = BlendColor(lightBase, _accentColor, 0.08, a0);
+                _fillStop1.Offset = 0.55;
+                _fillStop1.Color = BlendColor(lightBase, _accentColor, 0.04, a1);
+                _fillStop2.Color = BlendColor(lightBase, _accentColor, 0.02, a1);
+
+                _sheenStop0.Color = Color.FromArgb(0x64, 0xFF, 0xFF, 0xFF);
+                _sheenStop1.Color = Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF);
+                _sheenStop2.Color = Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF);
+
+                _rimStop0.Color = Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF);
+                _rimStop1.Color = Color.FromArgb(0x26, 0x0F, 0x17, 0x2A);
+                _rimStop2.Color = Color.FromArgb(0x34, 0x0F, 0x17, 0x2A);
+            }
         }
 
         public void UpdateGeometry(
@@ -488,6 +714,16 @@ namespace Caiqelle.Views.Rendering
             Point s2end,
             Point e2c1, Point e2c2, Point e2end)
         {
+            _frostFigure.StartPoint = bezelStart;
+            _frostBezelLine.Point = bezelEnd;
+            _frostEar1.Point1 = e1c1; _frostEar1.Point2 = e1c2; _frostEar1.Point3 = e1end;
+            _frostSide1.Point = s1end;
+            _frostCorner1.Point1 = c1c1; _frostCorner1.Point2 = c1c2; _frostCorner1.Point3 = c1end;
+            _frostInnerEdge.Point = innerEnd;
+            _frostCorner2.Point1 = c2c1; _frostCorner2.Point2 = c2c2; _frostCorner2.Point3 = c2end;
+            _frostSide2.Point = s2end;
+            _frostEar2.Point1 = e2c1; _frostEar2.Point2 = e2c2; _frostEar2.Point3 = e2end;
+
             _fillFigure.StartPoint = bezelStart;
             _fillBezelLine.Point = bezelEnd;
             _fillEar1.Point1 = e1c1; _fillEar1.Point2 = e1c2; _fillEar1.Point3 = e1end;
@@ -497,6 +733,16 @@ namespace Caiqelle.Views.Rendering
             _fillCorner2.Point1 = c2c1; _fillCorner2.Point2 = c2c2; _fillCorner2.Point3 = c2end;
             _fillSide2.Point = s2end;
             _fillEar2.Point1 = e2c1; _fillEar2.Point2 = e2c2; _fillEar2.Point3 = e2end;
+
+            _sheenFigure.StartPoint = bezelStart;
+            _sheenBezelLine.Point = bezelEnd;
+            _sheenEar1.Point1 = e1c1; _sheenEar1.Point2 = e1c2; _sheenEar1.Point3 = e1end;
+            _sheenSide1.Point = s1end;
+            _sheenCorner1.Point1 = c1c1; _sheenCorner1.Point2 = c1c2; _sheenCorner1.Point3 = c1end;
+            _sheenInnerEdge.Point = innerEnd;
+            _sheenCorner2.Point1 = c2c1; _sheenCorner2.Point2 = c2c2; _sheenCorner2.Point3 = c2end;
+            _sheenSide2.Point = s2end;
+            _sheenEar2.Point1 = e2c1; _sheenEar2.Point2 = e2c2; _sheenEar2.Point3 = e2end;
 
             _rimFigure.StartPoint = bezelEnd;
             _rimEar1.Point1 = e1c1; _rimEar1.Point2 = e1c2; _rimEar1.Point3 = e1end;

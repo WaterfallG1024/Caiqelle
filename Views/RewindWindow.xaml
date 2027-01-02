@@ -16,6 +16,13 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
+        <!-- フロスト UI 用ガウスぼかし背景層（デフォルト時は非表示） -->
+        <Grid x:Name="FrostBackdropLayer" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed" IsHitTestVisible="False">
+            <Image x:Name="FrostBackdropImage" Stretch="UniformToFill" Opacity="0.72" />
+            <Border Background="{StaticResource FrostWindowVeilBrush}" />
+            <Border Background="{StaticResource FrostWindowSheenBrush}" />
+        </Grid>
+
         <!-- Top Header & Guide (Fluent 2) -->
         <Grid Grid.Row="0" Margin="28,38,28,8" ColumnSpacing="16">
             <Grid.ColumnDefinitions>

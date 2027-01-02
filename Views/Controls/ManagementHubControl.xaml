@@ -13,7 +13,9 @@
           DataContext="{x:Bind ViewModel}"
           Background="Transparent"
           IsTabStop="True"
-          UseSystemFocusVisuals="True"
+          UseSystemFocusVisuals="False"
+          FocusVisualPrimaryThickness="0"
+          FocusVisualSecondaryThickness="0"
           KeyDown="Grid_KeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -1105,6 +1107,21 @@
                                 <TextBlock Text="外観" Style="{StaticResource FluentSectionHeaderStyle}"/>
                                 <Border Style="{StaticResource FluentSettingsCardStyle}">
                                     <StackPanel>
+                                        <Grid Padding="16,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock Text="UI デザイン" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" TextWrapping="Wrap"/>
+                                                <TextBlock Text="標準の「デフォルト」と、ガウスぼかしすりガラス調の「フロスト」を切り替えます" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ComboBox Grid.Column="1" x:Name="UiDesignStyleCombo" Width="170" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                      ItemsSource="{x:Bind ViewModel.UiDesignStyleOptions}"
+                                                      DisplayMemberPath="Label"
+                                                      SelectedIndex="{x:Bind ViewModel.SelectedUiDesignStyleIndex, Mode=TwoWay}"/>
+                                        </Grid>
+                                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="16,0"/>
                                         <Grid Padding="16,12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>

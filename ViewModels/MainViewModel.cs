@@ -63,12 +63,27 @@ namespace Caiqelle.ViewModels
     /// <summary>
     /// アプリテーマ（システム／ライト／ダーク）選択用の表示モデル
     /// </summary>
-    public class AppThemeOption
+    public sealed class AppThemeOption
     {
         public string Label { get; }
         public AppThemeMode Value { get; }
 
         public AppThemeOption(AppThemeMode value, string label)
+        {
+            Value = value;
+            Label = label;
+        }
+    }
+
+    /// <summary>
+    /// UI デザイン（デフォルト / フロスト）選択用の表示モデル
+    /// </summary>
+    public sealed class UiDesignStyleOption
+    {
+        public string Label { get; }
+        public UiDesignStyle Value { get; }
+
+        public UiDesignStyleOption(UiDesignStyle value, string label)
         {
             Value = value;
             Label = label;
@@ -548,6 +563,27 @@ namespace Caiqelle.ViewModels
             }
         }
 
+        public ObservableCollection<UiDesignStyleOption> UiDesignStyleOptions { get; } = new()
+        {
+            new UiDesignStyleOption(UiDesignStyle.Default, "デフォルト"),
+            new UiDesignStyleOption(UiDesignStyle.Frost, "フロスト")
+        };
+
+        [ObservableProperty]
+        public partial UiDesignStyle SelectedUiDesignStyle { get; set; } = UiDesignStyle.Default;
+
+        public int SelectedUiDesignStyleIndex
+        {
+            get => (int)SelectedUiDesignStyle;
+            set
+            {
+                if (value >= 0 && value < UiDesignStyleOptions.Count)
+                {
+                    SelectedUiDesignStyle = UiDesignStyleOptions[value].Value;
+                }
+            }
+        }
+
         public ObservableCollection<QuickAccessPositionOption> QuickAccessPositionOptions { get; } = new()
         {
             new QuickAccessPositionOption(QuickAccessWindowPosition.Top, "画面上部中央"),
@@ -812,6 +848,7 @@ namespace Caiqelle.ViewModels
                 SelectedJpegQuality = _settings.JpegQuality.ToString();
                 SelectedAccentTheme = _settings.AccentTheme;
                 SelectedAppTheme = _settings.AppThemeMode;
+                SelectedUiDesignStyle = _settings.UiDesignStyle;
                 SelectedQuickAccessPosition = _settings.QuickAccessPosition;
 
                 LoadRewindSettings();
@@ -2422,6 +2459,24 @@ namespace Caiqelle.ViewModels
             _settings.AppThemeMode = value;
             _settings.SaveSettings();
             _themeService.ApplyAppTheme(value);
+        }
+
+        partial void OnSelectedUiDesignStyleChanged(UiDesignStyle value)
+        {
+            OnPropertyChanged(nameof(SelectedUiDesignStyleIndex));
+            if (_isInitializing) return;
+            _settings.UiDesignStyle = value;
+            _settings.SaveSettings();
+
+            // ComboBox のドロップダウン閉鎖とバインディング確定が完了した直後のフレームで適用する
+            if (_dispatcherQueue != null)
+            {
+                _dispatcherQueue.TryEnqueue(() => _themeService.ApplyUiDesignStyle(value));
+            }
+            else
+            {
+                _themeService.ApplyUiDesignStyle(value);
+            }
         }
 
         partial void OnSelectedQuickAccessPositionChanged(QuickAccessWindowPosition value)

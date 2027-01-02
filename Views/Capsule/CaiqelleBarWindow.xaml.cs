@@ -1,4 +1,5 @@
 using Caiqelle.Services;
+using Caiqelle.Services.Rendering;
 using Caiqelle.Views.Rendering;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
@@ -51,6 +52,11 @@ namespace Caiqelle.Views.Capsule
         private readonly DispatcherQueueTimer _cursorMonitorFollowTimer;
         private readonly NotchShapeRenderer _notchRenderer;
         private ThemeService? _themeService;
+        private FrostBackdropService? _frostBackdropService;
+        private Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap? _barNotchFrostBitmap;
+        private long _barNotchFrostBitmapVersion = -1;
+        private Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap? _barExpandedFrostBitmap;
+        private long _barExpandedFrostBitmapVersion = -1;
         private CaiqelleBarPosition _position = CaiqelleBarPosition.Top;
         private ulong _currentDisplayId;
         private bool _isExpanded;
@@ -113,18 +119,69 @@ namespace Caiqelle.Views.Capsule
 
         private void OnAppThemeChanged(ElementTheme theme)
         {
-            bool isDark = _themeService?.IsDarkActive ?? true;
-            var accent = _themeService != null ? ThemeService.GetAccentColor(_themeService.CurrentTheme) : Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
-            _notchRenderer.SetTheme(isDark, accent);
-            ApplyExpandedPanelTheme(isDark, accent);
+            ApplyBarThemeAndFrostVisuals();
         }
 
         private void OnAccentThemeChanged(AccentTheme accentTheme)
         {
+            ApplyBarThemeAndFrostVisuals();
+        }
+
+        private void OnUiDesignStyleChanged(UiDesignStyle style)
+        {
+            ApplyBarThemeAndFrostVisuals();
+        }
+
+        private void OnFrostBackdropChanged()
+        {
+            if (_isClosed || _themeService?.IsFrostActive != true) return;
+            try { DispatcherQueue?.TryEnqueue(ApplyBarThemeAndFrostVisuals); } catch { }
+        }
+
+        private void ApplyBarThemeAndFrostVisuals()
+        {
+            if (_isClosed) return;
             bool isDark = _themeService?.IsDarkActive ?? true;
-            var accent = ThemeService.GetAccentColor(accentTheme);
+            var accent = _themeService != null
+                ? ThemeService.GetAccentColor(_themeService.CurrentTheme)
+                : Color.FromArgb(0xFF, 0xE1, 0x1D, 0x48);
+            var style = _themeService?.CurrentUiDesignStyle ?? UiDesignStyle.Default;
+
             _notchRenderer.SetTheme(isDark, accent);
-            ApplyExpandedPanelTheme(isDark, accent);
+
+            if (style == UiDesignStyle.Frost && _frostBackdropService != null && !_frostBackdropService.IsHighContrastActive)
+            {
+                if (_frostBackdropService.TryGetCachedSnapshot(out var snapshot))
+                {
+                    var notchWb = FrostBackdropService.CreateOrReuseBitmap(snapshot, ref _barNotchFrostBitmap, ref _barNotchFrostBitmapVersion);
+                    var expandedWb = FrostBackdropService.CreateOrReuseBitmap(snapshot, ref _barExpandedFrostBitmap, ref _barExpandedFrostBitmapVersion);
+                    bool hasImg = notchWb != null && expandedWb != null;
+
+                    _notchRenderer.SetUiDesignStyle(style, notchWb, snapshot.AdaptiveTint);
+                    if (!ReferenceEquals(ExpandedFrostImage.Source, expandedWb))
+                    {
+                        ExpandedFrostImage.Source = expandedWb;
+                    }
+                    ExpandedFrostImage.Opacity = isDark ? 0.94 : 0.88;
+                    ExpandedFrostBackdropLayer.Visibility = hasImg ? Visibility.Visible : Visibility.Collapsed;
+                    ApplyExpandedPanelTheme(isDark, accent, isFrost: hasImg);
+                }
+                else
+                {
+                    // バックグラウンド生成中: UI スレッドをブロックせず、完了通知後にフロストへ切替
+                    _notchRenderer.SetUiDesignStyle(UiDesignStyle.Default, null, null);
+                    ExpandedFrostImage.Source = null;
+                    ExpandedFrostBackdropLayer.Visibility = Visibility.Collapsed;
+                    ApplyExpandedPanelTheme(isDark, accent, isFrost: false);
+                }
+            }
+            else
+            {
+                _notchRenderer.SetUiDesignStyle(UiDesignStyle.Default, null, null);
+                ExpandedFrostImage.Source = null;
+                ExpandedFrostBackdropLayer.Visibility = Visibility.Collapsed;
+                ApplyExpandedPanelTheme(isDark, accent, isFrost: false);
+            }
         }
 
         private static Color BlendAccent(Color baseColor, Color accent, double ratio, byte alpha)
@@ -135,14 +192,33 @@ namespace Caiqelle.Views.Capsule
             return Color.FromArgb(alpha, r, g, b);
         }
 
-        private void ApplyExpandedPanelTheme(bool isDark, Color accent)
+        private void ApplyExpandedPanelTheme(bool isDark, Color accent, bool isFrost)
         {
-            var bg = new LinearGradientBrush
+            var border = new LinearGradientBrush
             {
                 StartPoint = new Point(0, 0),
                 EndPoint = new Point(1, 1)
             };
-            var border = new LinearGradientBrush
+
+            if (isFrost)
+            {
+                ExpandedBorder.Background = new SolidColorBrush(Colors.Transparent);
+                ExpandedBorder.BorderThickness = new Thickness(1);
+                if (isDark)
+                {
+                    border.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF) });
+                    border.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF) });
+                }
+                else
+                {
+                    border.GradientStops.Add(new GradientStop { Offset = 0.0, Color = Color.FromArgb(0x64, 0xFF, 0xFF, 0xFF) });
+                    border.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x2E, 0x0F, 0x17, 0x2A) });
+                }
+                ExpandedBorder.BorderBrush = border;
+                return;
+            }
+
+            var bg = new LinearGradientBrush
             {
                 StartPoint = new Point(0, 0),
                 EndPoint = new Point(1, 1)
@@ -163,6 +239,7 @@ namespace Caiqelle.Views.Capsule
                 border.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Color.FromArgb(0x24, 0x00, 0x00, 0x00) });
             }
 
+            ExpandedBorder.BorderThickness = new Thickness(0);
             ExpandedBorder.Background = bg;
             ExpandedBorder.BorderBrush = border;
         }
@@ -195,22 +272,33 @@ namespace Caiqelle.Views.Capsule
 
             _notchRenderer = new NotchShapeRenderer(NotchBackdropHost);
 
-            if (Application.Current is App app && app.Services.GetService(typeof(ThemeService)) is ThemeService themeService)
+            if (Application.Current is App app)
             {
-                _themeService = themeService;
-                themeService.RegisterWindow(this, RootGrid);
-                bool isDark = themeService.IsDarkActive;
-                var accent = ThemeService.GetAccentColor(themeService.CurrentTheme);
-                _notchRenderer.SetTheme(isDark, accent);
-                ApplyExpandedPanelTheme(isDark, accent);
-                themeService.AppThemeChanged += OnAppThemeChanged;
-                themeService.ThemeChanged += OnAccentThemeChanged;
+                _frostBackdropService = app.Services.GetService(typeof(FrostBackdropService)) as FrostBackdropService;
+                if (app.Services.GetService(typeof(ThemeService)) is ThemeService themeService)
+                {
+                    _themeService = themeService;
+                    themeService.RegisterWindow(this, RootGrid);
+                    ApplyBarThemeAndFrostVisuals();
+                    themeService.AppThemeChanged += OnAppThemeChanged;
+                    themeService.ThemeChanged += OnAccentThemeChanged;
+                    themeService.UiDesignStyleChanged += OnUiDesignStyleChanged;
+                }
+                if (_frostBackdropService != null)
+                {
+                    _frostBackdropService.BackdropChanged += OnFrostBackdropChanged;
+                }
                 this.Closed += (_, _) =>
                 {
                     if (_themeService != null)
                     {
                         _themeService.AppThemeChanged -= OnAppThemeChanged;
                         _themeService.ThemeChanged -= OnAccentThemeChanged;
+                        _themeService.UiDesignStyleChanged -= OnUiDesignStyleChanged;
+                    }
+                    if (_frostBackdropService != null)
+                    {
+                        _frostBackdropService.BackdropChanged -= OnFrostBackdropChanged;
                     }
                 };
             }
@@ -582,6 +670,10 @@ namespace Caiqelle.Views.Capsule
         {
             if (_isClosed) return;
             _isHiding = false;
+            if (_themeService?.IsFrostActive == true)
+            {
+                _frostBackdropService?.CheckWallpaperChangedAsync();
+            }
             ApplyPosition(_position);
 
             // スライド・バウンド中のクリップ欠けを防ぐため、アニメーション完了までリージョンを一時解除する

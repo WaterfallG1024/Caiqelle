@@ -1,4 +1,5 @@
 using Caiqelle.Services;
+using Caiqelle.Services.Rendering;
 using Caiqelle.ViewModels;
 using Caiqelle.Views;
 using Caiqelle.Views.Controls;
@@ -44,6 +45,9 @@ namespace Caiqelle
         private readonly AppWindow _appWindow;
         private readonly MorphShellController _morphController;
         private readonly ThemeService? _themeService;
+        private readonly FrostBackdropService? _frostBackdropService;
+        private Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap? _frostBitmap;
+        private long _frostBitmapVersion = -1;
 
         private FolderSelectionControl? _hubFolderSelector;
         private ManagementHubControl? _hubManagementView;
@@ -71,6 +75,7 @@ namespace Caiqelle
                 _themeService = themeService;
                 themeService.RegisterWindow(this, RootGrid);
             }
+            _frostBackdropService = app.Services.GetService(typeof(FrostBackdropService)) as FrostBackdropService;
 
             _hwnd = WindowNative.GetWindowHandle(this);
             WindowId windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
@@ -102,6 +107,7 @@ namespace Caiqelle
             _morphController.SetTheme(
                 _themeService?.IsDarkActive ?? true,
                 _themeService != null ? ThemeService.GetAccentColor(_themeService.CurrentTheme) : null);
+            ApplyUiDesignStyleVisuals();
             _morphController.SetPosition(pos, immediate: true);
             _morphController.ApplyGeometryImmediate(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip);
 
@@ -109,6 +115,11 @@ namespace Caiqelle
             {
                 _themeService.AppThemeChanged += OnAppThemeChanged;
                 _themeService.ThemeChanged += OnAccentThemeChanged;
+                _themeService.UiDesignStyleChanged += OnUiDesignStyleChanged;
+            }
+            if (_frostBackdropService != null)
+            {
+                _frostBackdropService.BackdropChanged += OnFrostBackdropChanged;
             }
             ViewModel.StatusLayoutChanged += OnLauncherStatusLayoutChanged;
             this.Closed += MainWindow_Closed;
@@ -380,6 +391,10 @@ namespace Caiqelle
             _isHidingAnimated = false;
             _morphController.CancelAppearHide();
             _hubFolderSelector?.CancelActiveSelection();
+            if (_themeService?.IsFrostActive == true)
+            {
+                _frostBackdropService?.CheckWallpaperChangedAsync();
+            }
 
             if (_appWindow.IsVisible && CurrentMode == MainHubMode.Launcher)
             {
@@ -405,7 +420,7 @@ namespace Caiqelle
                 ViewModel.RefreshStatusCards();
                 ViewModel.RefreshShortcutTexts();
                 _morphController.ApplyGeometryImmediate(LauncherWidthDip, GetLauncherTargetHeight(), DefaultCornerRadiusDip);
-                ClearWindowRegionForAnimation();
+                ApplyWindowRegion(_morphController.CurrentVisualLocalRect, _morphController.CurrentCornerRadius);
 
                 ShellRoot.Opacity = 1;
                 _appWindow.Show();
@@ -433,6 +448,10 @@ namespace Caiqelle
             _isHidingAnimated = false;
             _morphController.CancelAppearHide();
             _hubFolderSelector?.CancelActiveSelection();
+            if (_themeService?.IsFrostActive == true)
+            {
+                _frostBackdropService?.CheckWallpaperChangedAsync();
+            }
             var mgmt = EnsureManagementViewRealized();
 
             MainTab targetTab = (tab == null || tab == MainTab.Home) ? MainTab.Folder : tab.Value;
@@ -461,7 +480,7 @@ namespace Caiqelle
             {
                 PositionHostWindow(useCursorMonitor: true);
                 _morphController.ApplyGeometryImmediate(ManagementWidthDip, ManagementHeightDip, DefaultCornerRadiusDip);
-                ClearWindowRegionForAnimation();
+                ApplyWindowRegion(_morphController.CurrentVisualLocalRect, _morphController.CurrentCornerRadius);
 
                 ShellRoot.Opacity = 1;
                 _appWindow.Show();
@@ -498,7 +517,7 @@ namespace Caiqelle
                 {
                     PositionHostWindow(useCursorMonitor: true);
                     _morphController.ApplyGeometryImmediate(FolderWidthDip, FolderHeightDip, DefaultCornerRadiusDip);
-                    ClearWindowRegionForAnimation();
+                    ApplyWindowRegion(_morphController.CurrentVisualLocalRect, _morphController.CurrentCornerRadius);
                     ShellRoot.Opacity = 1;
                     _appWindow.Show();
                     SwitchVisualLayers(MainHubMode.FolderSelection, immediate: true);
@@ -558,7 +577,6 @@ namespace Caiqelle
             if (!_appWindow.IsVisible) return;
             _isHidingAnimated = true;
             _hubFolderSelector?.CancelActiveSelection();
-            ClearWindowRegionForAnimation();
             _morphController.PlayHide(HideWindow);
         }
 
@@ -599,6 +617,39 @@ namespace Caiqelle
                 ThemeService.GetAccentColor(accent));
         }
 
+        private void OnUiDesignStyleChanged(UiDesignStyle style)
+        {
+            ApplyUiDesignStyleVisuals();
+        }
+
+        private void OnFrostBackdropChanged()
+        {
+            if (_themeService?.IsFrostActive != true) return;
+            try { DispatcherQueue?.TryEnqueue(ApplyUiDesignStyleVisuals); } catch { }
+        }
+
+        private void ApplyUiDesignStyleVisuals()
+        {
+            var style = _themeService?.CurrentUiDesignStyle ?? UiDesignStyle.Default;
+            if (style == UiDesignStyle.Frost && _frostBackdropService != null && !_frostBackdropService.IsHighContrastActive)
+            {
+                if (_frostBackdropService.TryGetCachedSnapshot(out var snapshot))
+                {
+                    var wb = FrostBackdropService.CreateOrReuseBitmap(snapshot, ref _frostBitmap, ref _frostBitmapVersion);
+                    _morphController.SetUiDesignStyle(style, wb, snapshot.AdaptiveTint);
+                }
+                else
+                {
+                    // バックグラウンド生成中: UI スレッドを止めず待機し、完了通知で即時反映
+                    _morphController.SetUiDesignStyle(style, null, null);
+                }
+            }
+            else
+            {
+                _morphController.SetUiDesignStyle(UiDesignStyle.Default, null, null);
+            }
+        }
+
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
             if (((App)Application.Current).IsShuttingDown)
@@ -607,6 +658,11 @@ namespace Caiqelle
                 {
                     _themeService.AppThemeChanged -= OnAppThemeChanged;
                     _themeService.ThemeChanged -= OnAccentThemeChanged;
+                    _themeService.UiDesignStyleChanged -= OnUiDesignStyleChanged;
+                }
+                if (_frostBackdropService != null)
+                {
+                    _frostBackdropService.BackdropChanged -= OnFrostBackdropChanged;
                 }
                 ViewModel.StatusLayoutChanged -= OnLauncherStatusLayoutChanged;
                 ViewModel.Dispose();

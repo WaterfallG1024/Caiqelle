@@ -17,7 +17,9 @@
           KeyDown="RootGrid_KeyDown"
           CharacterReceived="RootGrid_CharacterReceived"
           IsTabStop="True"
-          UseSystemFocusVisuals="True">
+          UseSystemFocusVisuals="False"
+          FocusVisualPrimaryThickness="0"
+          FocusVisualSecondaryThickness="0">
 
         <!-- 固定透明ホスト内で凹カーブノッチ描画＋物理スプリング伸縮を行うシェル -->
         <Grid x:Name="ShellRoot"

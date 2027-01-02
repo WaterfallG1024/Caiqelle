@@ -11,30 +11,37 @@
         <Grid.Shadow>
             <ThemeShadow />
         </Grid.Shadow>
-        <!-- Floating Fluent Toast Container (視認性を高めるため不透明ベース背景＋影) -->
+        <!-- Floating Fluent / Frost Toast Container -->
         <Border x:Name="ContentBorder"
-                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                BorderBrush="{ThemeResource ControlElevationBorderBrush}"
+                Background="{StaticResource ToastSurfaceBackgroundBrush}"
+                BorderBrush="{StaticResource ToastSurfaceBorderBrush}"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="10"
                 Translation="0,0,16"
                 HorizontalAlignment="Right" VerticalAlignment="Bottom"
                 PointerPressed="ContentBorder_PointerPressed"
                 Tapped="ContentBorder_Tapped"
-                Opacity="0" Padding="18,12">
-            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440" IsHitTestVisible="False">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <Border x:Name="IconContainer" Grid.Column="0" Width="28" Height="28" CornerRadius="6" Background="{StaticResource FuncGreenBgBrush}" VerticalAlignment="Center" Margin="0,0,10,0">
-                    <FontIcon x:Name="IconElement" FontFamily="Segoe Fluent Icons" Glyph="&#xE73E;" FontSize="16" Foreground="{StaticResource FuncGreenBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <!-- 対象名（長文でも2行折り返しで見切れないように表示） -->
-                <TextBlock x:Name="MessageText" Grid.Column="1" Text="Notification" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
-                <!-- アクション（「に保存しました」等、必ず右側に固定表示） -->
-                <TextBlock x:Name="SuffixText" Grid.Column="2" Text="" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                Opacity="0" Padding="0">
+            <Grid>
+                <Grid x:Name="FrostBackdropLayer" Visibility="Collapsed" IsHitTestVisible="False">
+                    <Image x:Name="FrostBackdropImage" Stretch="UniformToFill" Opacity="0.82" />
+                    <Border Background="{StaticResource FrostWindowVeilBrush}" />
+                    <Border Background="{StaticResource FrostWindowSheenBrush}" />
+                </Grid>
+                <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440" Padding="18,12" IsHitTestVisible="False">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="IconContainer" Grid.Column="0" Width="28" Height="28" CornerRadius="6" Background="{StaticResource FuncGreenBgBrush}" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <FontIcon x:Name="IconElement" FontFamily="Segoe Fluent Icons" Glyph="&#xE73E;" FontSize="16" Foreground="{StaticResource FuncGreenBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <!-- 対象名（長文でも2行折り返しで見切れないように表示） -->
+                    <TextBlock x:Name="MessageText" Grid.Column="1" Text="Notification" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                    <!-- アクション（「に保存しました」等、必ず右側に固定表示） -->
+                    <TextBlock x:Name="SuffixText" Grid.Column="2" Text="" Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                </Grid>
             </Grid>
         </Border>
     </Grid>

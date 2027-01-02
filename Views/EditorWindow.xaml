@@ -23,6 +23,13 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- フロスト UI 用ガウスぼかし背景層（デフォルト時は非表示） -->
+        <Grid x:Name="FrostBackdropLayer" Grid.Row="0" Grid.RowSpan="2" Visibility="Collapsed" IsHitTestVisible="False">
+            <Image x:Name="FrostBackdropImage" Stretch="UniformToFill" Opacity="0.72" />
+            <Border Background="{StaticResource FrostWindowVeilBrush}" />
+            <Border Background="{StaticResource FrostWindowSheenBrush}" />
+        </Grid>
+
         <!-- Custom TitleBar & App Title -->
         <Grid x:Name="AppTitleBar" Height="60" Background="Transparent" Grid.Row="0">
             <Grid.ColumnDefinitions>
@@ -51,8 +58,9 @@
                     <ThemeShadow />
                 </Grid.Shadow>
                 <!-- UIElement translation is needed for ThemeShadow to show up in Z space -->
-                <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                        BorderThickness="0" CornerRadius="10" Padding="6,4">
+                <Border Background="{StaticResource ToolbarSurfaceBackgroundBrush}"
+                        BorderBrush="{StaticResource ToolbarSurfaceBorderBrush}"
+                        BorderThickness="1" CornerRadius="10" Padding="6,4">
                     <StackPanel Orientation="Horizontal" Spacing="4">
                         <!-- Drawing Tools (Top Bar) -->
                         <ToggleButton x:Name="MoveBtn" ToolTipService.ToolTip="移動・拡大縮小 (手のひら)" Width="34" Height="34" Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="0" Command="{x:Bind ViewModel.SelectToolCommand}" CommandParameter="Move" IsChecked="{x:Bind ViewModel.IsMoveSelected, Mode=OneWay}" Click="ToolToggleButton_Click">

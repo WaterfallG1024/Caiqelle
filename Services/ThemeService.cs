@@ -41,6 +41,15 @@ namespace Caiqelle.Services
         Dark = 2
     }
 
+    /// <summary>
+    /// アプリ全体の UI デザインスタイル（デフォルト / フロスト）
+    /// </summary>
+    public enum UiDesignStyle
+    {
+        Default = 0,
+        Frost = 1
+    }
+
     public record AccentThemeInfo(AccentTheme Theme, string DisplayName, string Hex, Color Color);
 
     public class ThemeService
@@ -112,9 +121,12 @@ namespace Caiqelle.Services
 
         public event Action<AccentTheme>? ThemeChanged;
         public event Action<ElementTheme>? AppThemeChanged;
+        public event Action<UiDesignStyle>? UiDesignStyleChanged;
 
         public AccentTheme CurrentTheme { get; private set; } = AccentTheme.Red;
         public AppThemeMode CurrentAppTheme { get; private set; } = AppThemeMode.System;
+        public UiDesignStyle CurrentUiDesignStyle { get; private set; } = UiDesignStyle.Default;
+        public bool IsFrostActive => CurrentUiDesignStyle == UiDesignStyle.Frost;
 
         public ElementTheme EffectiveElementTheme => CurrentAppTheme switch
         {
@@ -179,13 +191,18 @@ namespace Caiqelle.Services
 
         public void ApplyAppTheme(AppThemeMode appTheme)
         {
-            ApplyTheme(CurrentTheme, appTheme);
+            ApplyTheme(CurrentTheme, appTheme, CurrentUiDesignStyle);
+        }
+
+        public void ApplyUiDesignStyle(UiDesignStyle uiDesignStyle)
+        {
+            ApplyTheme(CurrentTheme, CurrentAppTheme, uiDesignStyle);
         }
 
         /// <summary>
-        /// アプリ全体のリソースブラシを更新し、全ウィンドウにテーマを適用する
+        /// アプリ全体のリソースブラシを更新し、全ウィンドウにテーマと UI デザインを適用する
         /// </summary>
-        public void ApplyTheme(AccentTheme theme, AppThemeMode? appTheme = null)
+        public void ApplyTheme(AccentTheme theme, AppThemeMode? appTheme = null, UiDesignStyle? uiDesignStyle = null)
         {
             theme = NormalizeTheme(theme);
             CurrentTheme = theme;
@@ -193,11 +210,18 @@ namespace Caiqelle.Services
             {
                 CurrentAppTheme = appTheme.Value;
             }
+            if (uiDesignStyle.HasValue)
+            {
+                CurrentUiDesignStyle = Enum.IsDefined(typeof(UiDesignStyle), uiDesignStyle.Value)
+                    ? uiDesignStyle.Value
+                    : UiDesignStyle.Default;
+            }
 
             var resources = Application.Current?.Resources;
             if (resources == null) return;
 
             bool isDark = IsDarkActive;
+            bool isFrost = CurrentUiDesignStyle == UiDesignStyle.Frost;
             Color rawPrimary = GetAccentColor(theme);
 
             // ライトモードでは白背景上での視認性（WCAG AA コントラスト比）を確保するため深みのあるクリムゾンへ調整
@@ -246,21 +270,51 @@ namespace Caiqelle.Services
             SetOrUpdateBrush(resources, "FluentOnSecondaryContainerBrush", onSecondaryContainer);
             SetOrUpdateBrush(resources, "AfterGlowAccentBrush", effectivePrimary);
 
-            // Fluent 2 ライト / ダーク対応 共通サーフェス＆テキストブラシ
+            // Fluent 2 / フロスト UI ライト・ダーク対応 共通サーフェス＆テキストブラシ
             if (isDark)
             {
-                SetOrUpdateBrush(resources, "FluentSurfaceBrush", Color.FromArgb(0x9E, 0x0A, 0x0A, 0x0A));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerLowestBrush", Color.FromArgb(0x99, 0x16, 0x16, 0x18));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerLowBrush", Color.FromArgb(0xA8, 0x20, 0x20, 0x24));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerBrush", Color.FromArgb(0xBA, 0x2B, 0x2B, 0x30));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerHighBrush", Color.FromArgb(0xCC, 0x34, 0x34, 0x3A));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerHighestBrush", Color.FromArgb(0xDD, 0x3E, 0x3E, 0x45));
+                if (isFrost)
+                {
+                    SetOrUpdateBrush(resources, "FluentSurfaceBrush", Color.FromArgb(0x66, 0x0F, 0x12, 0x1D));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerLowestBrush", Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerLowBrush", Color.FromArgb(0x1B, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerBrush", Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerHighBrush", Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerHighestBrush", Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
+
+                    SetOrUpdateBrush(resources, "SettingsCardBackgroundBrush", Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "SettingsCardBorderBrush", Color.FromArgb(0x32, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "GroupContainerBackgroundBrush", Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToastSurfaceBackgroundBrush", Color.FromArgb(0xA4, 0x12, 0x15, 0x20));
+                    SetOrUpdateBrush(resources, "ToastSurfaceBorderBrush", Color.FromArgb(0x3C, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToolbarSurfaceBackgroundBrush", Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToolbarSurfaceBorderBrush", Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FrostWindowVeilBrush", BlendDarkWithAccent(Color.FromArgb(255, 16, 19, 30), rawPrimary, 0.05, 0x62));
+                }
+                else
+                {
+                    SetOrUpdateBrush(resources, "FluentSurfaceBrush", Color.FromArgb(0x9E, 0x0A, 0x0A, 0x0A));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerLowestBrush", Color.FromArgb(0x99, 0x16, 0x16, 0x18));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerLowBrush", Color.FromArgb(0xA8, 0x20, 0x20, 0x24));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerBrush", Color.FromArgb(0xBA, 0x2B, 0x2B, 0x30));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerHighBrush", Color.FromArgb(0xCC, 0x34, 0x34, 0x3A));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerHighestBrush", Color.FromArgb(0xDD, 0x3E, 0x3E, 0x45));
+
+                    SetOrUpdateBrush(resources, "SettingsCardBackgroundBrush", Color.FromArgb(0x11, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "SettingsCardBorderBrush", Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "GroupContainerBackgroundBrush", Color.FromArgb(0x0B, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToastSurfaceBackgroundBrush", Color.FromArgb(0xF6, 0x1E, 0x1E, 0x22));
+                    SetOrUpdateBrush(resources, "ToastSurfaceBorderBrush", Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToolbarSurfaceBackgroundBrush", Color.FromArgb(0xF4, 0x20, 0x20, 0x24));
+                    SetOrUpdateBrush(resources, "ToolbarSurfaceBorderBrush", Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FrostWindowVeilBrush", Color.FromArgb(0x00, 0, 0, 0));
+                }
 
                 SetOrUpdateBrush(resources, "AfterGlowTextPrimaryBrush", Color.FromArgb(255, 255, 255, 255));
                 SetOrUpdateBrush(resources, "AfterGlowTextSecondaryBrush", Color.FromArgb(255, 198, 198, 204));
                 SetOrUpdateBrush(resources, "AfterGlowTextTertiaryBrush", Color.FromArgb(255, 146, 146, 154));
-                SetOrUpdateBrush(resources, "FluentCardStrokeBrush", Color.FromArgb(0x18, 255, 255, 255));
-                SetOrUpdateBrush(resources, "FluentSurfaceStrokeBrush", Color.FromArgb(0x28, 255, 255, 255));
+                SetOrUpdateBrush(resources, "FluentCardStrokeBrush", Color.FromArgb(isFrost ? (byte)0x30 : (byte)0x18, 255, 255, 255));
+                SetOrUpdateBrush(resources, "FluentSurfaceStrokeBrush", Color.FromArgb(isFrost ? (byte)0x38 : (byte)0x28, 255, 255, 255));
 
                 // 削除・解除等の危険操作・機能別カラー（ダーク背景で高コントラスト）
                 SetOrUpdateBrush(resources, "FuncPinkBrush", Color.FromArgb(255, 255, 117, 138));
@@ -276,44 +330,74 @@ namespace Caiqelle.Services
                 SetOrUpdateBrush(resources, "CapsuleTextPrimaryBrush", Color.FromArgb(255, 255, 255, 255));
                 SetOrUpdateBrush(resources, "CapsuleTextSecondaryBrush", Color.FromArgb(0xCC, 255, 255, 255));
                 SetOrUpdateBrush(resources, "CapsuleTextTertiaryBrush", Color.FromArgb(0xA8, 255, 255, 255));
-                SetOrUpdateBrush(resources, "CapsuleSurfaceBgBrush", Color.FromArgb(0x1F, 255, 255, 255));
-                SetOrUpdateBrush(resources, "CapsuleSurfaceSubtleBgBrush", Color.FromArgb(0x14, 255, 255, 255));
-                SetOrUpdateBrush(resources, "CapsuleButtonBgBrush", Color.FromArgb(0x24, 255, 255, 255));
-                SetOrUpdateBrush(resources, "CapsuleButtonStrongBgBrush", Color.FromArgb(0x2E, 255, 255, 255));
-                SetOrUpdateBrush(resources, "CapsuleButtonBorderBrush", Color.FromArgb(0x28, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleSurfaceBgBrush", Color.FromArgb(isFrost ? (byte)0x24 : (byte)0x1F, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleSurfaceSubtleBgBrush", Color.FromArgb(isFrost ? (byte)0x18 : (byte)0x14, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleButtonBgBrush", Color.FromArgb(isFrost ? (byte)0x2A : (byte)0x24, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleButtonStrongBgBrush", Color.FromArgb(isFrost ? (byte)0x36 : (byte)0x2E, 255, 255, 255));
+                SetOrUpdateBrush(resources, "CapsuleButtonBorderBrush", Color.FromArgb(isFrost ? (byte)0x38 : (byte)0x28, 255, 255, 255));
                 SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", BlendWithWhite(rawPrimary, 0.35));
                 SetOrUpdateBrush(resources, "CapsuleStopButtonBgBrush", Color.FromArgb(0xE6, 0xFF, 0x3B, 0x30));
 
-                // Bento UI ダークモード専用ブラシ（Fluent 2 準拠: Neutral 土台＋単色ブランド）
-                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x00, 0, 0, 0));
+                // Bento UI ダークモード専用ブラシ（UI デザイン設定に同期）
+                SetOrUpdateBrush(resources, "HeroCardBorderBrush", isFrost ? Color.FromArgb(0x38, 255, 255, 255) : Color.FromArgb(0x00, 0, 0, 0));
                 SetOrUpdateBrush(resources, "HeroCardForegroundBrush", onPrimary);
                 SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", effectivePrimary);
                 SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", luminance >= 150.0 ? Color.FromArgb(0x20, 0, 0, 0) : Color.FromArgb(0x28, 255, 255, 255));
                 SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", luminance >= 150.0 ? Color.FromArgb(0x30, 0, 0, 0) : Color.FromArgb(0x38, 255, 255, 255));
-                SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", Color.FromArgb(0xB8, 0x1A, 0x1B, 0x1F));
-                SetOrUpdateBrush(resources, "BentoCardBorderBrush", Color.FromArgb(0x1E, 255, 255, 255));
-                SetOrUpdateBrush(resources, "BentoDividerBrush", Color.FromArgb(0x18, 255, 255, 255));
-                SetOrUpdateBrush(resources, "BentoHoverOverlayBrush", Color.FromArgb(0x14, 255, 255, 255));
+                SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", isFrost ? Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xB8, 0x1A, 0x1B, 0x1F));
+                SetOrUpdateBrush(resources, "BentoCardBorderBrush", Color.FromArgb(isFrost ? (byte)0x34 : (byte)0x1E, 255, 255, 255));
+                SetOrUpdateBrush(resources, "BentoDividerBrush", Color.FromArgb(isFrost ? (byte)0x24 : (byte)0x18, 255, 255, 255));
+                SetOrUpdateBrush(resources, "BentoHoverOverlayBrush", Color.FromArgb(isFrost ? (byte)0x1C : (byte)0x14, 255, 255, 255));
                 SetOrUpdateBrush(resources, "BentoPressedOverlayBrush", Color.FromArgb(0x08, 255, 255, 255));
-                SetOrUpdateBrush(resources, "KeycapBackgroundBrush", Color.FromArgb(0x22, 255, 255, 255));
-                SetOrUpdateBrush(resources, "KeycapBorderBrush", Color.FromArgb(0x1F, 255, 255, 255));
+                SetOrUpdateBrush(resources, "KeycapBackgroundBrush", Color.FromArgb(isFrost ? (byte)0x28 : (byte)0x22, 255, 255, 255));
+                SetOrUpdateBrush(resources, "KeycapBorderBrush", Color.FromArgb(isFrost ? (byte)0x36 : (byte)0x1F, 255, 255, 255));
                 SetOrUpdateBrush(resources, "KeycapForegroundBrush", Color.FromArgb(255, 224, 224, 232));
-                SetOrUpdateBrush(resources, "BentoWindowSurfaceBrush", Color.FromArgb(0xE8, 0x12, 0x13, 0x17));
+                SetOrUpdateBrush(resources, "BentoWindowSurfaceBrush", isFrost ? Color.FromArgb(0x88, 0x10, 0x13, 0x1E) : Color.FromArgb(0xE8, 0x12, 0x13, 0x17));
             }
             else
             {
-                SetOrUpdateBrush(resources, "FluentSurfaceBrush", Color.FromArgb(0xE8, 0xF3, 0xF3, 0xF3));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerLowestBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerLowBrush", Color.FromArgb(0xCC, 0xF7, 0xF7, 0xF9));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerBrush", Color.FromArgb(0xEC, 0xFF, 0xFF, 0xFF));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerHighBrush", Color.FromArgb(0xF5, 0xF0, 0xF2, 0xF5));
-                SetOrUpdateBrush(resources, "FluentSurfaceContainerHighestBrush", Color.FromArgb(0xFF, 0xE5, 0xE7, 0xEB));
+                if (isFrost)
+                {
+                    SetOrUpdateBrush(resources, "FluentSurfaceBrush", Color.FromArgb(0x70, 0xF4, 0xF7, 0xFC));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerLowestBrush", Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerLowBrush", Color.FromArgb(0x76, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerBrush", Color.FromArgb(0x84, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerHighBrush", Color.FromArgb(0x94, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerHighestBrush", Color.FromArgb(0xA8, 0xFF, 0xFF, 0xFF));
+
+                    SetOrUpdateBrush(resources, "SettingsCardBackgroundBrush", Color.FromArgb(0x82, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "SettingsCardBorderBrush", Color.FromArgb(0x26, 0x0F, 0x17, 0x2A));
+                    SetOrUpdateBrush(resources, "GroupContainerBackgroundBrush", Color.FromArgb(0x5E, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToastSurfaceBackgroundBrush", Color.FromArgb(0xB4, 0xF6, 0xF8, 0xFC));
+                    SetOrUpdateBrush(resources, "ToastSurfaceBorderBrush", Color.FromArgb(0x2C, 0x0F, 0x17, 0x2A));
+                    SetOrUpdateBrush(resources, "ToolbarSurfaceBackgroundBrush", Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToolbarSurfaceBorderBrush", Color.FromArgb(0x26, 0x0F, 0x17, 0x2A));
+                    SetOrUpdateBrush(resources, "FrostWindowVeilBrush", BlendWithAccent(Color.FromArgb(255, 244, 247, 252), rawPrimary, 0.04, 0x5E));
+                }
+                else
+                {
+                    SetOrUpdateBrush(resources, "FluentSurfaceBrush", Color.FromArgb(0xE8, 0xF3, 0xF3, 0xF3));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerLowestBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerLowBrush", Color.FromArgb(0xCC, 0xF7, 0xF7, 0xF9));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerBrush", Color.FromArgb(0xEC, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerHighBrush", Color.FromArgb(0xF5, 0xF0, 0xF2, 0xF5));
+                    SetOrUpdateBrush(resources, "FluentSurfaceContainerHighestBrush", Color.FromArgb(0xFF, 0xE5, 0xE7, 0xEB));
+
+                    SetOrUpdateBrush(resources, "SettingsCardBackgroundBrush", Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "SettingsCardBorderBrush", Color.FromArgb(0x14, 0x00, 0x00, 0x00));
+                    SetOrUpdateBrush(resources, "GroupContainerBackgroundBrush", Color.FromArgb(0x88, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToastSurfaceBackgroundBrush", Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToastSurfaceBorderBrush", Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
+                    SetOrUpdateBrush(resources, "ToolbarSurfaceBackgroundBrush", Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF));
+                    SetOrUpdateBrush(resources, "ToolbarSurfaceBorderBrush", Color.FromArgb(0x14, 0x00, 0x00, 0x00));
+                    SetOrUpdateBrush(resources, "FrostWindowVeilBrush", Color.FromArgb(0x00, 0, 0, 0));
+                }
 
                 SetOrUpdateBrush(resources, "AfterGlowTextPrimaryBrush", Color.FromArgb(255, 24, 24, 27));
                 SetOrUpdateBrush(resources, "AfterGlowTextSecondaryBrush", Color.FromArgb(255, 82, 82, 91));
                 SetOrUpdateBrush(resources, "AfterGlowTextTertiaryBrush", Color.FromArgb(255, 113, 113, 122));
-                SetOrUpdateBrush(resources, "FluentCardStrokeBrush", Color.FromArgb(0x14, 0, 0, 0));
-                SetOrUpdateBrush(resources, "FluentSurfaceStrokeBrush", Color.FromArgb(0x22, 0, 0, 0));
+                SetOrUpdateBrush(resources, "FluentCardStrokeBrush", Color.FromArgb(isFrost ? (byte)0x24 : (byte)0x14, 15, 23, 42));
+                SetOrUpdateBrush(resources, "FluentSurfaceStrokeBrush", Color.FromArgb(isFrost ? (byte)0x2E : (byte)0x22, 15, 23, 42));
 
                 // 削除・解除等の危険操作・機能別カラー（ライト背景で落ち着いた高コントラスト）
                 SetOrUpdateBrush(resources, "FuncPinkBrush", Color.FromArgb(255, 190, 18, 60));
@@ -329,29 +413,46 @@ namespace Caiqelle.Services
                 SetOrUpdateBrush(resources, "CapsuleTextPrimaryBrush", Color.FromArgb(255, 24, 24, 27));
                 SetOrUpdateBrush(resources, "CapsuleTextSecondaryBrush", Color.FromArgb(255, 82, 82, 91));
                 SetOrUpdateBrush(resources, "CapsuleTextTertiaryBrush", Color.FromArgb(255, 113, 113, 122));
-                SetOrUpdateBrush(resources, "CapsuleSurfaceBgBrush", Color.FromArgb(0x0F, 0, 0, 0));
-                SetOrUpdateBrush(resources, "CapsuleSurfaceSubtleBgBrush", Color.FromArgb(0x0A, 0, 0, 0));
-                SetOrUpdateBrush(resources, "CapsuleButtonBgBrush", Color.FromArgb(0x12, 0, 0, 0));
-                SetOrUpdateBrush(resources, "CapsuleButtonStrongBgBrush", Color.FromArgb(0x1C, 0, 0, 0));
-                SetOrUpdateBrush(resources, "CapsuleButtonBorderBrush", Color.FromArgb(0x18, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleSurfaceBgBrush", isFrost ? Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x0F, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleSurfaceSubtleBgBrush", isFrost ? Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x0A, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleButtonBgBrush", isFrost ? Color.FromArgb(0x78, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x12, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleButtonStrongBgBrush", isFrost ? Color.FromArgb(0x94, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1C, 0, 0, 0));
+                SetOrUpdateBrush(resources, "CapsuleButtonBorderBrush", Color.FromArgb(isFrost ? (byte)0x26 : (byte)0x18, 15, 23, 42));
                 SetOrUpdateBrush(resources, "CapsuleAccentTextBrush", effectivePrimary);
                 SetOrUpdateBrush(resources, "CapsuleStopButtonBgBrush", Color.FromArgb(255, 220, 38, 38));
 
-                // Bento UI ライトモード専用ブラシ（Fluent 2 準拠: Neutral 白カード＋単色ブランド）
-                SetOrUpdateBrush(resources, "HeroCardBorderBrush", Color.FromArgb(0x00, 0, 0, 0));
+                // Bento UI ライトモード専用ブラシ（UI デザイン設定に同期）
+                SetOrUpdateBrush(resources, "HeroCardBorderBrush", isFrost ? Color.FromArgb(0x24, 0x0F, 0x17, 0x2A) : Color.FromArgb(0x00, 0, 0, 0));
                 SetOrUpdateBrush(resources, "HeroCardForegroundBrush", onPrimary);
                 SetOrUpdateBrush(resources, "HeroCardPlayBackgroundBrush", effectivePrimary);
                 SetOrUpdateBrush(resources, "HeroKeycapBackgroundBrush", luminance >= 150.0 ? Color.FromArgb(0x18, 0, 0, 0) : Color.FromArgb(0x30, 255, 255, 255));
                 SetOrUpdateBrush(resources, "HeroKeycapBorderBrush", luminance >= 150.0 ? Color.FromArgb(0x28, 0, 0, 0) : Color.FromArgb(0x48, 255, 255, 255));
-                SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", Color.FromArgb(0xF8, 0xFF, 0xFF, 0xFF));
-                SetOrUpdateBrush(resources, "BentoCardBorderBrush", Color.FromArgb(0x18, 0x00, 0x00, 0x00));
-                SetOrUpdateBrush(resources, "BentoDividerBrush", Color.FromArgb(0x14, 0x00, 0x00, 0x00));
+                SetOrUpdateBrush(resources, "BentoCardBackgroundBrush", isFrost ? Color.FromArgb(0x82, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xF8, 0xFF, 0xFF, 0xFF));
+                SetOrUpdateBrush(resources, "BentoCardBorderBrush", Color.FromArgb(isFrost ? (byte)0x26 : (byte)0x18, 15, 23, 42));
+                SetOrUpdateBrush(resources, "BentoDividerBrush", Color.FromArgb(isFrost ? (byte)0x1C : (byte)0x14, 15, 23, 42));
                 SetOrUpdateBrush(resources, "BentoHoverOverlayBrush", Color.FromArgb(0x0D, 0x00, 0x00, 0x00));
                 SetOrUpdateBrush(resources, "BentoPressedOverlayBrush", Color.FromArgb(0x18, 0x00, 0x00, 0x00));
-                SetOrUpdateBrush(resources, "KeycapBackgroundBrush", Color.FromArgb(0xFF, 0xF3, 0xF4, 0xF6));
-                SetOrUpdateBrush(resources, "KeycapBorderBrush", Color.FromArgb(0xFF, 0xDC, 0xE0, 0xE6));
+                SetOrUpdateBrush(resources, "KeycapBackgroundBrush", isFrost ? Color.FromArgb(0x6E, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xFF, 0xF3, 0xF4, 0xF6));
+                SetOrUpdateBrush(resources, "KeycapBorderBrush", isFrost ? Color.FromArgb(0x24, 0x0F, 0x17, 0x2A) : Color.FromArgb(0xFF, 0xDC, 0xE0, 0xE6));
                 SetOrUpdateBrush(resources, "KeycapForegroundBrush", Color.FromArgb(255, 0x3F, 0x3F, 0x46));
-                SetOrUpdateBrush(resources, "BentoWindowSurfaceBrush", Color.FromArgb(0xF5, 0xF6, 0xF7, 0xF9));
+                SetOrUpdateBrush(resources, "BentoWindowSurfaceBrush", isFrost ? Color.FromArgb(0x90, 0xF4, 0xF7, 0xFC) : Color.FromArgb(0xF5, 0xF6, 0xF7, 0xF9));
+            }
+
+            // フロスト用ガラス光沢シマーブラシ更新
+            if (resources.TryGetValue("FrostWindowSheenBrush", out var sheenObj) && sheenObj is LinearGradientBrush sheenGrad && sheenGrad.GradientStops.Count >= 3)
+            {
+                if (isDark)
+                {
+                    sheenGrad.GradientStops[0].Color = Color.FromArgb(0x22, 255, 255, 255);
+                    sheenGrad.GradientStops[1].Color = Color.FromArgb(0x06, 255, 255, 255);
+                    sheenGrad.GradientStops[2].Color = Color.FromArgb(0x12, 255, 255, 255);
+                }
+                else
+                {
+                    sheenGrad.GradientStops[0].Color = Color.FromArgb(0x5C, 255, 255, 255);
+                    sheenGrad.GradientStops[1].Color = Color.FromArgb(0x20, 255, 255, 255);
+                    sheenGrad.GradientStops[2].Color = Color.FromArgb(0x36, 255, 255, 255);
+                }
             }
 
             if (resources.TryGetValue("HeroCardGradientBrush", out var heroGradObj) && heroGradObj is LinearGradientBrush heroGrad && heroGrad.GradientStops.Count >= 3)
@@ -380,13 +481,17 @@ namespace Caiqelle.Services
             {
                 if (isDark)
                 {
-                    rwGrad.GradientStops[0].Color = Color.FromArgb(0xFF, 0x1A, 0x1B, 0x1F);
-                    rwGrad.GradientStops[1].Color = Color.FromArgb(0xFF, 0x1A, 0x1B, 0x1F);
+                    Color c0 = isFrost ? Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xFF, 0x1A, 0x1B, 0x1F);
+                    Color c1 = isFrost ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xFF, 0x1A, 0x1B, 0x1F);
+                    rwGrad.GradientStops[0].Color = c0;
+                    rwGrad.GradientStops[1].Color = c1;
                 }
                 else
                 {
-                    rwGrad.GradientStops[0].Color = Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF);
-                    rwGrad.GradientStops[1].Color = Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF);
+                    Color c0 = isFrost ? Color.FromArgb(0x88, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF);
+                    Color c1 = isFrost ? Color.FromArgb(0x74, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF);
+                    rwGrad.GradientStops[0].Color = c0;
+                    rwGrad.GradientStops[1].Color = c1;
                 }
             }
 
@@ -454,6 +559,7 @@ namespace Caiqelle.Services
 
             ThemeChanged?.Invoke(theme);
             AppThemeChanged?.Invoke(EffectiveElementTheme);
+            UiDesignStyleChanged?.Invoke(CurrentUiDesignStyle);
         }
 
         private void ApplyElementThemeToWindow(Window window, FrameworkElement root)
@@ -461,7 +567,11 @@ namespace Caiqelle.Services
             try
             {
                 bool isDark = IsDarkActive;
-                root.RequestedTheme = EffectiveElementTheme;
+                var targetTheme = EffectiveElementTheme;
+                if (root.RequestedTheme != targetTheme)
+                {
+                    root.RequestedTheme = targetTheme;
+                }
                 IntPtr hwnd = WindowNative.GetWindowHandle(window);
                 int useDark = isDark ? 1 : 0;
                 const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;

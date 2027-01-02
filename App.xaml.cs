@@ -397,6 +397,7 @@ namespace Caiqelle
             var services = new ServiceCollection();
             services.AddSingleton<SettingsManager>();
             services.AddSingleton<ThemeService>();
+            services.AddSingleton<Services.Rendering.FrostBackdropService>();
             services.AddSingleton<RewindService>();
             services.AddSingleton<Services.Audio.AudioRewindService>();
             services.AddSingleton<Services.Audio.AudioExportService>();
@@ -467,8 +468,13 @@ namespace Caiqelle
             {
                 // === Phase 1: トレイアイコン表示・ホットキー受付までの最優先パス ===
                 var settings = Services.GetRequiredService<SettingsManager>();
-                // ブランドカラーをクリムゾンレッドへ統一（テーマカラー選択コードは保持）
-                Services.GetRequiredService<ThemeService>().ApplyTheme(settings.AccentTheme, settings.AppThemeMode);
+                // テーマカラー・アプリテーマ・UI デザイン（デフォルト / フロスト）を起動時に同期適用
+                Services.GetRequiredService<ThemeService>().ApplyTheme(settings.AccentTheme, settings.AppThemeMode, settings.UiDesignStyle);
+                if (settings.UiDesignStyle == UiDesignStyle.Frost)
+                {
+                    // フロスト設定時はバックグラウンドで事前生成し、初回表示の待機時間をなくす
+                    Services.GetService<Services.Rendering.FrostBackdropService>()?.RequestBackgroundGeneration();
+                }
 
                 // Instantiate a hidden window to provide a XamlRoot and DispatcherQueue for the background logic
                 _hiddenTrayWindow = new Views.HiddenTrayWindow();
@@ -742,6 +748,7 @@ namespace Caiqelle
             try { Services.GetService<Services.Audio.AudioExportService>()?.Dispose(); } catch { }
             try { Services.GetService<ActionService>()?.Dispose(); } catch { }
             try { Services.GetService<Services.Translation.ITranslationService>()?.Dispose(); } catch { }
+            try { Services.GetService<Services.Rendering.FrostBackdropService>()?.Dispose(); } catch { }
             try { Services.GetService<OcrService>()?.Dispose(); } catch { }
             try { Services.GetService<ScreenshotService>()?.Dispose(); } catch { }
             try

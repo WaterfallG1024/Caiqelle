@@ -188,6 +188,7 @@ namespace Caiqelle.Services
         public string LastDismissedReleaseTag { get; set; } = string.Empty;
         public AccentTheme AccentTheme { get; set; } = AccentTheme.Red;
         public AppThemeMode AppThemeMode { get; set; } = AppThemeMode.System;
+        public UiDesignStyle UiDesignStyle { get; set; } = UiDesignStyle.Default;
         public QuickAccessWindowPosition QuickAccessPosition { get; set; } = QuickAccessWindowPosition.Top;
         public bool IsActionAutoDetectEnabled { get; set; } = false;
         public bool IsActionOnlyOnBrowsers { get; set; } = true;
@@ -519,6 +520,14 @@ namespace Caiqelle.Services
         {
             get => _data.AppThemeMode;
             set => _data.AppThemeMode = value;
+        }
+
+        public UiDesignStyle UiDesignStyle
+        {
+            get => _data.UiDesignStyle;
+            set => _data.UiDesignStyle = Enum.IsDefined(typeof(UiDesignStyle), value)
+                ? value
+                : UiDesignStyle.Default;
         }
 
         public QuickAccessWindowPosition QuickAccessPosition
@@ -1235,6 +1244,10 @@ namespace Caiqelle.Services
             data.RewindToggleShortcut ??= ShortcutBinding.CreateDefaultRewindToggle();
             data.AutoCopyToggleShortcut ??= ShortcutBinding.CreateDefaultAutoCopyToggle();
             data.AccentTheme = ThemeService.NormalizeTheme(data.AccentTheme);
+            if (!Enum.IsDefined(typeof(UiDesignStyle), data.UiDesignStyle))
+            {
+                data.UiDesignStyle = UiDesignStyle.Default;
+            }
             if (!Enum.IsDefined(typeof(QuickAccessWindowPosition), data.QuickAccessPosition))
             {
                 data.QuickAccessPosition = QuickAccessWindowPosition.Top;

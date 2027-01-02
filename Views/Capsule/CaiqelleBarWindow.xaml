@@ -212,6 +212,13 @@
                 </LinearGradientBrush>
             </Border.BorderBrush>
             <Grid>
+                <!-- フロスト UI 用ガウスぼかし背景層（デフォルト時は非表示） -->
+                <Grid x:Name="ExpandedFrostBackdropLayer" Visibility="Collapsed" IsHitTestVisible="False">
+                    <Image x:Name="ExpandedFrostImage" Stretch="UniformToFill" Opacity="0.92" />
+                    <Border x:Name="ExpandedFrostVeil" Background="{StaticResource FrostWindowVeilBrush}" />
+                    <Border x:Name="ExpandedFrostSheen" Background="{StaticResource FrostWindowSheenBrush}" />
+                </Grid>
+
                 <ContentPresenter x:Name="ExpandedHost"
                                   Opacity="0"
                                   Margin="14,12,14,12"/>

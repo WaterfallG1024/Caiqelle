@@ -12,7 +12,10 @@
           Background="Transparent"
           KeyDown="Grid_KeyDown"
           CharacterReceived="Grid_CharacterReceived"
-          IsTabStop="True">
+          IsTabStop="True"
+          UseSystemFocusVisuals="False"
+          FocusVisualPrimaryThickness="0"
+          FocusVisualSecondaryThickness="0">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>

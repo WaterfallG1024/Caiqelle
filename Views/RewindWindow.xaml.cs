@@ -62,6 +62,10 @@ namespace Caiqelle.Views
             if (((App)Application.Current).Services.GetService(typeof(Services.ThemeService)) is Services.ThemeService themeService)
             {
                 themeService.RegisterWindow(this, RootGrid);
+                if (((App)Application.Current).Services.GetService(typeof(Services.Rendering.FrostBackdropService)) is Services.Rendering.FrostBackdropService frostService)
+                {
+                    frostService.AttachWindowFrostLayer(this, FrostBackdropLayer, FrostBackdropImage, themeService);
+                }
             }
             ExtendsContentIntoTitleBar = true;
 

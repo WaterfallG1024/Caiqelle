@@ -87,7 +87,10 @@ namespace Caiqelle.Views
 
             this.InitializeComponent();
             UpdateCanvasCursor();
-            app.Services.GetRequiredService<Services.ThemeService>().RegisterWindow(this, RootGrid);
+            var editorThemeService = app.Services.GetRequiredService<Services.ThemeService>();
+            editorThemeService.RegisterWindow(this, RootGrid);
+            app.Services.GetService<Services.Rendering.FrostBackdropService>()?
+                .AttachWindowFrostLayer(this, FrostBackdropLayer, FrostBackdropImage, editorThemeService);
             var hWndForIcon = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var windowIdForIcon = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hWndForIcon);
             var appWindowForIcon = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowIdForIcon);

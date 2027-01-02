@@ -31,8 +31,8 @@
 
         <!-- 画面右下（タスクバー上）に表示する保存進捗トースト -->
         <Border x:Name="ContentBorder"
-                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                BorderBrush="{ThemeResource ControlElevationBorderBrush}"
+                Background="{StaticResource ToastSurfaceBackgroundBrush}"
+                BorderBrush="{StaticResource ToastSurfaceBorderBrush}"
                 BorderThickness="1"
                 CornerRadius="10"
                 HorizontalAlignment="Stretch"
@@ -40,11 +40,17 @@
                 RenderTransformOrigin="0.5,0.5"
                 Margin="6"
                 Opacity="0"
-                Padding="14,11">
+                Padding="0">
             <Border.RenderTransform>
                 <ScaleTransform x:Name="ToastScale" ScaleX="1.0" ScaleY="1.0" />
             </Border.RenderTransform>
-            <StackPanel Spacing="8">
+            <Grid>
+                <Grid x:Name="FrostBackdropLayer" Visibility="Collapsed" IsHitTestVisible="False">
+                    <Image x:Name="FrostBackdropImage" Stretch="UniformToFill" Opacity="0.82" />
+                    <Border Background="{StaticResource FrostWindowVeilBrush}" />
+                    <Border Background="{StaticResource FrostWindowSheenBrush}" />
+                </Grid>
+                <StackPanel Spacing="8" Padding="14,11">
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -104,7 +110,8 @@
                              Maximum="100"
                              Value="0"
                              Height="5"/>
-            </StackPanel>
+                </StackPanel>
+            </Grid>
         </Border>
     </Grid>
 </winuiex:WindowEx>

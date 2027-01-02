@@ -71,6 +71,21 @@
             <SolidColorBrush x:Key="KeycapForegroundBrush" Color="#E0E0E8" />
             <SolidColorBrush x:Key="BentoWindowSurfaceBrush" Color="#E8121317" />
 
+            <!-- UI デザイン設定（デフォルト / フロスト）連動の共通サーフェスブラシ -->
+            <SolidColorBrush x:Key="SettingsCardBackgroundBrush" Color="#11FFFFFF" />
+            <SolidColorBrush x:Key="SettingsCardBorderBrush" Color="#16FFFFFF" />
+            <SolidColorBrush x:Key="GroupContainerBackgroundBrush" Color="#0BFFFFFF" />
+            <SolidColorBrush x:Key="ToastSurfaceBackgroundBrush" Color="#F61E1E22" />
+            <SolidColorBrush x:Key="ToastSurfaceBorderBrush" Color="#22FFFFFF" />
+            <SolidColorBrush x:Key="ToolbarSurfaceBackgroundBrush" Color="#F4202024" />
+            <SolidColorBrush x:Key="ToolbarSurfaceBorderBrush" Color="#1AFFFFFF" />
+            <SolidColorBrush x:Key="FrostWindowVeilBrush" Color="#6210131E" />
+            <LinearGradientBrush x:Key="FrostWindowSheenBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#22FFFFFF" Offset="0.0" />
+                <GradientStop Color="#06FFFFFF" Offset="0.45" />
+                <GradientStop Color="#12FFFFFF" Offset="1.0" />
+            </LinearGradientBrush>
+
             <!-- カプセル／ノッチ UI 専用ブラシ（ThemeService がライト / ダークで動的更新） -->
             <SolidColorBrush x:Key="CapsuleTextPrimaryBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="CapsuleTextSecondaryBrush" Color="#CCFFFFFF" />
@@ -138,8 +153,8 @@
 
             <!-- Fluent 2 Card Button Style -->
             <Style x:Key="CardButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{StaticResource SettingsCardBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource SettingsCardBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="8" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -151,16 +166,16 @@
 
             <!-- Fluent 2 Settings Card Container Style -->
             <Style x:Key="FluentSettingsCardStyle" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{StaticResource SettingsCardBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource SettingsCardBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="8" />
             </Style>
 
             <!-- Fluent 2 Group Container Style -->
             <Style x:Key="FluentGroupContainerStyle" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{StaticResource GroupContainerBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource SettingsCardBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="8" />
             </Style>

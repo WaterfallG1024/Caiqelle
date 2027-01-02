@@ -540,5 +540,35 @@ namespace Caiqelle.Tests
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
             }
         }
+
+        [Fact]
+        public void UiDesignStyle_PersistsAndSanitizesInvalidEnumValues()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "CaiqelleUiDesign_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var mgr = new SettingsManager(tempDir);
+                Assert.Equal(UiDesignStyle.Default, mgr.UiDesignStyle);
+
+                mgr.UiDesignStyle = UiDesignStyle.Frost;
+                mgr.SaveSettings();
+
+                var reloaded = new SettingsManager(tempDir);
+                Assert.Equal(UiDesignStyle.Frost, reloaded.UiDesignStyle);
+
+                File.WriteAllText(Path.Combine(tempDir, "settings.json"), """
+                {
+                  "UiDesignStyle": 99
+                }
+                """);
+                var sanitized = new SettingsManager(tempDir);
+                Assert.Equal(UiDesignStyle.Default, sanitized.UiDesignStyle);
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
     }
 }

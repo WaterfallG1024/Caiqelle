@@ -1,4 +1,5 @@
 using Caiqelle.Services;
+using Caiqelle.Services.Rendering;
 using Caiqelle.Views.Rendering;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
@@ -57,7 +58,9 @@ namespace Caiqelle.Views.Motion
 
         public event Action<Rect, double>? GeometrySettled;
 
-        private bool IsNotchPosition => _position != QuickAccessWindowPosition.Center;
+        // フローティングランチャー／管理ウィンドウはノッチくびれなし・全配置で四隅均一角丸パネルとして描画する
+        // （SetWindowRgn の CreateRoundRectRgn と四隅を完全一致させ、出現直後の一瞬直角化を防ぐ）
+        private bool IsNotchPosition => false;
 
         public Rect CurrentVisualLocalRect
         {
@@ -102,6 +105,11 @@ namespace Caiqelle.Views.Motion
         public void SetTheme(bool isDark, Windows.UI.Color? accentColor = null)
         {
             _notchRenderer.SetTheme(isDark, accentColor);
+        }
+
+        public void SetUiDesignStyle(UiDesignStyle style, ImageSource? frostImage, AdaptiveTintResult? adaptiveTint = null)
+        {
+            _notchRenderer.SetUiDesignStyle(style, frostImage, adaptiveTint);
         }
 
         public void SetPosition(QuickAccessWindowPosition position, bool immediate = true)
